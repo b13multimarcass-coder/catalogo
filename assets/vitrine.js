@@ -1,6 +1,7 @@
 import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers } from './data.js';
 import { criar as criarServidor, buscarEndereco } from './servidor.js';
 import { criarRastreio } from './rastreio.js';
+import { ESCUDOS, BRASOES } from './escudos.js';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -201,7 +202,7 @@ const TELAS = {
   inicio: { nome: 'Destaques', ico: 'casa' },
   comprar: { nome: 'Comprar', ico: 'camisa' },
   favoritos: { nome: 'Favoritos', ico: 'coracao' },
-  sacola: { nome: 'Sacola', ico: 'sacola' },
+  sacola: { nome: 'Carrinho', ico: 'carrinho' },
   loja: { nome: 'Loja', ico: 'loja' }
 };
 function desenharAbas() {
@@ -305,6 +306,8 @@ function dadosTimes() {
   });
   return Object.values(m).filter((t) => t.n).sort((a, b) => b.vend - a.vend || b.n - a.n || a.time.localeCompare(b.time, 'pt-BR'));
 }
+// brasão da liga (abas e atalhos de liga)
+const brasaoDe = (l) => (l === 'top' ? '<i class="lg-i">🔥</i>' : BRASOES[l] ? `<img class="lg-b" src="assets/escudos/${BRASOES[l]}" alt="">` : l === 'Seleções' ? '<i class="lg-i">🌎</i>' : '');
 function timesHtml() {
   const todos = dadosTimes();
   if (!todos.length) return '';
@@ -314,11 +317,11 @@ function timesHtml() {
 }
 function timesCorpo(todos = dadosTimes(), ligas = LIGAS.filter((l) => todos.some((t) => t.liga === l))) {
   const lista = ligaTimes === 'top' ? todos.slice(0, 8) : todos.filter((t) => t.liga === ligaTimes);
-  const aba = (v, rot, n) => `<button class="lg ${ligaTimes === v ? 'on' : ''}" data-ligat="${esc(v)}">${esc(rot)}${n ? `<small>${n}</small>` : ''}</button>`;
-  return `<nav class="lg-t" aria-label="Ligas">${aba('top', '🔥 Mais procurados')}${ligas.map((l) => aba(l, l, todos.filter((t) => t.liga === l).length)).join('')}</nav>
+  const aba = (v, rot, n) => `<button class="lg ${ligaTimes === v ? 'on' : ''}" data-ligat="${esc(v)}">${brasaoDe(v)}${esc(rot)}${n ? `<small>${n}</small>` : ''}</button>`;
+  return `<nav class="lg-t" aria-label="Ligas">${aba('top', 'Mais procurados')}${ligas.map((l) => aba(l, l, todos.filter((t) => t.liga === l).length)).join('')}</nav>
     <div class="tm-g">${lista.map((t) => `<a class="tm" href="#comprar/time/${encodeURIComponent(t.time)}">
-      <span class="tm-f"><img src="${t.capa.thumb}" alt="" loading="lazy">${t.promo ? '<i class="tm-pr">Promo</i>' : ''}<span class="tm-e">${escudoDe(t.time)}</span></span>
-      <b>${esc(t.time)}</b><small>${t.n} ${t.n === 1 ? 'peça' : 'peças'} · a partir de <em>${brl(pixPct() ? noPix(t.min) : t.min)}</em>${pixPct() ? ' no Pix' : ''}</small></a>`).join('')}</div>
+      <span class="tm-f"><img src="${t.capa.thumb}" alt="" loading="lazy">${t.promo ? '<i class="tm-pr">Promo</i>' : ''}</span>
+      <span class="tm-n"><span class="tm-e">${escudoDe(t.time)}</span><b>${esc(t.time)}</b></span><small>${t.n} ${t.n === 1 ? 'peça' : 'peças'} · a partir de <em>${brl(pixPct() ? noPix(t.min) : t.min)}</em>${pixPct() ? ' no Pix' : ''}</small></a>`).join('')}</div>
     ${ligaTimes !== 'top' ? `<a class="btn sec tm-mais" href="#comprar/liga/${encodeURIComponent(ligaTimes)}">Ver todas as camisas ${ligaTimes === 'Seleções' ? 'de seleções' : `da ${esc(ligaTimes)}`}</a>` : ''}`;
 }
 
@@ -387,8 +390,8 @@ let fotosEsc = null;
 let fotoBanner = null;
 function escudoDe(time) {
   const id = ESC?.fotos?.[time];
-  const src = id && fotosEsc?.[id];
-  return src ? `<img src="${src}" alt="">` : `<b>${esc(siglaTime(time))}</b>`;
+  const src = (id && fotosEsc?.[id]) || (ESCUDOS[time] && 'assets/escudos/' + ESCUDOS[time]);
+  return src ? `<img src="${src}" alt="" loading="lazy">` : `<b>${esc(siglaTime(time))}</b>`;
 }
 function escudosHtml() {
   if (!ESC) return '';
@@ -469,7 +472,7 @@ function telaComprar() {
 function ligasHtml() {
   const ls = ligasDe(filtrar('liga'));
   if (ls.length < 2 && !f.ligas.size) return '';
-  return `<nav class="chips ligas" aria-label="Ligas"><button class="chip ${f.ligas.size ? '' : 'on'}" data-liga="">Todas as ligas</button>${ls.map((l) => `<button class="chip ${f.ligas.has(l) ? 'on' : ''}" data-liga="${esc(l)}">${esc(l)}</button>`).join('')}</nav>`;
+  return `<nav class="chips ligas" aria-label="Ligas"><button class="chip ${f.ligas.size ? '' : 'on'}" data-liga="">Todas as ligas</button>${ls.map((l) => `<button class="chip ${f.ligas.has(l) ? 'on' : ''}" data-liga="${esc(l)}">${brasaoDe(l)}${esc(l)}</button>`).join('')}</nav>`;
 }
 function telaFavoritos() {
   const lista = favs.map(porId).filter(Boolean);
@@ -511,13 +514,13 @@ function sugestoes(base, fora, n = 8) {
 }
 function telaSacola() {
   if (!sacola.length)
-    return `<div class="tit"><h1>Sacola</h1></div><div class="vazio2"><div class="ic">${ico('sacola', 30)}</div><b>Sua sacola está vazia</b>Junte os produtos aqui e mande o pedido inteiro numa mensagem só.<a class="btn mini" href="#comprar" style="margin-top:6px">Ver produtos</a></div>`;
+    return `<div class="tit"><h1>Carrinho</h1></div><div class="vazio2"><div class="ic">${ico('carrinho', 30)}</div><b>Seu carrinho está vazio</b>Junte os produtos aqui e finalize tudo de uma vez.<a class="btn mini" href="#comprar" style="margin-top:6px">Ver produtos</a></div>`;
   const conta = contaSacola('cartao');
   const total = conta.total;
   const pecas = conta.pecas;
   const sug = sugestoes(sacola.map((i) => porId(i.id)), new Set(sacola.map((i) => i.id)));
   return `
-    <div class="tit"><h1>Sacola</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'}</p></div>
+    <div class="tit"><h1>Carrinho</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'}</p></div>
     <div class="sac">
     <div class="itens">${sacola.map((i, k) => {
       const p = porId(i.id);
@@ -537,7 +540,7 @@ function telaSacola() {
       <small>Calcule o frete e pague com Pix ou cartão em até ${nParc()}x. Se preferir, combine tudo pelo WhatsApp.</small>
       <a class="btn" href="#finalizar">Finalizar compra</a>
       <button class="btn sec" data-pedir style="margin-top:10px">${icoWhats()} Pedir pelo WhatsApp</button>
-      <button class="lnk" data-esvaziar>Esvaziar sacola</button>
+      <button class="lnk" data-esvaziar>Esvaziar carrinho</button>
       ${SELO}
       ${linhaTrocas()}
     </div>
@@ -556,7 +559,7 @@ function telaLoja() {
       <div class="passos">
         <strong>Como comprar</strong>
         <div><b>1</b><span>Escolha o produto e o tamanho.</span></div>
-        <div><b>2</b><span>Peça direto pelo WhatsApp ou junte tudo na sacola.</span></div>
+        <div><b>2</b><span>Peça direto pelo WhatsApp ou junte tudo no carrinho.</span></div>
         <div><b>3</b><span>Combine entrega e pagamento com a loja.</span></div>
       </div>
     </div>`;
@@ -589,7 +592,7 @@ function telaFinalizar() {
   const entrega = op && op.tipo !== 'retirada';
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
   return `
-    <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Sacola</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
+    <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Carrinho</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
     <div class="fin">
       <section class="passo"><h2><b>1</b> Entrega</h2>
         ${barraFrete(sub)}
@@ -919,7 +922,7 @@ async function abrirProduto(id) {
 
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
-      <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver sacola">${ico('sacola')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
+      <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver carrinho">${ico('carrinho')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
     <div class="pg-in">
       <div><div class="gal-w"><div class="galeria" id="gal"><img src="${p.thumb}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
@@ -949,9 +952,9 @@ async function abrirProduto(id) {
             ${PATCHES.length ? `<label class="cmp" style="margin-top:6px${PAGINA ? ';display:none' : ''}"><span>Patch (+ ${brl(Number(PERS.patch.preco) || 0)})</span><select id="persPatch"><option value="">Sem patch</option>${PATCHES.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
               ${PAGINA ? `<div class="sec-t" style="margin-top:12px">Patch <small>+ ${brl(Number(PERS.patch.preco) || 0)}</small></div><div class="seg-p wrap" data-segp="patch"><button type="button" class="on" data-v="">Sem patch</button>${PATCHES.map((t) => `<button type="button" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}` : ''}
           </div>` : ''}
-        ${PAGINA && !esg ? `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('sacola', 22)} Adicionar à sacola</button></div><button class="btn sec whats-sec" id="btnWhats">${icoWhats()} Pedir no WhatsApp</button>`
+        ${PAGINA && !esg ? `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('carrinho', 22)} Adicionar ao carrinho</button></div><button class="btn sec whats-sec" id="btnWhats">${icoWhats()} Pedir no WhatsApp</button>`
         : `<div class="cta"><div class="acoes">
-          ${esg ? '' : `<button class="btn sec meia" id="btnSacola">${ico('sacola', 20)} Sacola</button>`}
+          ${esg ? '' : `<button class="btn sec meia" id="btnSacola">${ico('carrinho', 20)} Carrinho</button>`}
           <button class="btn" id="btnWhats">${icoWhats()} ${esg ? 'Avise-me quando chegar' : 'Pedir no WhatsApp'}</button>
         </div></div>`}
         ${esg ? '' : SELO}
@@ -1081,12 +1084,12 @@ function abrirAdicionado(p, i) {
   const conta = contaSacola('cartao');
   const sug = sugestoes(sacola.map((x) => porId(x.id)), new Set(sacola.map((x) => x.id)), 4);
   $('#folha').innerHTML = `
-    <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado à sacola</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
+    <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado ao carrinho</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
     <div class="folha-c add-ok">
       <div class="add-it"><img src="${p.thumb}" alt=""><div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
-      <a class="btn" href="#sacola" data-ir>${ico('sacola', 20)} Ver sacola e finalizar · ${brl(conta.total)}</a>
+      <a class="btn" href="#sacola" data-ir>${ico('carrinho', 20)} Ver carrinho e finalizar · ${brl(conta.total)}</a>
       <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
       ${sug.length ? `<div class="sec-t" style="margin-top:22px">Combine com</div><div class="add-sug">${sug.map(card).join('')}</div>` : ''}
     </div>`;
@@ -1160,7 +1163,7 @@ function rota() {
   if (aba === 'finalizar' && soDigitos(ck.cep).length === 8 && (!ck.opcoes || !cacheFrete.has(chaveFrete(soDigitos(ck.cep))))) cotarFrete();
   if (aba === 'sacola') cotarCedo();
   if (aba === 'finalizar' && sacola.length) { rs.checkout(); if (ck.telefone) rs.contato(ck.nome, ck.telefone); }
-  else rs.pagina({ inicio: 'Início', comprar: 'Produtos', favoritos: 'Favoritos', sacola: 'Sacola', loja: 'A loja' }[aba] || 'Início');
+  else rs.pagina({ inicio: 'Início', comprar: 'Produtos', favoritos: 'Favoritos', sacola: 'Carrinho', loja: 'A loja' }[aba] || 'Início');
   if (aba === 'finalizar' && !rota.iniciou && sacola.length) { rota.iniciou = true; const c = contaSacola(); px('InitiateCheckout', { value: c.total, num_items: c.pecas, content_ids: sacola.map((i) => i.id), content_type: 'product' }); }
 }
 addEventListener('hashchange', () => { voltarPossivel = true; rota(); });

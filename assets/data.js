@@ -436,6 +436,7 @@ export const ICO = {
   casa: '<path d="M4 10.5L12 4l8 6.5V20H4z"/>',
   camisa: '<path d="M8.5 4L4 6.5l1.8 4 2-.8V20h8.4V9.7l2 .8 1.8-4L15.5 4a3.5 3.5 0 01-7 0z"/>',
   coracao: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0112 7.4 4.3 4.3 0 0119.5 10c0 5.4-7.5 10-7.5 10z"/>',
+  carrinho: '<circle cx="9.5" cy="19.5" r="1.5"/><circle cx="17.5" cy="19.5" r="1.5"/><path d="M2.5 3.5h3l2.4 11.2a1.5 1.5 0 001.5 1.2h8.3a1.5 1.5 0 001.5-1.1L21 7.5H6.4"/>',
   sacola: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6.5a3 3 0 016 0V8"/>',
   baixo: '<path d="M7 10l5 5 5-5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',

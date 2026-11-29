@@ -468,3 +468,18 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .tm-mais { margin: 18px 18px 0; width: auto; height: 48px; font-size: 15px; }
 @media (min-width: 720px) { .tm-g { grid-template-columns: repeat(4, 1fr); } }
 @media (min-width: 1024px) { .lg-t, .tm-g { padding-left: 24px; padding-right: 24px; } .tm-mais { margin: 22px 24px 0; } }
+
+/* escudo ao lado do nome do time e brasão da liga */
+.tm-n { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-width: 0; }
+.tm-n .tm-e { position: static; flex: none; width: 30px; height: 30px; box-shadow: none; background: none; border-radius: 0; }
+.tm-n .tm-e img { width: 100%; height: 100%; }
+.tm-n .tm-e b { width: 30px; height: 30px; border-radius: 50%; background: #eef1fb; display: grid; place-items: center; font-size: 11px; }
+.tm-n > b { font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm > small { margin-top: 3px; }
+.lg { padding-left: 12px; }
+.lg-b { width: 22px; height: 22px; object-fit: contain; background: #fff; border-radius: 50%; padding: 2px; }
+.lg-i { font-style: normal; font-size: 16px; line-height: 1; }
+.chip .lg-b { width: 20px; height: 20px; margin-right: 6px; vertical-align: -5px; }
+.esc-c img[src^="assets/escudos"] { width: 80%; height: 80%; }
+.tm-n .tm-e { width: 32px; height: 32px; border-radius: 50%; background: #f2f3f6; padding: 3px; }
+.tm-n .tm-e b { width: 100%; height: 100%; background: none; }
