@@ -44,7 +44,8 @@ body { background: #fff; padding-bottom: calc(76px + env(safe-area-inset-bottom)
 
 .campo { display: block; margin-top: 16px; }
 .campo > span { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; }
-.in { width: 100%; height: 50px; border: 1px solid var(--ln); border-radius: 10px; padding: 0 14px; font-size: 16px; background: #fff; outline: none; }
+.in { width: 100%; height: 50px; border: 1px solid var(--ln); border-radius: 10px; padding: 0 14px; font-size: 16px; background: #fff; }
+.in:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .in:focus { border-color: var(--tx); }
 textarea.in { height: 96px; padding: 12px 14px; resize: vertical; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -67,7 +68,7 @@ textarea.in { height: 96px; padding: 12px 14px; resize: vertical; }
 .var .st { flex: 1; font-size: 13px; color: var(--tx2); }
 .step { display: flex; align-items: center; border: 1px solid var(--ln); border-radius: 999px; }
 .step button { width: 40px; height: 38px; font-size: 20px; }
-.step input { width: 40px; text-align: center; border: 0; outline: none; font-weight: 600; font-size: 16px; background: none; }
+.step input { width: 40px; text-align: center; border: 0; font-weight: 600; font-size: 16px; background: none; }
 .var .rm { color: var(--tx3); }
 .sel-prod { max-height: 240px; overflow-y: auto; border: 1px solid var(--ln); border-radius: 10px; margin-top: 8px; padding: 0 12px; }
 .seg { display: grid; grid-auto-flow: column; background: var(--sf); border-radius: 999px; padding: 4px; }

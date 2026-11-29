@@ -20,7 +20,9 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 .menu hr { border: 0; border-top: 1px solid var(--ln); margin: 6px 16px; }
 .menu .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--promo); }
 .busca { display: none; flex: 1; padding: 0 6px 0 20px; font-weight: 400; }
-.busca input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 16px; }
+.busca input { flex: 1; min-width: 0; border: 0; background: none; font-size: 16px; }
+.busca input:focus-visible { outline: none; }
+.busca:focus-within { box-shadow: 0 0 0 2px var(--brand); }
 .vtop.buscando .sel-w, .vtop.buscando #btnBusca { display: none; }
 .vtop.buscando .busca { display: flex; }
 
@@ -178,7 +180,8 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .passo h2 { font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .passo h2 b { width: 26px; height: 26px; border-radius: 50%; background: var(--tx); color: #fff; font-size: 13px; display: grid; place-items: center; }
 .cep-l { display: flex; gap: 8px; }
-.cep-l input, .cmp input { flex: 1; min-width: 0; height: 50px; border: 1px solid var(--ln); border-radius: 12px; padding: 0 14px; font-size: 16px; background: #fff; outline: none; }
+.cep-l input, .cmp input { flex: 1; min-width: 0; height: 50px; border: 1px solid var(--ln); border-radius: 12px; padding: 0 14px; font-size: 16px; background: #fff; }
+.cep-l input:focus-visible, .cmp input:focus-visible, .cmp select:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .cep-l input:focus, .cmp input:focus { border-color: var(--tx); }
 .cep-l .btn.mini { height: 50px; }
 .lnk-p { display: inline-block; font-size: 13px; color: var(--tx2); text-decoration: underline; margin-top: 8px; }
@@ -191,8 +194,11 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .op .m small { color: var(--tx2); font-size: 13px; }
 .op .v { font-weight: 600; white-space: nowrap; }
 .cmp { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; color: var(--tx2); }
-.cmp input { flex: none; color: var(--tx); }
-.dupla-ck { display: grid; grid-template-columns: 1fr 96px; gap: 10px; }
+/* width:100% + min-width:0: no celular (360–390 px) Número e UF não vazam da caixa */
+.cmp { min-width: 0; }
+.cmp input { flex: none; width: 100%; min-width: 0; color: var(--tx); }
+.dupla-ck { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; }
+.dupla-ck > * { min-width: 0; }
 .passo .l { display: flex; justify-content: space-between; padding: 4px 0; }
 .passo .l.t { font-weight: 700; font-size: 18px; border-top: 1px solid var(--ln); margin-top: 8px; padding-top: 12px; }
 .seguro { text-align: center; color: var(--tx2); font-size: 13px; margin-top: 10px; }
@@ -247,7 +253,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .tag.azul { color: var(--brand); }
 
 /* selo de pagamento seguro */
-.selo { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: #f4f6fb; color: var(--tx2); font-size: 14px; }
+.selo { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: #f4f6fb; color: #5c5c5e; font-size: 14px; } /* 6,2:1 */
 .selo svg { color: var(--brand); flex: none; }
 .selo b { color: var(--tx); }
 
@@ -265,7 +271,9 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 
 /* ordenar */
 .chip.ordem { position: relative; gap: 6px; padding-right: 10px; }
-.chip.ordem select { appearance: none; -webkit-appearance: none; border: 0; background: none; font: inherit; color: inherit; padding-right: 2px; cursor: pointer; outline: none; }
+.chip.ordem select { appearance: none; -webkit-appearance: none; border: 0; background: none; font: inherit; color: inherit; padding-right: 2px; cursor: pointer; }
+.chip.ordem select:focus-visible { outline: none; }
+.chip.ordem:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .chip.ordem.on select option { color: var(--tx); }
 
 /* produto: guia, últimas unidades, personalização */
@@ -303,7 +311,7 @@ table.guia td:first-child { font-weight: 700; }
 .avisos span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avisos span.on { opacity: 1; transform: none; }
 .selos { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.sl { font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 6px; background: #f1f1f1; color: var(--tx2); }
+.sl { font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 6px; background: #f1f1f1; color: #5c5c5e; } /* 5,9:1 */
 .sl.combo { background: #fff1dc; color: #8a4f00; }
 .sl.pix { background: #e3f5ea; color: #17733b; }
 .prova-n { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--tx2); margin-top: 10px; }
@@ -484,6 +492,13 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .tm-n .tm-e { width: 32px; height: 32px; border-radius: 50%; background: #f2f3f6; padding: 3px; }
 .tm-n .tm-e b { width: 100%; height: 100%; background: none; }
 /* peça grátis do combo no carrinho */
-.gratis-combo { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 12.5px; font-weight: 700; color: #17803f; background: #e3f5ea; padding: 4px 8px; border-radius: 6px; }
+.gratis-combo { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 12.5px; font-weight: 700; color: #17733b; background: #e3f5ea; padding: 4px 8px; border-radius: 6px; } /* 5,2:1 */
 .q-h small { font-weight: 500; opacity: .85; margin-left: 4px; }
 .chip input.cProgCat { accent-color: var(--brand); margin-right: 4px; }
+
+/* LGPD: aviso curto no checkout e link da política no rodapé */
+.aviso-lgpd { font-size: 13px; color: var(--tx2); margin: -4px 0 14px; line-height: 1.45; }
+.aviso-lgpd a, .rodape-site a { color: var(--tx); text-decoration: underline; }
+.rodape-site { text-align: center; font-size: 13px; color: var(--tx2); padding: 28px 16px 8px; }
+/* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
+.galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }

@@ -1666,8 +1666,8 @@ function telaLoja() {
       <p class="muted" style="font-size:14px;margin-bottom:10px">O cliente digita o cupom na hora de pagar. O desconto vale sobre os produtos (o frete não entra).</p>
       <div id="listaCupons">${cuponsHtml()}</div>
       <div class="cupom-novo">
-        <input class="in" id="cpCod" placeholder="Código, ex.: FLA15" autocapitalize="characters" autocomplete="off">
-        <div class="cupom-pct"><input class="in" id="cpPct" inputmode="numeric" placeholder="10"><span>%</span></div>
+        <input class="in" id="cpCod" aria-label="Código do cupom" placeholder="Código, ex.: FLA15" autocapitalize="characters" autocomplete="off">
+        <div class="cupom-pct"><input class="in" id="cpPct" aria-label="Desconto do cupom em porcentagem" inputmode="numeric" placeholder="10"><span>%</span></div>
         <button class="btn mini" data-l="criarCupom">Criar</button>
       </div>
       <h2 style="margin-top:28px">Alertas</h2>
