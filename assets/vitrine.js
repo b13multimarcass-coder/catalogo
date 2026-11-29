@@ -642,6 +642,7 @@ function telaFinalizar() {
         ${conta.descontoPix ? `<div class="l desc"><span>Desconto no Pix (${conta.pix}%)</span><span>− ${brl(conta.descontoPix)}</span></div>` : ''}
         <div class="l"><span>Frete</span><span>${op ? (op.preco ? brl(op.preco) : 'Grátis') : '—'}</span></div>
         <div class="l t"><span>Total</span><span>${brl(conta.total + (op?.preco || 0))}</span></div>
+        ${ck.metodo === 'pix' && pixPct() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto vale só pagando no Pix na próxima tela.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
         <button class="btn" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(conta.total + (op?.preco || 0))}${ck.metodo === 'pix' && pixPct() ? ' no Pix' : ''}</button>
