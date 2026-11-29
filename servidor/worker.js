@@ -7,7 +7,8 @@
 //   POST /confirmar  o site chama quando o cliente volta do pagamento
 //   POST /webhook    a InfinitePay chama quando o pagamento é aprovado
 //   POST /etiqueta   o painel chama (só lojista): compra e gera a etiqueta no Melhor Envio
-// Pagamento aprovado: o pedido vira "pago", o estoque baixa e a venda entra no painel.
+// Pagamento aprovado: o pedido vira "pago", o estoque baixa (reconferido com escrita condicional, nunca
+// fica negativo) e a venda entra no painel. Se a peça acabou antes, o pedido vira "pago_sem_estoque".
 //
 // Variáveis (Cloudflare > Worker > Settings > Variables and Secrets). Passo a passo em servidor/LEIA-ME.md.
 //   SITE_URL               endereço do catálogo, ex.: https://b13multimarcas.com.br/
@@ -177,14 +178,17 @@ async function lerSacola(env, itens, cfg) {
   const pers = { ativo: false, preco: 30, maxNome: 12, ...(cfg.pers || {}) };
   if (!Array.isArray(itens) || !itens.length || itens.length > 30) throw falha('Sacola vazia ou grande demais');
   const linhas = [];
+  const somado = {}; // mesma peça e tamanho em mais de uma linha (ex.: com e sem personalização) soma
   for (const i of itens) {
     const qtd = Math.floor(Number(i.qtd));
     if (!(qtd >= 1 && qtd <= 20)) throw falha('Quantidade inválida');
     const p = await fsGet(env, `produtos/${encodeURIComponent(String(i.id))}`);
     if (!p || p.data.visivel === false) throw falha('Um produto da sacola não está mais disponível');
     const v = (p.data.variacoes || []).find((x) => x.tam === i.tam);
-    const estoque = p.data.esgotadoManual ? 0 : v?.qtd || 0;
-    if (estoque < qtd) throw falha(`${p.data.nome} (${i.tam}) tem só ${Math.max(0, estoque)} em estoque`);
+    const estoque = p.data.esgotadoManual ? 0 : Number(v?.qtd) || 0;
+    const chave = `${p.id}|${i.tam}`;
+    somado[chave] = (somado[chave] || 0) + qtd;
+    if (estoque < somado[chave]) throw falha(`${p.data.nome} (${i.tam}) tem só ${Math.max(0, estoque)} em estoque`);
     const l = { id: p.id, nome: p.data.nome, categoria: p.data.categoria, tam: i.tam, qtd, preco: precoAtual(p.data) };
     if (i.pers) {
       if (!ligado(pers) || p.data.categoria !== 'camisa') throw falha('A personalização não está disponível agora');
@@ -347,29 +351,47 @@ async function verificar(env, id, transacao, slug, recibo) {
   const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...(pago.obs ? ['obs'] : [])], updateTime: doc.updateTime, tolerante: true });
   if (!ok) return publico((await fsGet(env, `pedidos/${id}`)).data);
 
+  // Baixa o estoque reconferindo na hora (duas pessoas podem ter pago a última peça ao mesmo tempo).
+  // Nunca fica negativo: o que faltar marca o pedido como "pago_sem_estoque" para a loja resolver.
+  const faltas = [];
   for (const i of p.itens) {
-    await baixarEstoque(env, i.id, i.tam, i.qtd);
-    const priv = await fsGet(env, `priv/${i.id}`);
+    const baixado = await baixarEstoque(env, i.id, i.tam, i.qtd);
+    if (baixado === null) faltas.push(`${i.nome} (${i.tam}): não deu para conferir o estoque, confira à mão`);
+    else if (baixado < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixado} de ${i.qtd}`);
+    if (!baixado) continue;
+    const priv = await fsGet(env, `priv/${encodeURIComponent(i.id)}`);
     await fsCriar(env, 'movimentos', {
-      produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: i.qtd, preco: i.preco,
+      produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: baixado, preco: i.preco,
       custo: priv?.data?.custo || 0, data: Date.now(), obs: `Pedido ${id} pelo site`
     });
   }
+  if (faltas.length) {
+    const sem = { status: 'pago_sem_estoque', obs: [pago.obs, `Pago, mas sem estoque: ${faltas.join('; ')}. Combine com o cliente (trocar, esperar ou devolver o dinheiro).`].filter(Boolean).join(' · ') };
+    await fsSet(env, `pedidos/${id}`, sem, { campos: ['status', 'obs'] });
+    Object.assign(pago, sem);
+  }
   return publico({ ...p, ...pago });
 }
+// Escrita condicional (só grava se ninguém mexeu no produto desde a leitura). Devolve quantas peças
+// baixou (0 se não tinha) ou null se não conseguiu gravar depois de várias tentativas.
 async function baixarEstoque(env, produtoId, tam, qtd) {
-  for (let tentativa = 0; tentativa < 4; tentativa++) {
-    const d = await fsGet(env, `produtos/${produtoId}`);
-    if (!d) return;
-    const variacoes = d.data.variacoes.map((v) => (v.tam === tam ? { ...v, qtd: v.qtd - qtd } : v));
-    const vendidos = (Number(d.data.vendidos) || 0) + qtd;
-    if (await fsSet(env, `produtos/${produtoId}`, { variacoes, vendidos }, { campos: ['variacoes', 'vendidos'], updateTime: d.updateTime, tolerante: true })) return;
+  const caminho = `produtos/${encodeURIComponent(produtoId)}`;
+  for (let tentativa = 0; tentativa < 6; tentativa++) {
+    const d = await fsGet(env, caminho);
+    if (!d) return 0;
+    const v = (d.data.variacoes || []).find((x) => x.tam === tam);
+    const baixa = Math.min(qtd, Math.max(0, Number(v?.qtd) || 0));
+    if (!baixa) return 0;
+    const variacoes = d.data.variacoes.map((x) => (x.tam === tam ? { ...x, qtd: x.qtd - baixa } : x));
+    const vendidos = (Number(d.data.vendidos) || 0) + baixa;
+    if (await fsSet(env, caminho, { variacoes, vendidos }, { campos: ['variacoes', 'vendidos'], updateTime: d.updateTime, tolerante: true })) return baixa;
   }
   console.error('estoque não baixou', produtoId, tam);
+  return null;
 }
 // O que o cliente pode ver do pedido
 const publico = (p) => ({
-  pedido: p.id, status: p.status, pago: ['pago', 'enviado', 'entregue'].includes(p.status),
+  pedido: p.id, status: p.status, pago: ['pago', 'pago_sem_estoque', 'enviado', 'entregue'].includes(p.status),
   itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || ''
 });
 
@@ -385,7 +407,7 @@ async function etiqueta(env, b, req) {
   if (!doc) throw falha('Pedido não encontrado');
   const p = doc.data;
   if (p.frete?.tipo !== 'transportadora' || !p.endereco) throw falha('Esse pedido não vai por transportadora');
-  if (!['pago', 'enviado'].includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
+  if (!['pago', 'pago_sem_estoque', 'enviado'].includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
   let et = p.etiqueta || {};
   const salvar = () => fsSet(env, caminho, { etiqueta: et, ...(et.rastreio && !p.rastreio ? { rastreio: et.rastreio } : {}) }, { campos: et.rastreio && !p.rastreio ? ['etiqueta', 'rastreio'] : ['etiqueta'] });
 

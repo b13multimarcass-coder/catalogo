@@ -117,7 +117,7 @@ function desenhar() {
   const anima = chave !== chaveAdm;
   chaveAdm = chave;
   const corpo = { painel: telaPainel, pedidos: telaPedidos, clientes: telaClientes, produtos: telaProdutos, movs: telaMovs, loja: telaLoja }[S.aba]();
-  const aEnviar = S.pedidos.filter((p) => p.status === 'pago').length;
+  const aEnviar = S.pedidos.filter(aEnviarSt).length;
   const aChamar = recuperaveis().filter((r) => !r.contatadoEm).length;
   $('#app').innerHTML = `
     <div class="adm ${anima ? 'anima' : ''}">${api.modo === 'demo' ? '<div class="demo-aviso" style="padding-top:10px">Modo demonstração, com produtos de exemplo</div>' : ''}${corpo}</div>
@@ -249,7 +249,9 @@ function somaDias(ini) {
 }
 const rotuloPeriodo = () => PERIODOS.find((x) => x[0] === S.periodo)[1].toLowerCase();
 const fim8 = (t) => soDigitos(t).slice(-8);
-const pagoSt = (p) => ['pago', 'enviado', 'entregue'].includes(p.status);
+const pagoSt = (p) => ['pago', 'pago_sem_estoque', 'enviado', 'entregue'].includes(p.status);
+// pago e ainda não saiu (inclui o pago sem estoque, que a loja precisa resolver)
+const aEnviarSt = (p) => p.status === 'pago' || p.status === 'pago_sem_estoque';
 // pagou depois (pelo site) com o mesmo WhatsApp?
 const pagouDepois = (whats, desde) => !!whats && S.pedidos.some((p) => pagoSt(p) && fim8(p.cliente?.telefone) === fim8(whats) && p.criadoEm >= desde - 60 * MIN);
 
@@ -530,25 +532,26 @@ const quando = (t) => {
   if (min < 1440) return `há ${Math.round(min / 60)} h`;
   return new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 };
-const CLASSE_ST = { aguardando: 'a', pago: 'k', enviado: '', entregue: '', cancelado: 'r' };
+const CLASSE_ST = { aguardando: 'a', pago: 'k', pago_sem_estoque: 'r', enviado: '', entregue: '', cancelado: 'r' };
 const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${esc(STATUS_PEDIDO[st] || st)}</span>`;
 const fmtTel = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : t; };
 const pecasDe = (p) => p.itens.reduce((t, i) => t + i.qtd, 0);
 const metodoTxt = (pg) => (pg?.metodo === 'pix' ? 'Pix' : pg?.metodo === 'credit_card' ? `Cartão${pg.parcelas > 1 ? ` em ${pg.parcelas}x` : ''}` : '');
 
 function aEnviarResumo() {
-  const l = S.pedidos.filter((p) => p.status === 'pago');
+  const l = S.pedidos.filter(aEnviarSt);
   if (!l.length) return '';
-  return `<div class="bloco"><button class="alerta destaque-ped" data-acao="irPedidos"><span class="ic k">${ico('sacola')}</span><span class="m">${l.length} ${l.length === 1 ? 'pedido pago' : 'pedidos pagos'} para enviar<small>${esc(l.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · ${brl(l.reduce((t, p) => t + p.total, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
+  const sem = l.filter((p) => p.status === 'pago_sem_estoque');
+  return `${sem.length ? `<div class="bloco"><button class="alerta" data-acao="irPedidos" style="border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">${sem.length} ${sem.length === 1 ? 'pedido pago sem estoque' : 'pedidos pagos sem estoque'}<small>${esc(sem.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · fale com o cliente</small></span></button></div>` : ''}<div class="bloco"><button class="alerta destaque-ped" data-acao="irPedidos"><span class="ic k">${ico('sacola')}</span><span class="m">${l.length} ${l.length === 1 ? 'pedido pago' : 'pedidos pagos'} para enviar<small>${esc(l.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · ${brl(l.reduce((t, p) => t + p.total, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
 }
 
 function telaPedidos() {
-  const l = S.pedidos.filter((p) => S.filtroPed === 'todos' || p.status === S.filtroPed || (S.filtroPed === 'enviado' && p.status === 'entregue'));
-  const pagos30 = S.pedidos.filter((p) => ['pago', 'enviado', 'entregue'].includes(p.status) && p.criadoEm > Date.now() - 30 * DIA);
+  const l = S.pedidos.filter((p) => S.filtroPed === 'todos' || p.status === S.filtroPed || (S.filtroPed === 'enviado' && p.status === 'entregue') || (S.filtroPed === 'pago' && p.status === 'pago_sem_estoque'));
+  const pagos30 = S.pedidos.filter((p) => pagoSt(p) && p.criadoEm > Date.now() - 30 * DIA);
   return `
     <div class="adm-h"><h1>Pedidos</h1><span class="muted">pelo site</span></div>
     ${pagamentoReal ? '' : '<p class="muted" style="padding:0 16px 8px;font-size:13px">Frete e pagamento ainda simulados. Ligam quando o servidor for configurado (servidor/LEIA-ME.md).</p>'}
-    <div class="kpis"><div class="kpi"><span>Pagos em 30 dias</span><b>${pagos30.length}</b><small>${brl(pagos30.reduce((t, p) => t + p.total, 0))} com frete</small></div><div class="kpi"><span>A enviar</span><b>${S.pedidos.filter((p) => p.status === 'pago').length}</b><small>${S.pedidos.filter((p) => p.status === 'aguardando').length} aguardando pagamento</small></div></div>
+    <div class="kpis"><div class="kpi"><span>Pagos em 30 dias</span><b>${pagos30.length}</b><small>${brl(pagos30.reduce((t, p) => t + p.total, 0))} com frete</small></div><div class="kpi"><span>A enviar</span><b>${S.pedidos.filter(aEnviarSt).length}</b><small>${S.pedidos.filter((p) => p.status === 'aguardando').length} aguardando pagamento</small></div></div>
     <div class="chips" style="padding-top:4px">${FILTROS_PED.map(([v, n]) => `<button class="chip ${S.filtroPed === v ? 'on' : ''}" data-acao="filtroPed" data-v="${v}">${n}</button>`).join('')}</div>
     <div class="lista2" style="padding:0 16px 24px">${l.length ? l.map((p) => {
       const capa = S.produtos.find((x) => x.id === p.itens[0]?.id)?.thumb || '';
@@ -566,7 +569,7 @@ function abrirPedido(id) {
   const nome1 = p.cliente.nome.split(' ')[0];
   const retirada = p.frete?.tipo === 'retirada';
   const et = p.etiqueta || {};
-  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'enviado'].includes(p.status) ? `
+  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'pago_sem_estoque', 'enviado'].includes(p.status) ? `
       <div class="ped-b"><span>Etiqueta do Melhor Envio</span>
         ${et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
           <a class="btn sec mini" href="${esc(et.url)}" target="_blank" rel="noopener" style="margin-top:10px">${ico('caixa', 18)} Imprimir etiqueta</a>`
@@ -594,11 +597,13 @@ function abrirPedido(id) {
         ${metodoTxt(p.pagamento) ? `<div class="ped-l"><span>Pagamento</span><span>${metodoTxt(p.pagamento)}</span></div>` : ''}
         ${p.pagamento?.recibo ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
       ${blocoEtiqueta}
-      ${p.status === 'pago' ? `
+      ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se conseguir a peça, marque como enviado normalmente.</small></span></div>` : ''}
+      ${aEnviarSt(p) ? `
         ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || et.rastreio || '')}" placeholder="Ex.: AA123456789BR"></label>`}
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
       ${p.status === 'enviado' ? '<button class="btn" data-x="entregue">Marcar como entregue</button>' : ''}
       ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
+      ${p.status === 'pago_sem_estoque' ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
     </div>`;
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
   pg.onclick = async (ev) => {
@@ -623,7 +628,10 @@ function abrirPedido(id) {
       if (!retirada) window.open(wa(`Olá, ${nome1}! Seu pedido ${p.id} da ${S.loja.nome} foi enviado${p.frete?.empresa ? ` pelos ${p.frete.empresa}` : ''}.${rastreio ? `\nCódigo de rastreio: *${rastreio}*${/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(rastreio) ? '\nAcompanhe em https://rastreamento.correios.com.br' : ''}` : ''}\nQualquer dúvida, é só chamar.`), '_blank', 'noopener');
     }
     if (x === 'entregue') campos = { status: 'entregue', entregueEm: Date.now() };
-    if (x === 'cancelar') { if (!confirm(`Cancelar o pedido ${p.id}? Ele ainda não foi pago.`)) return; campos = { status: 'cancelado' }; }
+    if (x === 'cancelar') {
+      const msg = p.status === 'pago_sem_estoque' ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
+      if (!confirm(msg)) return; campos = { status: 'cancelado' };
+    }
     if (!campos) return;
     b.disabled = true;
     await api.atualizarPedido(p.id, campos);

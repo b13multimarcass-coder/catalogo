@@ -93,13 +93,19 @@ export function criar(api, loja, produtos) {
       const p = (await api.pedidos()).find((x) => x.id === q.pedido);
       if (!p) throw new Error('Pedido não encontrado');
       if (p.status === 'aguardando' && q.transaction_nsu) {
+        // mesma regra do servidor: reconfere o estoque, nunca deixa negativo e marca o que faltou
         const priv = await api.privados();
-        for (const i of p.itens)
-          await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: i.qtd, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
-        Object.assign(p, { status: 'pago', pagoEm: Date.now(), pagamento: { metodo: q.capture_method || 'pix', parcelas: 1, recibo: '' } });
-        await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento });
+        const faltas = [];
+        for (const i of p.itens) {
+          const v = (await api.produtos()).find((x) => x.id === i.id)?.variacoes.find((x) => x.tam === i.tam);
+          const baixa = Math.min(i.qtd, Math.max(0, v?.qtd || 0));
+          if (baixa < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixa} de ${i.qtd}`);
+          if (baixa) await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: baixa, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
+        }
+        Object.assign(p, { status: faltas.length ? 'pago_sem_estoque' : 'pago', pagoEm: Date.now(), pagamento: { metodo: q.capture_method || 'pix', parcelas: 1, recibo: '' } }, faltas.length ? { obs: `Pago, mas sem estoque: ${faltas.join('; ')}.` } : {});
+        await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento, ...(p.obs ? { obs: p.obs } : {}) });
       }
-      return { pedido: p.id, status: p.status, pago: ['pago', 'enviado', 'entregue'].includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
+      return { pedido: p.id, status: p.status, pago: ['pago', 'pago_sem_estoque', 'enviado', 'entregue'].includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
     }
   };
 }
