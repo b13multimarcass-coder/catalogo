@@ -34,6 +34,9 @@ export const LOJA_PADRAO = {
   whatsapp: '5573999999999',
   instagram: 'b13store',
   cidade: '',
+  endereco: '',             // rodapé do site: endereço, horário e CNPJ (vazio = não aparece)
+  horario: '',
+  cnpj: '',
   estoqueMinimo: 2,
   diasParado: 30,
   // entrega e pagamento

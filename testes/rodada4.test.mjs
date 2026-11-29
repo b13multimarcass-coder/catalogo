@@ -145,6 +145,41 @@ test('index.html já vem com o esqueleto (logo, banner e 4 cards) dentro de #tel
   assert.match(v, /\$\('#tela > \.esq'\)\) render\(\)/);
 });
 
+/* ---------- 9. rodapé completo com dados do painel ---------- */
+const { rodapeHtml } = await import('../assets/rodape.js');
+test('rodapé: links e endereço/horário/CNPJ só quando preenchidos no painel', () => {
+  const vazio = rodapeHtml({});
+  assert.match(vazio, /privacidade\.html/);
+  assert.doesNotMatch(vazio, /rod-dados|WhatsApp|Instagram|Trocas/, 'config vazia: só a política, sem bloco de dados');
+  const cheio = rodapeHtml({
+    whatsapp: '5573988887777', instagram: '@loja.x', endereco: 'Rua A, 10', horario: 'Seg a sáb, 9h às 18h', cnpj: '12.345.678/0001-90',
+    vendas: { trocas: { ativo: true, texto: 'Troca em 7 dias' } }
+  });
+  assert.match(cheio, /href="#trocas">Trocas e devoluções/);
+  assert.match(cheio, /https:\/\/wa\.me\/5573988887777/);
+  assert.match(cheio, /https:\/\/instagram\.com\/loja\.x/);
+  assert.match(cheio, /<b>Endereço:<\/b> Rua A, 10/);
+  assert.match(cheio, /<b>Horário:<\/b> Seg a sáb, 9h às 18h/);
+  assert.match(cheio, /<b>CNPJ:<\/b> 12\.345\.678\/0001-90/);
+  const parcial = rodapeHtml({ horario: 'Seg a sex' });
+  assert.match(parcial, /Horário/);
+  assert.doesNotMatch(parcial, /Endereço|CNPJ/);
+  assert.match(rodapeHtml({ endereco: '<img src=x onerror=alert(1)>' }), /&lt;img/, 'texto do painel passa pelo escape');
+  assert.doesNotMatch(rodapeHtml({ instagram: 'x" onclick="y' }), /onclick/);
+  assert.match(rodapeHtml({ vendas: { trocas: { ativo: true, texto: 'x' } } }, './'), /href="\.\/#trocas"/);
+});
+test('rodapé em todas as páginas da loja e campos novos no painel', () => {
+  const idx = ler('index.html'), pol = ler('privacidade.html'), adm = ler('assets/admin.js'), v = ler('assets/vitrine.js');
+  assert.match(idx, /<footer[^>]*id="rodape"/);
+  assert.match(v, /\$\('#rodape'\)\.innerHTML = rodapeHtml\(loja\)/);
+  assert.match(pol, /<footer[^>]*id="rodape"/);
+  assert.match(pol, /assets\/privacidade\.js/);
+  for (const id of ['cEndereco', 'cHorario', 'cCnpj']) assert.match(adm, new RegExp(`id="${id}"`));
+  assert.match(adm, /endereco: v\('cEndereco'\)/);
+  // os [PREENCHER] da política continuam lá, intactos
+  assert.equal((pol.match(/\[PREENCHER/g) || []).length, 5);
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');

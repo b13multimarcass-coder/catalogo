@@ -1510,7 +1510,8 @@ function telaLoja() {
       if (a === 'msg') copiar(`Olá! Esse é o catálogo da ${c.nome}, com camisas, chuteiras e tênis. Escolhe o seu e me chama por aqui:\n${catalogo}`, 'Mensagem copiada');
       if (a === 'salvar') {
         const v = (id) => $('#' + id).value.trim();
-        const nova = { nome: v('cNome') || 'B13 Multimarcas', slogan: v('cSlogan'), whatsapp: v('cWhats').replace(/\D/g, ''), instagram: v('cInsta').replace('@', ''), cidade: v('cCidade'), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
+        const nova = { nome: v('cNome') || 'B13 Multimarcas', slogan: v('cSlogan'), whatsapp: v('cWhats').replace(/\D/g, ''), instagram: v('cInsta').replace('@', ''), cidade: v('cCidade'),
+          endereco: v('cEndereco').slice(0, 160), horario: v('cHorario').slice(0, 80), cnpj: v('cCnpj').slice(0, 18), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
           cepOrigem: soDigitos(v('cCepOrigem')), retirada: $('#cRetirada').checked, enderecoRetirada: v('cEndRet'), entregaLocal: $('#cLocal').checked,
           valorEntregaLocal: num(v('cValLocal')), cepsLocais: v('cCepsLocais'), freteGratisAcima: num(v('cGratis')), parcelasSemJuros: PARC_SEM_JUROS,
           pixDesconto: Math.min(30, Math.max(0, parseInt(v('cPix')) || 0)), parcelasMax: PARC_MAX,
@@ -1613,6 +1614,12 @@ function telaLoja() {
       <div class="dupla">
         <label class="campo"><span>Instagram</span><input class="in" id="cInsta" value="${esc(c.instagram)}" placeholder="sem @"></label>
         <label class="campo"><span>Cidade</span><input class="in" id="cCidade" value="${esc(c.cidade)}" placeholder="Opcional"></label>
+      </div>
+      <p class="muted" style="font-size:13px;margin:14px 0 8px">Rodapé do site: aparece em todas as páginas da loja. Campo vazio não aparece.</p>
+      <label class="campo"><span>Endereço da loja</span><input class="in" id="cEndereco" maxlength="160" value="${esc(c.endereco || '')}" placeholder="Opcional. Ex.: Rua tal, 100, Centro"></label>
+      <div class="dupla">
+        <label class="campo"><span>Horário de atendimento</span><input class="in" id="cHorario" maxlength="80" value="${esc(c.horario || '')}" placeholder="Opcional. Ex.: Seg a sáb, 9h às 18h"></label>
+        <label class="campo"><span>CNPJ</span><input class="in" id="cCnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="Opcional"></label>
       </div>
       <h2 style="margin-top:28px">Entrega</h2>
       <label class="campo"><span>CEP de onde os pacotes saem</span><input class="in" id="cCepOrigem" inputmode="numeric" value="${esc(c.cepOrigem || '')}" placeholder="Usado no cálculo do Melhor Envio"></label>

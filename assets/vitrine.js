@@ -3,6 +3,7 @@ import { prepararTurnstile } from './turnstile.js?v=20261129e';
 import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129e';
 import { criarRastreio } from './rastreio.js?v=20261129e';
 import { ESCUDOS, BRASOES } from './escudos.js?v=20261129e';
+import { rodapeHtml } from './rodape.js?v=20261129e';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -40,6 +41,7 @@ const salvarSacola = (novo) => {
 const estoqueDe = (p, tam) => (p.esgotadoManual ? 0 : p.variacoes.find((v) => v.tam === tam)?.qtd || 0);
 
 document.title = `${loja.nome} | Catálogo`;
+$('#rodape').innerHTML = rodapeHtml(loja); // links, endereço, horário e CNPJ do painel (vazio não aparece)
 $('#btnBusca').innerHTML = ico('busca');
 $('#qx').innerHTML = ico('fechar', 18);
 
@@ -225,7 +227,7 @@ const TELAS = {
 };
 function desenharAbas() {
   const n = sacola.reduce((s, i) => s + i.qtd, 0);
-  const vis = aba === 'finalizar' || aba === 'pedido' ? 'sacola' : aba;
+  const vis = aba === 'finalizar' || aba === 'pedido' ? 'sacola' : aba === 'trocas' ? 'loja' : aba;
   $('#abas').innerHTML = Object.entries(TELAS)
     .map(([id, t]) => `<button data-aba="${id}" class="${vis === id ? 'on' : ''}" ${vis === id ? 'aria-current="page"' : ''}>${ico(t.ico, 25)}${t.nome}${id === 'sacola' && n ? `<span class="badge-n">${n}</span>` : ''}</button>`)
     .join('');
@@ -265,6 +267,7 @@ function render() {
   else if (aba === 'sacola') tela.innerHTML = telaSacola();
   else if (aba === 'finalizar') tela.innerHTML = telaFinalizar();
   else if (aba === 'pedido') tela.innerHTML = telaPedido();
+  else if (aba === 'trocas') tela.innerHTML = telaTrocas();
   else tela.innerHTML = telaLoja();
   if (aba === 'inicio') ligarHero();
 }
@@ -597,6 +600,16 @@ function telaLoja() {
         <div><b>3</b><span>Combine entrega e pagamento com a loja.</span></div>
       </div>
       <a class="lnk-p" href="privacidade.html" style="text-align:center">Política de privacidade</a>
+    </div>`;
+}
+
+// trocas e devoluções (link do rodapé): o texto vem do painel (Recursos de venda > Trocas)
+function telaTrocas() {
+  const txt = tem('trocas') ? String(V.trocas.texto || '').trim() : '';
+  return `<div class="tit"><h1>Trocas e devoluções</h1></div>
+    <div class="lojab">
+      ${txt ? `<p style="white-space:pre-line;line-height:1.6">${esc(txt)}</p>` : '<p class="muted">Fale com a loja para combinar a troca.</p>'}
+      <a class="btn" href="${linkWhats('Olá! Quero falar sobre uma troca.')}" target="_blank" rel="noopener">${icoWhats()} Falar no WhatsApp</a>
     </div>`;
 }
 
@@ -1264,7 +1277,7 @@ function rota() {
     else if (a === 'col' && b) f.col = colecoes.find((c) => c.nome === b) || null;
     else f.cat = a;
   }
-  const nova = TELAS[t] || t === 'finalizar' ? t : 'inicio';
+  const nova = TELAS[t] || t === 'finalizar' || t === 'trocas' ? t : 'inicio';
   const mudou = nova !== aba || (!!a && !voltando);
   aba = nova;
   render();
