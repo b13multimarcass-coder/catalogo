@@ -32,6 +32,8 @@ const PARC_SEM_JUROS = 3;
 
 // Status que contam como pago. Mesma lista de STATUS_PAGOS em assets/data.js.
 const STATUS_PAGOS = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado', 'entregue'];
+// etiqueta só para pedido liberado: "pago_sem_estoque" e "pago_meio_divergente" precisam ser resolvidos antes
+const STATUS_ETIQUETA = ['pago', 'enviado'];
 
 // Limite simples por IP (memória do Worker: vale por instância, sem custo). Não substitui o
 // Turnstile; só segura rajadas. Janela de 1 minuto.
@@ -476,7 +478,9 @@ async function etiqueta(env, b, req) {
   if (!doc) throw falha('Pedido não encontrado');
   const p = doc.data;
   if (p.frete?.tipo !== 'transportadora' || !p.endereco) throw falha('Esse pedido não vai por transportadora');
-  if (!['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
+  if (p.status === 'pago_sem_estoque') throw falha('Esse pedido foi pago, mas faltou estoque. Resolva com o cliente antes de gerar a etiqueta.');
+  if (p.status === 'pago_meio_divergente') throw falha('Esse pedido teve preço de Pix pago no cartão. Resolva e libere para envio antes de gerar a etiqueta.');
+  if (!STATUS_ETIQUETA.includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
   let et = p.etiqueta || {};
   const salvar = () => fsSet(env, caminho, { etiqueta: et, ...(et.rastreio && !p.rastreio ? { rastreio: et.rastreio } : {}) }, { campos: et.rastreio && !p.rastreio ? ['etiqueta', 'rastreio'] : ['etiqueta'] });
 

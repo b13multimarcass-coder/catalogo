@@ -570,11 +570,15 @@ function abrirPedido(id) {
   const nome1 = p.cliente.nome.split(' ')[0];
   const retirada = p.frete?.tipo === 'retirada';
   const et = p.etiqueta || {};
+  // etiqueta só para "pago" ou "enviado" (o servidor também bloqueia); sem estoque ou Pix pago no cartão: resolver antes
+  const etiquetaTravada = ['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status);
   const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status) ? `
       <div class="ped-b"><span>Etiqueta do Melhor Envio</span>
         ${et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
           <a class="btn sec mini" href="${esc(et.url)}" target="_blank" rel="noopener" style="margin-top:10px">${ico('caixa', 18)} Imprimir etiqueta</a>`
         : et.demo ? `<b>Gerada (simulação)</b><div class="muted" style="font-size:14px">Rastreio ${esc(et.rastreio)}. Com o servidor ligado, aqui aparece o botão para imprimir.</div>`
+        : etiquetaTravada ? `<div class="muted" style="font-size:14px">${p.status === 'pago_sem_estoque' ? 'Faltou estoque para este pedido.' : 'O cliente pagou no cartão com o preço do Pix.'} Resolva com o cliente (veja o aviso abaixo) antes de gerar a etiqueta.</div>
+          <button class="btn mini" disabled aria-disabled="true" style="margin-top:10px">${ico('caixa', 18)} Gerar etiqueta</button>`
         : `<div class="muted" style="font-size:14px">Compra a etiqueta ${esc(p.frete.nome)} com o saldo da carteira do Melhor Envio, gera o PDF para imprimir e já preenche o rastreio.${et.meId ? ' Da última vez ficou pela metade: tocar de novo continua de onde parou, sem pagar duas vezes.' : ''}</div>
           <button class="btn mini" data-x="etiqueta" style="margin-top:10px">${ico('caixa', 18)} ${et.meId ? 'Continuar etiqueta' : 'Gerar etiqueta'}</button>`}
       </div>` : '';
