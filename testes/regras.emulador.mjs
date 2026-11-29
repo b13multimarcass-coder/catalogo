@@ -31,34 +31,25 @@ if (!host || !projeto.startsWith('demo-')) {
   test('valor em texto (HTML) é recusado', async () => {
     assert.equal(await gravar(`visitantes/${vid()}`, ficha({ valor: '<img src=x onerror=alert(1)>' })), 403);
   });
-  test('item da sacola com campo a mais é recusado', async () => {
-    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: [item({ html: '<b>x</b>' })] })), 403);
-  });
-  test('qtd em texto é recusada', async () => {
-    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: [item({ qtd: '1<script>' })] })), 403);
-  });
-  test('nome do item muito grande é recusado', async () => {
-    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: [item({ nome: 'x'.repeat(200) })] })), 403);
-  });
-  test('item que não é objeto é recusado', async () => {
-    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: ['<script>alert(1)</script>'] })), 403);
-  });
   test('sacola com mais de 20 peças é recusada; com 20 passa', async () => {
     assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: Array.from({ length: 21 }, () => item()) })), 403);
     assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: Array.from({ length: 20 }, () => item()) })), 200);
   });
-  test('item 20 inválido no meio de uma sacola cheia é recusado', async () => {
-    const s = Array.from({ length: 20 }, () => item());
-    s[19] = item({ qtd: 'x' });
-    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: s })), 403);
+  test('ficha com 20 itens + 15 vistos passa', async () => {
+    const vistos = Array.from({ length: 15 }, (_, i) => ({ id: 'p' + i, n: 1, t: Date.now() }));
+    const sacola = Array.from({ length: 20 }, (_, i) => item({ id: 'p' + i, pers: 'JOAO 10' }));
+    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola, vistos, valor: 3998, etapa: 'checkout' })), 200);
+  });
+  test('vistos com mais de 15 são recusados', async () => {
+    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ vistos: Array.from({ length: 16 }, (_, i) => ({ id: 'p' + i, n: 1, t: 1 })) })), 403);
+  });
+  test('sacola em texto é recusada', async () => {
+    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ sacola: '<script>alert(1)</script>' })), 403);
   });
   test('whats com letras é recusado', async () => {
     assert.equal(await gravar(`visitantes/${vid()}`, ficha({ whats: '<b>73</b>' })), 403);
   });
   test('origem/aparelho longos são recusados', async () => {
     assert.equal(await gravar(`visitantes/${vid()}`, ficha({ origem: 'x'.repeat(40) })), 403);
-  });
-  test('visto com campo a mais é recusado', async () => {
-    assert.equal(await gravar(`visitantes/${vid()}`, ficha({ vistos: [{ id: 'a', n: 1, t: 1, x: '<b>' }] })), 403);
   });
 }

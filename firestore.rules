@@ -57,36 +57,13 @@ service cloud.firestore {
     // ficha de cada visitante (id aleatório guardado no aparelho): o que viu, a sacola e, se ele
     // informou, nome e WhatsApp. Serve para recuperar carrinho. O visitante escreve a própria
     // ficha, mas não lê nada; só o lojista lê e marca "contatado".
-    // Tudo que o visitante grava tem tipo e tamanho fixos (o painel mostra esses dados):
-    // números são números, textos são curtos e cada peça da sacola tem só os campos do site.
+    // Tudo que o visitante grava tem tipo e tamanho fixos: números são números e textos são curtos.
+    // Sacola e vistos só têm o tamanho da lista conferido: o Firestore limita 1000 expressões por
+    // avaliação e conferir item a item estourava esse limite. O painel escapa esses dados ao mostrar.
     function txt(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
     function numero(d, k) { return !(k in d) || d[k] is number; }
-    function itemSacola(l, i) {
-      return l.size() <= i || (l[i] is map
-        && l[i].keys().hasOnly(['id', 'nome', 'tam', 'qtd', 'preco', 'pers'])
-        && l[i].id is string && l[i].id.size() <= 40
-        && l[i].tam is string && l[i].tam.size() <= 20
-        && l[i].qtd is int && l[i].qtd >= 1 && l[i].qtd <= 99
-        && txt(l[i], 'nome', 80) && txt(l[i], 'pers', 60)
-        && (!('preco' in l[i]) || (l[i].preco is number && l[i].preco >= 0 && l[i].preco <= 100000)));
-    }
-    function itemVisto(l, i) {
-      return l.size() <= i || (l[i] is map && l[i].keys().hasOnly(['id', 'n', 't'])
-        && l[i].id is string && l[i].id.size() <= 40 && l[i].n is int && l[i].t is number);
-    }
-    function sacolaOk(l) {
-      return l is list && l.size() <= 20
-        && itemSacola(l, 0) && itemSacola(l, 1) && itemSacola(l, 2) && itemSacola(l, 3) && itemSacola(l, 4)
-        && itemSacola(l, 5) && itemSacola(l, 6) && itemSacola(l, 7) && itemSacola(l, 8) && itemSacola(l, 9)
-        && itemSacola(l, 10) && itemSacola(l, 11) && itemSacola(l, 12) && itemSacola(l, 13) && itemSacola(l, 14)
-        && itemSacola(l, 15) && itemSacola(l, 16) && itemSacola(l, 17) && itemSacola(l, 18) && itemSacola(l, 19);
-    }
-    function vistosOk(l) {
-      return l is list && l.size() <= 15
-        && itemVisto(l, 0) && itemVisto(l, 1) && itemVisto(l, 2) && itemVisto(l, 3) && itemVisto(l, 4)
-        && itemVisto(l, 5) && itemVisto(l, 6) && itemVisto(l, 7) && itemVisto(l, 8) && itemVisto(l, 9)
-        && itemVisto(l, 10) && itemVisto(l, 11) && itemVisto(l, 12) && itemVisto(l, 13) && itemVisto(l, 14);
-    }
+    function sacolaOk(l) { return l is list && l.size() <= 20; }
+    function vistosOk(l) { return l is list && l.size() <= 15; }
     function fichaOk() {
       let d = request.resource.data;
       return d.keys().hasOnly(['criadoEm', 'ultimo', 'visitas', 'nome', 'whats', 'sacola', 'valor', 'vistos', 'etapa', 'origem', 'aparelho', 'pagina', 'sacolaEm', 'checkoutEm', 'comprouEm', 'pedido', 'contatadoEm', 'contatos'])
