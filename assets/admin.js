@@ -1216,7 +1216,7 @@ function recursosHtml(c) {
         <p class="muted" style="font-size:13px;margin-top:6px">No "leve 3, pague 2" a peça mais barata sai de graça.</p>
         <label class="sw"><span>Selo do combo nos produtos do combo<small>Ex.: "Leve 3, pague 2" no card e "sai R$ X cada" na página</small></span><input type="checkbox" id="cProgSelo" ${prog.selo !== false ? 'checked' : ''}></label>`)}
 
-      ${rec('rcPix', 'Selo de desconto no Pix', `"${Number(c.pixDesconto) || 'X'}% OFF no Pix" no card de cada produto. O desconto em si é o de Pagamento online.`, v.pixSelo)}
+      ${rec('rcPix', 'Selo de desconto no Pix', `"no Pix ${Number(c.pixDesconto) || 'X'}% off" ao lado do preço do Pix, no card de cada produto. O desconto em si é o de Pagamento online.`, v.pixSelo)}
 
       ${rec('cPers', 'Personalização (nome e número)', 'Upsell de maior margem do nicho. Toda camisa ganha a opção de personalizar.', pers, `
         <div class="dupla">

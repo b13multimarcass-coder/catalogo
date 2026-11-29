@@ -97,7 +97,6 @@ function selosCard(p) {
   if (esgotado(p)) return '';
   const l = [];
   if (comboSelo && comboVale(p)) l.push(`<span class="sl combo">${esc(rotuloFaixa(comboSelo))}</span>`);
-  if (tem('pixSelo') && pixPct()) l.push(`<span class="sl pix">${pixPct()}% OFF no Pix</span>`);
   if (prontaEntrega) l.push('<span class="sl">Pronta entrega</span>');
   return l.length ? `<div class="selos">${l.join('')}</div>` : '';
 }
@@ -117,10 +116,20 @@ function extrasCard(p) {
   const on = favs.includes(p.id);
   return `${off > 0 ? `<span class="off">-${off}%</span>` : ''}<button class="fav-c ${on ? 'on' : ''}" data-favc="${esc(p.id)}" aria-label="Favoritar" aria-pressed="${on}">${ico('coracao', 19)}</button>`;
 }
+// preço do card: o do Pix aparece uma vez só (preço grande + "no Pix"); embaixo, uma linha curta de parcelas
+function precoCard(p) {
+  const base = precoAtual(p);
+  const de = emPromo(p) ? `<s>${brl(p.preco)}</s>` : '';
+  const parc = `${PARC_SEM_JUROS}x de ${brl(base / PARC_SEM_JUROS)} sem juros`;
+  if (!pixPct()) return `<div class="preco"><span class="${emPromo(p) ? 'pr' : ''}">${brl(base)}</span>${de}</div><div class="parc">${parc}</div>`;
+  // selo do Pix ligado no painel: entra junto do "no Pix", sem repetir o Pix em outra linha
+  const selo = tem('pixSelo') ? ` <b class="pix-off">${pixPct()}% off</b>` : '';
+  return `<div class="preco"><span class="vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix${selo}</small>${de}</div><div class="parc">ou ${parc}</div>`;
+}
 function card(p) {
   return `<a class="card ${esgotado(p) ? 'esg' : ''}" href="#p/${esc(p.id)}">
-    <div class="ph"><img src="${esc(p.thumb)}" alt="${esc(p.nome)}" loading="lazy">${extrasCard(p)}</div>
-    <div class="info">${tagDe(p)}<div class="nome">${esc(p.nome)}</div><div class="sub">${esc(subDe(p))}</div>${precoHtml(p)}${selosCard(p)}</div></a>`;
+    <div class="ph"><img src="${esc(p.thumb)}" alt="" loading="lazy">${extrasCard(p)}</div>
+    <div class="info"><div class="nome">${esc(p.nome)}</div>${precoCard(p)}${tagDe(p) ? `<div class="tag-l">${tagDe(p)}</div>` : ''}${selosCard(p)}</div></a>`;
 }
 
 // coração do cartão: favorita sem abrir o produto

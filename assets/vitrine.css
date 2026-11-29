@@ -511,6 +511,15 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
 .galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 
+/* Rodada 4: card da vitrine. Foto, nome (até 2 linhas), preço (Pix uma vez só) e uma linha curta de parcelas */
+.card .nome { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 0; }
+.card .preco { margin-top: 4px; }
+.card .preco .vpix { font-size: 17px; font-weight: 700; }
+.card .parc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .tag-l { margin-top: 4px; line-height: 1.2; }
+.card .tag-l .tag { font-size: 12.5px; }
+.pix-off { font-weight: 700; color: #17803f; }
+
 /* Rodada 4: aviso de entrega na cidade / retirada (produto e carrinho) */
 .aviso-local { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: #eef1fa; color: var(--tx); font-size: 14px; line-height: 1.35; }
 .aviso-local svg { flex: none; color: var(--brand); }

@@ -92,6 +92,28 @@ test('"Só N no tamanho X" com 2 ou menos; nada acima; sem "Últimas unidades" g
   assert.doesNotMatch(v, /Últimas unidades|Restam só|Última peça nesse tamanho/);
 });
 
+/* ---------- 6. card: Pix uma vez só, hierarquia foto > nome > preço > parcelas ---------- */
+test('card mostra o preço do Pix uma vez só e na ordem foto, nome, preço, parcelas', () => {
+  const v = ler('assets/vitrine.js');
+  const ini = v.indexOf('function precoCard'), fim = v.indexOf('// coração do cartão');
+  const fonte = v.slice(ini, fim);
+  const brlT = (n) => 'R$ ' + n.toFixed(2).replace('.', ',');
+  const fazer = (pix, selo) => new Function('precoAtual', 'emPromo', 'brl', 'PARC_SEM_JUROS', 'pixPct', 'noPix', 'tem', 'esgotado', 'esc', 'extrasCard', 'tagDe', 'selosCard',
+    `${fonte}; return card;`)((p) => p.preco, () => false, brlT, 3, () => pix, (x) => x * (100 - pix) / 100, () => selo, () => false, String, () => '', () => '', () => '');
+  const html = fazer(10, false)({ id: 'a', nome: 'Camisa X', thumb: 't.jpg', preco: 120 });
+  assert.equal((html.match(/Pix/g) || []).length, 1, 'Pix aparece uma vez');
+  assert.equal((html.match(/R\$ 108,00/g) || []).length, 1, 'preço do Pix aparece uma vez');
+  assert.match(html, /ou 3x de R\$ 40,00 sem juros/);
+  const ordem = ['class="ph"', 'class="nome"', 'class="preco"', 'class="parc"'].map((k) => html.indexOf(k));
+  assert.deepEqual([...ordem].sort((a, b) => a - b), ordem);
+  assert.ok(ordem.every((i) => i >= 0));
+  const comSelo = fazer(10, true)({ id: 'a', nome: 'Camisa X', thumb: 't.jpg', preco: 120 });
+  assert.equal((comSelo.match(/Pix/g) || []).length, 1, 'com o selo ligado o Pix continua aparecendo uma vez');
+  const semPix = fazer(0, false)({ id: 'a', nome: 'Camisa X', thumb: 't.jpg', preco: 120 });
+  assert.doesNotMatch(semPix, /Pix/);
+  assert.doesNotMatch(v, /OFF no Pix<\/span>/, 'o selo separado do Pix saiu do card');
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
