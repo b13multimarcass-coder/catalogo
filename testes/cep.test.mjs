@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { lerCeps, cepNaLista, descreverCeps } from '../assets/cep.js';
 
 test('painel avisa quando dois CEPs completos seguidos viram uma faixa', () => {
-  assert.deepEqual(descreverCeps('45820-001;45833-999').juntou, ['virou a faixa de 45820-001 a 45833-999']);
+  assert.deepEqual(descreverCeps('45820-001;45833-999').juntou, ['viraram a faixa de 45820-001 a 45833-999']);
+  // frase do painel com concordância: "os dois CEPs completos seguidos viraram a faixa de X a Y"
+  const adm = readFileSync(new URL('../assets/admin.js', import.meta.url), 'utf8');
+  assert.match(adm, /Atenção: os dois CEPs completos seguidos \$\{juntou\.join/);
   assert.deepEqual(descreverCeps('45820-001-45833-999').juntou, [], 'faixa escrita de propósito não avisa');
   assert.deepEqual(descreverCeps('4582, 4583').juntou, []);
 });

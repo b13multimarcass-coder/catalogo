@@ -1448,7 +1448,7 @@ function telaLoja() {
       cepsLido.style.color = erros.length ? 'var(--promo)' : '';
       // dois CEPs completos seguidos viram a faixa entre eles: avisa para o lojista conferir
       const aviso = $('#cCepsJuntou');
-      aviso.textContent = !erros.length && juntou.length ? `Atenção: dois CEPs completos seguidos ${juntou.join('; ')}. Confira se é isso mesmo.` : '';
+      aviso.textContent = !erros.length && juntou.length ? `Atenção: os dois CEPs completos seguidos ${juntou.join('; ')}. Confira se é isso mesmo.` : '';
       aviso.style.display = aviso.textContent ? 'block' : 'none';
     };
     if (cepsIn && cepsLido) { cepsIn.addEventListener('input', lerCampoCeps); lerCampoCeps(); }
