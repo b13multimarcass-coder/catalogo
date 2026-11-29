@@ -5,7 +5,8 @@
 // - dias/{AAAA-MM-DD}: contadores do dia (visitantes, sessões, origem e, por produto, vistos,
 //   sacola e WhatsApp). Leve: o painel lê um documento por dia.
 // - visitantes/{id}: a ficha de quem está navegando (id aleatório guardado no aparelho).
-//   Nome e WhatsApp só entram se a própria pessoa digitou (cupom de primeira compra ou checkout).
+//   Nome e WhatsApp só entram depois de uma ação explícita da pessoa (LGPD): tocar em "Quero meu cupom",
+//   em Pagar ou em pedir pelo WhatsApp. Digitar no campo não grava nada. Ver privacidade.html.
 //
 // Escritas são agrupadas (uma a cada poucos segundos) para caber no plano gratuito.
 // Quem abriu o painel neste aparelho (o lojista) não é contado.

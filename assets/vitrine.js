@@ -567,6 +567,7 @@ function telaLoja() {
         <div><b>2</b><span>Peça direto pelo WhatsApp ou junte tudo no carrinho.</span></div>
         <div><b>3</b><span>Combine entrega e pagamento com a loja.</span></div>
       </div>
+      <a class="lnk-p" href="privacidade.html" style="text-align:center">Política de privacidade</a>
     </div>`;
 }
 
@@ -574,8 +575,10 @@ function telaLoja() {
 const CK_KEY = 'b13-cliente';
 const ck = { cep: '', opcoes: null, freteId: '', carregando: false, erro: '', simulado: false, metodo: 'pix', cupom: null, cupomTxt: '', cupomErro: '', nome: '', telefone: '', cpf: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' };
 try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '', erroPag: '' }); } catch {}
-const CAMPOS_CK = ['cep', 'freteId', 'metodo', 'cupomTxt', 'nome', 'telefone', 'cpf', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+// o CPF não entra: fica só na memória enquanto a página está aberta (LGPD)
+const CAMPOS_CK = ['cep', 'freteId', 'metodo', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
 const salvarCk = () => gravar(CK_KEY, Object.fromEntries(CAMPOS_CK.map((k) => [k, ck[k]])));
+if (ck.cpf) { ck.cpf = ''; salvarCk(); } // apaga o CPF guardado por versões antigas do site
 const freteEscolhido = () => ck.opcoes?.find((o) => o.id === ck.freteId);
 const fmtCep = (c) => { const d = soDigitos(c); return d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5, 8) : d; };
 // preço de uma linha da sacola: produto (com promoção) + personalização
@@ -601,7 +604,7 @@ function telaFinalizar() {
     <div class="fin">
       <section class="passo"><h2><b>1</b> Entrega</h2>
         ${barraFrete(sub)}
-        <div class="cep-l"><input data-ck="cep" id="ckCep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="Seu CEP" value="${esc(fmtCep(ck.cep))}"><button class="btn mini" data-cotar>Calcular</button></div>
+        <div class="cep-l"><input data-ck="cep" id="ckCep" aria-label="CEP de entrega" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="Seu CEP" value="${esc(fmtCep(ck.cep))}"><button class="btn mini" data-cotar>Calcular</button></div>
         <a class="lnk-p" href="https://buscacepinter.correios.com.br/app/endereco/index.php" target="_blank" rel="noopener">Não sei meu CEP</a>
         ${ck.carregando ? '<p class="muted" style="padding:14px 0">Calculando o frete…</p>' : ''}
         ${ck.erro ? `<p class="erro-ck">${esc(ck.erro)}</p>` : ''}
@@ -611,6 +614,7 @@ function telaFinalizar() {
           ${ck.simulado ? '<p class="muted" style="font-size:13px;margin-top:8px">Valores simulados (modo demonstração).</p>' : ''}` : ''}
       </section>
       <section class="passo"><h2><b>2</b> Seus dados</h2>
+        <p class="aviso-lgpd">Usamos seus dados só para entregar e falar sobre o pedido. Eles só são enviados quando você toca em Pagar ou em WhatsApp. <a href="privacidade.html">Política de privacidade</a></p>
         ${campo('nome', 'Nome completo', 'autocomplete="name"')}
         ${campo('telefone', 'WhatsApp com DDD', 'inputmode="tel" autocomplete="tel" placeholder="(73) 99999-9999"')}
         ${op?.tipo === 'transportadora' ? campo('cpf', 'CPF (vai na etiqueta de envio)', 'inputmode="numeric" maxlength="14" placeholder="000.000.000-00"') : ''}
@@ -623,7 +627,7 @@ function telaFinalizar() {
       <section class="passo"><h2><b>3</b> Pagamento</h2>
         ${ck.cupom
           ? `<div class="cupom-ok">${ico('check', 18)}<span>Cupom <b>${esc(ck.cupom.codigo)}</b> · ${ck.cupom.pct}% de desconto</span><button data-tirarcupom>Tirar</button></div>`
-          : `<div class="cep-l cupom-l"><input data-ck="cupomTxt" placeholder="Cupom de desconto" autocapitalize="characters" autocomplete="off" value="${esc(ck.cupomTxt || (camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : ''))}"><button class="btn sec mini" data-cupom>Aplicar</button></div>`}
+          : `<div class="cep-l cupom-l"><input data-ck="cupomTxt" aria-label="Cupom de desconto" placeholder="Cupom de desconto" autocapitalize="characters" autocomplete="off" value="${esc(ck.cupomTxt || (camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : ''))}"><button class="btn sec mini" data-cupom>Aplicar</button></div>`}
         ${ck.cupomErro ? `<p class="erro-ck" style="margin:6px 0 4px">${esc(ck.cupomErro)}</p>` : ''}
         ${ck.cupom && conta.regra === 'progressivo' ? `<p class="muted" style="font-size:13px;margin-top:6px">O combo (${esc(rotuloDesc(conta))}) dá mais desconto que o cupom, então vale ele. Os dois não somam.</p>` : ''}
         ${pixPct() ? `<div class="opcoes metodos">
@@ -674,6 +678,8 @@ async function pagarAgora(b) {
     toast(msg); $(`[data-ck="${k}"]`)?.focus(); return;
   }
   ck.erroPag = '';
+  // LGPD: nome e WhatsApp só vão para a ficha do visitante depois desta ação explícita
+  rs.contato(ck.nome, ck.telefone);
   b.disabled = true; b.textContent = 'Abrindo o pagamento…';
   try {
     const r = await srv.pagar({
@@ -692,7 +698,6 @@ $('#tela').addEventListener('input', (e) => {
   const k = e.target.dataset.ck;
   if (!k) return;
   ck[k] = e.target.value;
-  if (k === 'nome' || k === 'telefone') { clearTimeout(rs.tc); rs.tc = setTimeout(() => rs.contato(ck.nome, ck.telefone), 1200); }
   if (k === 'cep') {
     const d = soDigitos(ck.cep);
     if (d.length === 8 && d !== ck.cepCotado) { ck.cepCotado = d; ck.cep = d; cotarFrete(); }
@@ -929,7 +934,7 @@ async function abrirProduto(id) {
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
       <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver carrinho">${ico('carrinho')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
     <div class="pg-in">
-      <div><div class="gal-w"><div class="galeria" id="gal"><img src="${esc(p.thumb)}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
+      <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar."><img src="${esc(p.thumb)}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
         ${tagDe(p)}
         <h1>${esc(p.nome)}</h1>
@@ -1012,6 +1017,16 @@ async function abrirProduto(id) {
     pg.querySelector('#persC').oninput = atual;
   }
 
+  // galeria pelo teclado: setas e Home/End passam as fotos (no computador as fotos ficam em coluna e a página rola normal)
+  const galEl = pg.querySelector('#gal');
+  galEl.onkeydown = (e) => {
+    if (galEl.scrollWidth <= galEl.clientWidth + 1) return;
+    const w = galEl.clientWidth, i = Math.round(galEl.scrollLeft / w), n = galEl.children.length;
+    const alvo = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: n - 1 }[e.key];
+    if (alvo === undefined) return;
+    e.preventDefault();
+    galEl.scrollTo({ left: Math.max(0, Math.min(n - 1, alvo)) * w, behavior: 'smooth' });
+  };
   const tamsEl = pg.querySelector('#tams');
   tamsEl.onclick = (e) => {
     const b = e.target.closest('.tam');
@@ -1167,7 +1182,7 @@ function rota() {
   scrollTo(0, voltando && !mudou ? scrollAntes : 0);
   if (aba === 'finalizar' && soDigitos(ck.cep).length === 8 && (!ck.opcoes || !cacheFrete.has(chaveFrete(soDigitos(ck.cep))))) cotarFrete();
   if (aba === 'sacola') cotarCedo();
-  if (aba === 'finalizar' && sacola.length) { rs.checkout(); if (ck.telefone) rs.contato(ck.nome, ck.telefone); }
+  if (aba === 'finalizar' && sacola.length) rs.checkout();
   else rs.pagina({ inicio: 'Início', comprar: 'Produtos', favoritos: 'Favoritos', sacola: 'Carrinho', loja: 'A loja' }[aba] || 'Início');
   if (aba === 'finalizar' && !rota.iniciou && sacola.length) { rota.iniciou = true; const c = contaSacola(); px('InitiateCheckout', { value: c.total, num_items: c.pecas, content_ids: sacola.map((i) => i.id), content_type: 'product' }); }
 }
@@ -1188,7 +1203,7 @@ function abrirBoasVindas() {
           <label class="cmp"><span>Seu nome</span><input id="bvNome" autocomplete="name"></label>
           <label class="cmp"><span>WhatsApp com DDD</span><input id="bvWhats" inputmode="tel" autocomplete="tel" placeholder="(73) 99999-9999"></label>
           <button class="btn" data-bvok style="margin-top:14px">Quero meu cupom</button>
-          <p class="muted" style="font-size:12px;margin-top:10px;text-align:center">A loja pode te chamar no WhatsApp com novidades.</p>`}
+          <p class="muted" style="font-size:12px;margin-top:10px;text-align:center">Ao tocar em "Quero meu cupom", a loja guarda seu nome e WhatsApp e pode te chamar com novidades. <a href="privacidade.html" style="text-decoration:underline">Política de privacidade</a></p>`}
       </div>`;
   };
   desenhar(false);
