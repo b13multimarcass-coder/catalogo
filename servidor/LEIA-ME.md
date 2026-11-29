@@ -12,7 +12,9 @@ Pré-requisito: o Firebase já ligado (README principal).
 3. Opcional: gerar a **chave de API** (começa com `inchk_`, aparece uma vez só). Com ela o servidor manda em cada link "até 3x sem juros" (a loja paga a taxa de 1x a 3x; de 4x a 12x o cliente paga).
 4. **Parcelamento** (regra da loja: até 3x sem juros, até 12x com juros): na Conta Web da InfinitePay, em Configurações do Checkout > Parcelamento e taxas, deixar a loja pagando a taxa **até 3x**. Sem a chave de API, é essa configuração que vale.
 
-Desconto do Pix: a InfinitePay não deixa abrir um link só com Pix (o cartão fica sempre ligado; só o Pix pode ser desligado). Por isso, quando o cliente escolhe Pix com desconto e paga no cartão, o servidor percebe na confirmação e o pedido fica em vermelho no painel como **"Pago no cartão com preço de Pix"**. A loja decide: cobrar a diferença, enviar assim ou cancelar e devolver.
+Desconto do Pix: a InfinitePay não deixa abrir um link só com Pix (o cartão fica sempre ligado; só o Pix pode ser desligado).
+- **Com a chave de API** (`INFINITEPAY_API_KEY`): o link sai a preço de cartão, aceita um pagamento só e a própria InfinitePay dá o desconto do Pix (`options.discounts.pix`) se o cliente pagar no Pix. O servidor confere: Pix com o valor pago (`paid_amount`) de pelo menos o preço do Pix, ou cartão com o valor (`amount`) de pelo menos o preço de cartão. O pedido fica com o preço do meio usado.
+- **Sem a chave**: o link sai com o preço escolhido no site. Quando o cliente escolhe Pix com desconto e paga no cartão, o servidor percebe na confirmação e o pedido fica em vermelho no painel como **"Pago no cartão com preço de Pix"**. A loja decide: cobrar a diferença, enviar assim ou cancelar e devolver. Com a chave, esse aviso só aparece se a InfinitePay não informar o meio ou o valor não bater com nenhum dos dois preços.
 
 A InfinitePay não tem ambiente de teste. O teste final é uma compra real de R$ 1,00 (passo 7).
 

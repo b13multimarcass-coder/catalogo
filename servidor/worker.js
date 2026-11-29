@@ -17,7 +17,7 @@
 //   FIREBASE_PRIVATE_KEY   da chave da conta de serviço (secreto)
 //   FIREBASE_API_KEY       apiKey do app Web (a mesma de assets/config.js); confere o login do painel
 //   INFINITEPAY_HANDLE     InfiniteTag da loja, sem o $
-//   INFINITEPAY_API_KEY    opcional (secreto); manda "até 3x sem juros" (assured_installments) para a InfinitePay
+//   INFINITEPAY_API_KEY    opcional (secreto); link a preço de cartão, desconto do Pix pela InfinitePay e "até 3x sem juros"
 //   MELHOR_ENVIO_TOKEN     token do Melhor Envio (secreto)
 //   MELHOR_ENVIO_EMAIL     e-mail de contato exigido pelo Melhor Envio
 //   MELHOR_ENVIO_URL       opcional; https://sandbox.melhorenvio.com.br para testes
@@ -338,6 +338,25 @@ async function pagar(env, b, workerUrl) {
 
   const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const total = Math.round((conta.total + frete.preco) * 100) / 100;
+  // Com a chave de API o link sai a preço de cartão e a própria InfinitePay dá o desconto se o
+  // cliente pagar no Pix (options.discounts.pix). Guardamos os dois preços para conferir em verificar().
+  const comChave = Boolean(env.INFINITEPAY_API_KEY);
+  const contaCartao = metodo === 'cartao' ? conta : calcularPedido(cfg, linhas, cupom, 'cartao');
+  const contaPix = metodo === 'pix' ? conta : calcularPedido(cfg, linhas, cupom, 'pix');
+  const pctPix = contaPix.pix;
+  let precos = null;
+  if (comChave) {
+    const totalCartao = Math.round((contaCartao.total + frete.preco) * 100) / 100;
+    const totalPix = Math.round((contaPix.total + frete.preco) * 100) / 100;
+    // a InfinitePay pode aplicar o % sobre o link todo (frete junto) e arredondar diferente:
+    // o mínimo aceito no Pix é o menor dos dois jeitos de calcular
+    const minimoPix = Math.min(Math.round(totalPix * 100), Math.floor(Math.round(totalCartao * 100) * (100 - pctPix) / 100)) / 100;
+    precos = {
+      pct: pctPix,
+      cartao: { total: totalCartao, itens: contaCartao.itens.map((l) => l.final) },
+      pix: { total: totalPix, minimo: minimoPix, descontoPix: contaPix.descontoPix, itens: contaPix.itens.map((l) => l.final) }
+    };
+  }
   const pedido = {
     id, criadoEm: Date.now(), status: 'aguardando',
     itens: conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
@@ -345,8 +364,11 @@ async function pagar(env, b, workerUrl) {
     ...(conta.regra ? { regra: conta.regra, desconto: conta.desconto } : {}), ...(conta.cupom ? { cupom: conta.cupom } : {}),
     ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}),
     frete: { id: frete.id, tipo: frete.tipo, servicoId: frete.servicoId || null, nome: frete.nome, empresa: frete.empresa || '', preco: frete.preco, prazo: frete.prazo || null },
-    total, cliente: { nome, telefone, ...(cpf ? { cpf } : {}) }, endereco, pagamento: {}
+    total, cliente: { nome, telefone, ...(cpf ? { cpf } : {}) }, endereco, pagamento: {},
+    ...(precos ? { precos } : {})
   };
+  // itens que vão no link: com a chave, sempre a preço de cartão (o desconto do Pix é a InfinitePay que dá)
+  const itensLink = comChave ? contaCartao.itens : conta.itens;
   await fsSet(env, `pedidos/${id}`, pedido, { novo: true });
 
   const site = env.SITE_URL.replace(/[#?].*$/, '');
@@ -355,7 +377,7 @@ async function pagar(env, b, workerUrl) {
     order_nsu: id,
     items: [
       // a InfinitePay não aceita item de R$ 0: a peça grátis do combo vai escrita na descrição da primeira peça paga
-      ...conta.itens.filter((l) => !l.brinde).map((l, k) => ({ description: `${descItem(l)}${k === 0 && conta.itens.some((b) => b.brinde) ? ` + grátis no combo: ${conta.itens.filter((b) => b.brinde).map((b) => `${b.qtd}x ${descItem(b)}`).join(', ')}` : ''}`.slice(0, 250), price: Math.round(l.final * 100), quantity: l.qtd })),
+      ...itensLink.filter((l) => !l.brinde).map((l, k) => ({ description: `${descItem(l)}${k === 0 && itensLink.some((b) => b.brinde) ? ` + grátis no combo: ${itensLink.filter((b) => b.brinde).map((b) => `${b.qtd}x ${descItem(b)}`).join(', ')}` : ''}`.slice(0, 250), price: Math.round(l.final * 100), quantity: l.qtd })),
       ...(frete.preco > 0 ? [{ description: `Frete ${frete.nome}`, price: Math.round(frete.preco * 100), quantity: 1 }] : [])
     ],
     redirect_url: `${site}?pedido=${id}`,
@@ -367,12 +389,17 @@ async function pagar(env, b, workerUrl) {
   // Até 3x a taxa fica com a loja (sem juros para o cliente); de 4x a 12x o cliente paga a taxa.
   // Só vai com a chave de API; sem ela vale o que estiver na Conta Web da InfinitePay
   // (Configurações do Checkout > Parcelamento e taxas), que precisa estar em 3.
-  // Meio de pagamento: a InfinitePay só deixa DESLIGAR o Pix (payment_methods_enabled); o cartão fica
-  // sempre ligado. Então um link "só Pix" não existe: quem escolhe Pix e paga no cartão é pego em
-  // verificar() e o pedido vira "pago_meio_divergente".
-  if (env.INFINITEPAY_API_KEY) {
+  // Com a chave (documentação: infinitepay.io/checkout-documentacao, objeto options):
+  //   single_payment: o link aceita um pagamento só; payment_methods_enabled: cartão e Pix;
+  //   discounts.pix: % de desconto que a InfinitePay aplica quando o cliente paga no Pix (> 0 e < 100).
+  // Sem a chave não dá para mandar options: o link sai com o preço escolhido no site e quem escolhe
+  // Pix e paga no cartão é pego em verificar() ("pago_meio_divergente").
+  if (comChave) {
     headers['X-Api-Key'] = env.INFINITEPAY_API_KEY;
-    corpo.options = { assured_installments: PARC_SEM_JUROS };
+    corpo.options = {
+      assured_installments: PARC_SEM_JUROS, single_payment: true, payment_methods_enabled: ['credit_card', 'pix'],
+      ...(pctPix > 0 ? { discounts: { pix: pctPix } } : {})
+    };
   }
   const r = await fetch(`${IP_API}/links`, { method: 'POST', headers, body: JSON.stringify(corpo) });
   const resp = await r.json().catch(() => ({}));
@@ -403,29 +430,49 @@ async function verificar(env, id, transacao, slug, recibo) {
     body: JSON.stringify({ handle: env.INFINITEPAY_HANDLE, order_nsu: id, transaction_nsu: String(transacao), slug: String(slug) })
   });
   const c = await r.json().catch(() => ({}));
-  if (!(c.success && c.paid && Number(c.amount) >= Math.round(p.total * 100))) return publico(p);
-
-  // Desconto do Pix só vale pago no Pix. A InfinitePay não deixa abrir link só com Pix, então
-  // conferimos aqui o meio que ela informa. Meio diferente (ou não informado) num pedido com
-  // desconto Pix: o pedido vira "pago_meio_divergente" e a loja decide no painel.
+  if (!(c.success && c.paid)) return publico(p);
   const meio = String(c.capture_method || '');
-  const divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
+  const centavos = (v) => Math.round(Number(v) * 100);
+  let divergente, ajuste = {};
+  if (p.precos) {
+    // Link com a chave: saiu a preço de cartão e a InfinitePay deu o desconto se foi no Pix.
+    // Pix: vale o que entrou (paid_amount). Cartão: o valor do link (amount; paid_amount pode ser maior com juros).
+    const pagoPix = meio === 'pix' && Number(c.paid_amount ?? c.amount) >= centavos(p.precos.pix.minimo);
+    const pagoCartao = meio === 'credit_card' && Number(c.amount) >= centavos(p.precos.cartao.total);
+    if (!pagoPix && !pagoCartao && !(Number(c.paid_amount ?? c.amount) >= centavos(p.precos.pix.minimo))) return publico(p);
+    // reserva: meio não informado ou fora do esperado, com valor de pelo menos o preço do Pix
+    divergente = !pagoPix && !pagoCartao;
+    // o pedido passa a valer o preço do meio usado (é o que entra no lucro do painel)
+    const usado = pagoCartao ? p.precos.cartao : p.precos.pix;
+    ajuste = {
+      total: usado.total, descontoPix: pagoCartao ? 0 : Number(p.precos.pix.descontoPix) || 0,
+      itens: p.itens.map((i, k) => ({ ...i, preco: Number(usado.itens[k] ?? i.preco) }))
+    };
+  } else {
+    if (!(Number(c.amount) >= centavos(p.total))) return publico(p);
+    // Sem a chave o link sai com o preço escolhido no site. Desconto do Pix só vale pago no Pix:
+    // meio diferente (ou não informado) num pedido com desconto Pix vira "pago_meio_divergente".
+    divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
+  }
   const pago = {
+    ...ajuste,
     status: divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(),
     ...(divergente ? {
       meioDivergente: true,
-      obs: `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas ${meio ? `pagou com ${meio === 'credit_card' ? 'cartão' : meio}` : 'a InfinitePay não informou o meio de pagamento'}. Confira antes de enviar.`
+      obs: p.precos
+        ? `Pago R$ ${(Number(c.paid_amount ?? c.amount) / 100).toFixed(2).replace('.', ',')}, mas ${meio === 'credit_card' ? 'no cartão, abaixo do preço de cartão' : meio ? `com o meio "${meio}"` : 'a InfinitePay não informou o meio de pagamento'}. O pedido ficou com o preço do Pix. Confira antes de enviar.`
+        : `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas ${meio ? `pagou com ${meio === 'credit_card' ? 'cartão' : meio}` : 'a InfinitePay não informou o meio de pagamento'}. Confira antes de enviar.`
     } : {}),
     pagamento: { metodo: meio, parcelas: c.installments || 1, valorPago: (c.paid_amount || c.amount) / 100, transacao: String(transacao), slug: String(slug), recibo: reciboSeguro(recibo) }
   };
   // a condição updateTime garante que só um (webhook ou volta do cliente) faça a baixa
-  const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...(divergente ? ['meioDivergente', 'obs'] : [])], updateTime: doc.updateTime, tolerante: true });
+  const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...Object.keys(ajuste), ...(divergente ? ['meioDivergente', 'obs'] : [])], updateTime: doc.updateTime, tolerante: true });
   if (!ok) return publico((await fsGet(env, `pedidos/${id}`)).data);
 
   // Baixa o estoque reconferindo na hora (duas pessoas podem ter pago a última peça ao mesmo tempo).
   // Nunca fica negativo: o que faltar marca o pedido como "pago_sem_estoque" para a loja resolver.
   const faltas = [];
-  for (const i of p.itens) {
+  for (const i of pago.itens || p.itens) {
     const baixado = await baixarEstoque(env, i.id, i.tam, i.qtd);
     if (baixado === null) faltas.push(`${i.nome} (${i.tam}): não deu para conferir o estoque, confira à mão`);
     else if (baixado < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixado} de ${i.qtd}`);

@@ -32,7 +32,8 @@ export function bancoFalso() {
     if (u.hostname === 'api.checkout.infinitepay.io' && u.pathname === '/payment_check') {
       const b = JSON.parse(init.body);
       const pedido = docs.get(`pedidos/${b.order_nsu}`);
-      return Response.json({ success: true, paid: true, amount: Math.round(Number(pedido.fields.total.doubleValue ?? pedido.fields.total.integerValue) * 100), capture_method: falso.meio, installments: falso.parcelas });
+      // falso.check: campos que o teste quer forçar na resposta (ex.: amount, paid_amount)
+      return Response.json({ success: true, paid: true, amount: Math.round(Number(pedido.fields.total.doubleValue ?? pedido.fields.total.integerValue) * 100), capture_method: falso.meio, installments: falso.parcelas, ...(falso.check || {}) });
     }
     if (u.hostname === 'api.checkout.infinitepay.io' && u.pathname === '/links') {
       falso.links.push({ corpo: JSON.parse(init.body), headers: init.headers || {} });
