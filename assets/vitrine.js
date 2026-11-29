@@ -74,6 +74,9 @@ const tem = (k) => ligado(V[k]);
 const escassez = V.escassez?.ativo !== false;
 const faixasCombo = ligado(loja.progressivo) ? (loja.progressivo.faixas || []).filter((x) => x.qtd > 1 && x.pct > 0).sort((a, b) => a.qtd - b.qtd) : [];
 const comboSelo = faixasCombo.length && loja.progressivo.selo !== false ? faixasCombo[0] : null;
+// tipos que entram no combo (painel > Loja > Combo). Padrão: só camisas.
+const catsCombo = loja.progressivo?.categorias?.length ? loja.progressivo.categorias : ['camisa'];
+const comboVale = (p) => catsCombo.includes(p.categoria);
 const prontaEntrega = tem('prazo') && V.prazo.pronta;
 const colecoes = tem('colecoes') ? (V.colecoes.lista || []) : [];
 const DICA_JOGADOR = tem('guia') && V.guia.dica ? V.guia.dica : 'A versão jogador é mais justa. Se gosta de folga, pegue um número acima.';
@@ -92,7 +95,7 @@ document.body.classList.toggle('r-pagina', PAGINA);
 function selosCard(p) {
   if (esgotado(p)) return '';
   const l = [];
-  if (comboSelo) l.push(`<span class="sl combo">${esc(rotuloFaixa(comboSelo))}</span>`);
+  if (comboSelo && comboVale(p)) l.push(`<span class="sl combo">${esc(rotuloFaixa(comboSelo))}</span>`);
   if (tem('pixSelo') && pixPct()) l.push(`<span class="sl pix">${pixPct()}% OFF no Pix</span>`);
   if (prontaEntrega) l.push('<span class="sl">Pronta entrega</span>');
   return l.length ? `<div class="selos">${l.join('')}</div>` : '';
@@ -412,7 +415,7 @@ function quadroCombo(p) {
   const un = p.categoria === 'camisa' ? 'camisa' : 'peça';
   const base = precoAtual(p);
   const linhas = [{ qtd: 1, pct: 0 }, ...faixasCombo.slice(0, 3)];
-  return `<div class="quadro"><div class="q-h">${ico('sacola', 16)} Quanto mais ${nomeCat(p.categoria, 2)} leva, menos paga</div>
+  return `<div class="quadro"><div class="q-h">${ico('sacola', 16)} Quanto mais ${nomeCat(p.categoria, 2)} leva, menos paga${faixasCombo.some((x) => x.pague) ? ` <small>a mais barata sai de graça</small>` : ''}</div>
     ${linhas.map((fx, i) => { const cada = Math.round(base * (100 - fx.pct)) / 100; return `<div class="q-l ${i && i === linhas.length - 1 ? 'melhor' : ''}">
       <span class="q-q"><b>${fx.qtd === 1 ? `1 ${un}` : `Leve ${fx.qtd}`}</b>${fx.pague ? `<small>pague ${fx.pague}</small>` : fx.pct ? `<small>${fx.pct}% off</small>` : ''}</span>
       <span class="q-v"><b>${brl(cada)}</b><small>${fx.qtd > 1 ? `cada · total ${brl(cada * fx.qtd)}` : `por ${un}`}</small></span></div>`; }).join('')}</div>`;
@@ -500,7 +503,7 @@ function avisoProgressivo(conta, catFoco) {
   if (!ativos.length && !p) return '';
   const falta = p ? p.prox.qtd - p.pecas : 0;
   const proxTxt = p ? `${falta === 1 ? 'Falta' : 'Faltam'} ${falta} ${nomeCat(p.categoria, falta)} para ${p.prox.pague ? `levar ${p.prox.qtd} e <b>pagar ${p.prox.pague}</b>` : `ganhar <b>${p.prox.pct}% de desconto</b>`}` : '';
-  const ativoTxt = ativos.length && conta.regra !== 'cupom' ? `Combo ativado: <b>${ativos.map((g) => `${esc(rotuloFaixa(g.faixa))} em ${nomeCat(g.categoria, 2)}`).join(' e ')}</b>` : '';
+  const ativoTxt = ativos.length && conta.regra !== 'cupom' ? `Combo ativado: <b>${ativos.map((g) => `${esc(rotuloFaixa(g.faixa))} em ${nomeCat(g.categoria, 2)}`).join(' e ')}</b>${conta.faixa?.pague ? ' (a mais barata sai de graça)' : ''}` : '';
   return `<div class="prog">${ico('sacola', 16)}<span>${[ativoTxt, proxTxt].filter(Boolean).join('. ')}</span></div>`;
 }
 // nome do desconto aplicado: "Cupom X (10%)", "Leve 3, pague 2" ou "Desconto por quantidade (10%)"
@@ -519,6 +522,7 @@ function telaSacola() {
   const total = conta.total;
   const pecas = conta.pecas;
   const sug = sugestoes(sacola.map((i) => porId(i.id)), new Set(sacola.map((i) => i.id)));
+  const gratis = {}; conta.itens.forEach((x) => { if (x.brinde) gratis[x.idx] = x.qtd; });
   return `
     <div class="tit"><h1>Carrinho</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'}</p></div>
     <div class="sac">
@@ -527,6 +531,7 @@ function telaSacola() {
       const max = estoqueDe(p, i.tam);
       return `<div class="item"><a class="ph" href="#p/${p.id}"><img src="${p.thumb}" alt=""></a><div>
         <div class="nm">${esc(p.nome)}</div><div class="sb">Tamanho ${esc(i.tam)}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
+        ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
         ${precoHtml(p, precoLinha(i))}
         <div class="rod"><div class="qtd"><button data-menos="${k}" aria-label="${i.qtd > 1 ? 'Diminuir' : 'Remover'}">${ico(i.qtd > 1 ? 'menos' : 'lixo', 18)}</button><span>${i.qtd}</span><button data-mais="${k}" aria-label="Aumentar" ${i.qtd >= max ? 'disabled' : ''}>${ico('mais', 18)}</button></div></div>
       </div></div>`;
@@ -578,7 +583,7 @@ const PERS = persDe(loja);
 const PATCHES = ligado(PERS) ? patchesDe(PERS) : [];
 const precoLinha = (i) => precoComPers(precoAtual(porId(i.id)), PERS, i);
 const persTxt = (pe) => [pe.nome, pe.numero, pe.patch && `patch ${pe.patch}`].filter(Boolean).join(' ');
-const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i) => ({ preco: precoLinha(i), qtd: i.qtd, categoria: porId(i.id).categoria })), ck.cupom, metodo);
+const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i, k) => ({ preco: precoLinha(i), qtd: i.qtd, categoria: porId(i.id).categoria, idx: k })), ck.cupom, metodo);
 const subtotalSacola = () => contaSacola().bruto;
 const detalheFrete = (o) => (o.tipo === 'transportadora' ? `${o.empresa ? o.empresa + ' · ' : ''}${o.prazo ? `até ${o.prazo} ${o.prazo === 1 ? 'dia útil' : 'dias úteis'}` : ''}` : o.detalhe || '');
 
@@ -918,7 +923,7 @@ async function abrirProduto(id) {
   const rel = sugestoes([p], new Set([p.id]));
   const podePers = ligado(PERS) && p.categoria === 'camisa' && !esg;
   let pers = null; // { nome, numero } quando o cliente marca a personalização
-  const fx = comboSelo;
+  const fx = comboVale(p) ? comboSelo : null;
 
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
@@ -931,7 +936,7 @@ async function abrirProduto(id) {
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
         <div id="pPreco">${precoHtml(p)}</div>
         ${esg ? '' : cupomProdutoHtml(p)}
-        ${QUADRO && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
+        ${QUADRO && fx && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
         <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>

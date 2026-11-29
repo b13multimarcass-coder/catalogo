@@ -1172,10 +1172,12 @@ function recursosHtml(c) {
         ${[0, 1, 2].map((i) => inp('rcFaixaM' + i, `Frase ${i + 1}`, msgs[i], ['Ex.: 10% OFF na 1ª compra com o cupom B13PRIMEIRA', 'Ex.: 10% de desconto no Pix', 'Ex.: Leve 3, pague 2 em todas as camisas'][i], 'maxlength="80"')).join('')}
         <button class="btn sec mini" data-l="sugerirFaixa" style="width:auto;padding:0 16px;margin-top:10px">Sugerir com o que está ligado</button>`)}
 
-      ${rec('rcCombo', 'Combo "leve mais, pague menos"', 'O truque número 1 do nicho. Desconto automático pela quantidade de peças do mesmo tipo: 3 camisas fecham o combo, 2 camisas e 1 chuteira não. Não soma com cupom: vale o maior.', prog, `
+      ${rec('rcCombo', 'Combo "leve mais, pague menos"', 'O truque número 1 do nicho. Desconto automático pela quantidade de peças dos tipos marcados abaixo. Não soma com cupom: vale o maior.', prog, `
         ${[0, 1, 2].map((n) => { const fx = fxs[n] || {}; const tipo = fx.pague ? 'pague' : 'pct'; return `<div class="faixa-prog"><span>Levando</span><input class="in" id="cProgQ${n}" inputmode="numeric" value="${fx.qtd || ''}" placeholder="${n ? '' : 3}"><select class="in" id="cProgT${n}"><option value="pague" ${tipo === 'pague' ? 'selected' : ''}>paga</option><option value="pct" ${tipo === 'pct' ? 'selected' : ''}>ganha %</option></select><input class="in" id="cProgV${n}" inputmode="numeric" value="${fx.pague || fx.pct || ''}" placeholder="${n ? '' : 2}"></div>`; }).join('')}
         <div class="chips" style="padding:8px 0 0"><button class="chip" data-l="combo" data-v="3:2">Leve 3, pague 2</button><button class="chip" data-l="combo" data-v="5:3">Leve 5, pague 3</button><button class="chip" data-l="combo" data-v="2:10">Leve 2, ganhe 10%</button></div>
-        <label class="sw"><span>Selo do combo em todos os produtos<small>Ex.: "Leve 3, pague 2" no card e "sai R$ X cada" na página</small></span><input type="checkbox" id="cProgSelo" ${prog.selo !== false ? 'checked' : ''}></label>`)}
+        <div class="campo"><span>Vale para (pode misturar torcedor e jogador)</span><div class="chips" style="padding:4px 0 0">${CATEGORIAS.map((k) => `<label class="chip"><input type="checkbox" class="cProgCat" value="${k.id}" ${(prog.categorias?.length ? prog.categorias : ['camisa']).includes(k.id) ? 'checked' : ''}> ${k.nome}</label>`).join('')}</div></div>
+        <p class="muted" style="font-size:13px;margin-top:6px">No "leve 3, pague 2" a peça mais barata sai de graça.</p>
+        <label class="sw"><span>Selo do combo nos produtos do combo<small>Ex.: "Leve 3, pague 2" no card e "sai R$ X cada" na página</small></span><input type="checkbox" id="cProgSelo" ${prog.selo !== false ? 'checked' : ''}></label>`)}
 
       ${rec('rcPix', 'Selo de desconto no Pix', `"${Number(c.pixDesconto) || 'X'}% OFF no Pix" no card de cada produto. O desconto em si é o de Pagamento online.`, v.pixSelo)}
 
@@ -1314,7 +1316,7 @@ function lerRecursos(v) {
   }).filter(Boolean).filter((f) => f.pct <= 60);
   const colecoes = v('rcColTxt').split('\n').map((l) => { const [nome, ...t] = l.split(':'); return { nome: nome.trim().slice(0, 40), termos: t.join(':').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10) }; }).filter((x) => x.nome && x.termos.length).slice(0, 10);
   return {
-    progressivo: { ativo: on('rcCombo'), ate: ate('rcCombo'), selo: $('#cProgSelo').checked, faixas },
+    progressivo: { ativo: on('rcCombo'), ate: ate('rcCombo'), selo: $('#cProgSelo').checked, faixas, categorias: [...document.querySelectorAll('.cProgCat:checked')].map((x) => x.value) },
     pers: { ativo: on('cPers'), ate: ate('cPers'), preco: num(v('cPersPreco')), maxNome: Math.min(15, Math.max(4, parseInt(v('cPersMax')) || 12)), dias: Math.min(30, Math.max(0, parseInt(v('cPersDias')) || 0)),
       patch: { ativo: $('#cPatchOn').checked, preco: num(v('cPatchPreco')), nomes: v('cPatchNomes').slice(0, 200) } },
     vendas: {
@@ -1467,6 +1469,7 @@ function telaLoja() {
           boasVindas: { ativo: $('#cBvOn').checked, cupom: $('#cBvCupom').value, titulo: v('cBvTitulo'), texto: v('cBvTexto') },
           pixelMeta: soDigitos(v('cPixel')) };
         if (nova.boasVindas.ativo && !nova.boasVindas.cupom) return toast('Escolha o cupom da primeira compra');
+        if (nova.progressivo.ativo && !nova.progressivo.categorias.length) return toast('Marque para quais produtos o combo vale (ex.: Camisas)');
         if (nova.progressivo.ativo && !nova.progressivo.faixas.length) return toast('Preencha pelo menos uma faixa do combo (ex.: levando 3, paga 2)');
         if (nova.pers.patch.ativo && !patchesDe(nova.pers).length) return toast('Escreva os nomes dos patches, separados por vírgula');
         if (nova.vendas.faixa.ativo && !nova.vendas.faixa.msgs.length) return toast('Escreva pelo menos uma frase para a faixa do topo');

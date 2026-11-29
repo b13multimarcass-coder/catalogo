@@ -81,7 +81,7 @@ function opcoesLocais(cfg, cep, subtotal) {
 }
 
 // Regras de preço do pedido. A MESMA função está em assets/data.js e em servidor/worker.js: mude nos dois.
-// linhas: [{ preco (já com promoção e personalização), qtd, categoria }]. O combo conta peças do mesmo tipo. Ordem: maior entre cupom e desconto
+// linhas: [{ preco (já com promoção e personalização), qtd, categoria }]. O combo vale só para os tipos do painel e dá de graça as peças mais baratas. Ordem: maior entre cupom e desconto
 // progressivo (não somam) e, por cima, o desconto do Pix.
 const ateFim = (ate) => (ate && /^\d{4}-\d{2}-\d{2}$/.test(ate) ? Date.parse(ate + 'T23:59:59-03:00') : Infinity);
 const ligado = (x) => !!x?.ativo && Date.now() <= ateFim(x.ate);
@@ -93,24 +93,49 @@ function faixaProgressiva(cfg, pecas) {
 function calcularPedido(cfg, linhas, cupom, metodo) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const pecas = linhas.reduce((t, l) => t + l.qtd, 0);
-  // combo por tipo: cada categoria (camisa, chuteira, tênis) conta as próprias peças.
-  // Ex.: 4 camisas + 1 chuteira no "leve 3, pague 2": o combo vale só para as camisas.
-  const grupos = {};
-  linhas.forEach((l) => { const g = (grupos[l.categoria || 'outros'] ||= { categoria: l.categoria || 'outros', pecas: 0, valor: 0 }); g.pecas += l.qtd; g.valor += l.preco * l.qtd; });
-  Object.values(grupos).forEach((g) => { g.faixa = faixaProgressiva(cfg, g.pecas); });
+  const bruto0 = linhas.reduce((t, l) => t + l.preco * l.qtd, 0);
+  // combo: só os tipos escolhidos no painel (padrão: camisas, torcedor e jogador misturados).
+  // "Leve 3, pague 2": a peça mais barata de cada 3 sai de graça (o desconto vai sempre nas mais baratas).
+  const prog = cfg.progressivo;
+  const cats = Array.isArray(prog?.categorias) && prog.categorias.length ? prog.categorias : ['camisa'];
+  const vale = (l) => cats.includes(l.categoria || '');
+  const unidades = [];
+  linhas.forEach((l, i) => { if (vale(l)) for (let k = 0; k < l.qtd; k++) unidades.push({ i, preco: l.preco }); });
+  unidades.sort((a, b) => a.preco - b.preco || a.i - b.i);
+  const nCombo = unidades.length;
+  let faixa = null, descCombo = 0, livres = null;
+  if (ligado(prog)) {
+    for (const f of (prog.faixas || []).filter((x) => x.qtd > 1 && x.pct > 0 && nCombo >= x.qtd)) {
+      let valor, gratis = null;
+      if (f.pague) {
+        const n = Math.floor(nCombo / f.qtd) * (f.qtd - f.pague);
+        gratis = {}; valor = 0;
+        unidades.slice(0, n).forEach((u) => { gratis[u.i] = (gratis[u.i] || 0) + 1; valor += u.preco; });
+      } else valor = unidades.reduce((t, u) => t + u.preco, 0) * f.pct / 100;
+      if (valor > descCombo) { descCombo = valor; faixa = f; livres = gratis; }
+    }
+  }
   const pctCupom = Number(cupom?.pct) || 0;
-  // cupom e combo não somam: vale o que der mais desconto no pedido
-  const descCupom = linhas.reduce((t, l) => t + l.preco * l.qtd, 0) * pctCupom / 100;
-  const descCombo = Object.values(grupos).reduce((t, g) => t + g.valor * (Number(g.faixa?.pct) || 0) / 100, 0);
+  const descCupom = bruto0 * pctCupom / 100;
   const regra = !descCupom && !descCombo ? '' : descCupom >= descCombo ? 'cupom' : 'progressivo';
-  const pctDe = (l) => (regra === 'cupom' ? pctCupom : regra === 'progressivo' ? Number(grupos[l.categoria || 'outros'].faixa?.pct) || 0 : 0);
-  const faixa = regra === 'progressivo' ? Object.values(grupos).map((g) => g.faixa).filter(Boolean).sort((a, b) => b.pct - a.pct)[0] : null;
+  if (regra !== 'progressivo') faixa = null;
   const pct = regra === 'cupom' ? pctCupom : Number(faixa?.pct) || 0;
   const pix = metodo === 'pix' ? Math.min(30, Math.max(0, Number(cfg.pixDesconto) || 0)) : 0;
-  const itens = linhas.map((l) => { const p = pctDe(l); return { ...l, cheio: r2(l.preco), semPix: Math.round(l.preco * (100 - p)) / 100, final: Math.round(l.preco * (100 - p) * (100 - pix) / 100) / 100 }; });
+  const comPix = (v) => Math.round(v * (100 - pix)) / 100;
+  // cada linha vira uma ou duas: as peças pagas e, no "pague X", as que saem de graça (brinde)
+  const itens = [];
+  linhas.forEach((l, i) => {
+    let p = 0, gratis = 0;
+    if (regra === 'cupom') p = pctCupom;
+    else if (regra === 'progressivo' && vale(l)) { if (faixa.pague) gratis = livres[i] || 0; else p = faixa.pct; }
+    const semPix = Math.round(l.preco * (100 - p)) / 100;
+    if (l.qtd - gratis > 0) itens.push({ ...l, qtd: l.qtd - gratis, cheio: r2(l.preco), semPix, final: comPix(semPix) });
+    if (gratis) itens.push({ ...l, qtd: gratis, cheio: r2(l.preco), semPix: 0, final: 0, brinde: true });
+  });
   const soma = (k) => r2(itens.reduce((t, i) => t + i[k] * i.qtd, 0));
   const bruto = soma('cheio'), aposDesc = soma('semPix'), total = soma('final');
-  return { itens, pecas, grupos: Object.values(grupos).map(({ categoria, pecas, faixa }) => ({ categoria, pecas, faixa })), bruto, pct, regra, faixa: faixa || null, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
+  const grupos = nCombo ? [{ categoria: cats.length === 1 ? cats[0] : 'combo', pecas: nCombo, faixa }] : [];
+  return { itens, pecas, grupos, combo: { categorias: cats, pecas: nCombo }, bruto, pct, regra, faixa, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
 }
 
 // Lê a sacola com os preços e o estoque de verdade (nunca confia no que o navegador mandou)
@@ -219,7 +244,7 @@ async function pagar(env, b, workerUrl) {
   const total = Math.round((conta.total + frete.preco) * 100) / 100;
   const pedido = {
     id, criadoEm: Date.now(), status: 'aguardando',
-    itens: conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}) })),
+    itens: conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
     subtotal: conta.bruto, metodo,
     ...(conta.regra ? { regra: conta.regra, desconto: conta.desconto } : {}), ...(conta.cupom ? { cupom: conta.cupom } : {}),
     ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}),
@@ -233,7 +258,8 @@ async function pagar(env, b, workerUrl) {
     handle: env.INFINITEPAY_HANDLE,
     order_nsu: id,
     items: [
-      ...conta.itens.map((l) => ({ description: `${l.nome} (${l.tam})${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`, price: Math.round(l.final * 100), quantity: l.qtd })),
+      // a InfinitePay não aceita item de R$ 0: a peça grátis do combo vai escrita na descrição da primeira peça paga
+      ...conta.itens.filter((l) => !l.brinde).map((l, k) => ({ description: `${descItem(l)}${k === 0 && conta.itens.some((b) => b.brinde) ? ` + grátis no combo: ${conta.itens.filter((b) => b.brinde).map((b) => `${b.qtd}x ${descItem(b)}`).join(', ')}` : ''}`.slice(0, 250), price: Math.round(l.final * 100), quantity: l.qtd })),
       ...(frete.preco > 0 ? [{ description: `Frete ${frete.nome}`, price: Math.round(frete.preco * 100), quantity: 1 }] : [])
     ],
     redirect_url: `${site}?pedido=${id}`,
@@ -257,6 +283,7 @@ async function pagar(env, b, workerUrl) {
   await fsSet(env, `pedidos/${id}`, { linkPagamento: resp.url }, { campos: ['linkPagamento'] });
   return { pedido: id, url: resp.url };
 }
+const descItem = (l) => `${l.nome} (${l.tam})${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`;
 // só aceita comprovante hospedado pela própria InfinitePay
 function reciboSeguro(u) {
   try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)infinitepay\.(io|com\.br)$/.test(x.hostname) ? x.href : ''; } catch { return ''; }

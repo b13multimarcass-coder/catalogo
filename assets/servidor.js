@@ -71,7 +71,7 @@ export function criar(api, loja, produtos) {
       const cupom = dados.cupom ? await this.cupom(dados.cupom) : null;
       const metodo = dados.metodo === 'pix' ? 'pix' : 'cartao';
       const conta = calcularPedido(loja, linhas(dados.itens), cupom, metodo);
-      const itens = conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}) }));
+      const itens = conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
       const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6);
       const tel = soDigitos(dados.cliente.telefone);
       await api.salvarPedido({
