@@ -78,10 +78,27 @@ function telaLogin(erro = '') {
 
 async function carregar() {
   const [loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes] = await Promise.all([api.config(), api.produtos(), api.privados(), api.stats(), api.movimentos(), api.pedidos(), api.remetente().catch(() => ({})), api.cupons().catch(() => []), api.leads().catch(() => []), api.dias().catch(() => []), api.visitantes(Date.now() - 30 * DIA).catch(() => [])]);
-  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes });
+  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads: leads.map(limparLead), dias, visitantes: visitantes.map(limparVisitante) });
   S.produtos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 async function recarregar() { await carregar(); desenhar(); }
+
+// Fichas de visitante e contatos do cupom são escritos por qualquer pessoa no site.
+// Antes de ir para a tela, tudo vira texto curto ou número (e o texto ainda passa por esc() no HTML).
+const txtCurto = (v, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '');
+const numOk = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const listaOk = (l, max) => (Array.isArray(l) ? l.slice(0, max).filter((x) => x && typeof x === 'object') : []);
+function limparVisitante(v) {
+  const r = { ...v };
+  ['nome', 'pagina', 'pedido'].forEach((k) => (r[k] = txtCurto(v[k])));
+  ['aparelho', 'origem', 'etapa'].forEach((k) => (r[k] = txtCurto(v[k], 20)));
+  ['ultimo', 'criadoEm', 'visitas', 'valor', 'sacolaEm', 'checkoutEm', 'comprouEm', 'contatadoEm', 'contatos'].forEach((k) => (r[k] = numOk(v[k])));
+  r.whats = soDigitos(txtCurto(v.whats, 20)).slice(0, 13);
+  r.sacola = listaOk(v.sacola, 30).map((i) => ({ id: txtCurto(i.id, 40), nome: txtCurto(i.nome), tam: txtCurto(i.tam, 20), qtd: Math.max(0, Math.floor(numOk(i.qtd))), preco: numOk(i.preco), ...(i.pers ? { pers: txtCurto(i.pers) } : {}) }));
+  r.vistos = listaOk(v.vistos, 15).map((x) => ({ id: txtCurto(x.id, 40), n: Math.max(0, Math.floor(numOk(x.n))), t: numOk(x.t) }));
+  return r;
+}
+const limparLead = (l) => ({ ...l, nome: txtCurto(l.nome, 60), whats: soDigitos(txtCurto(l.whats, 20)).slice(0, 13), criadoEm: numOk(l.criadoEm) });
 
 /* ---------- casca ---------- */
 const ABAS = [
@@ -214,7 +231,7 @@ function telaPainel() {
     <div class="duas">
     <div class="bloco"><h2>Mais vendidos <small>${PERIODOS.find((x) => x[0] === S.periodo)[1].toLowerCase()}</small></h2>
       ${top.length ? top.map((r) => `
-        <button class="linha" data-acao="editar" data-v="${r.id}"><img src="${thumb(r.id)}" alt=""><div class="m"><div class="t">${esc(r.nome)}</div><div class="s">${r.qtd} ${r.qtd === 1 ? 'peça' : 'peças'} · lucro ${brl(r.lucro)}</div><div class="bar"><i style="width:${(r.qtd / maxQ) * 100}%"></i></div></div><div class="v">${brl(r.fat)}</div></button>`).join('') : '<p class="muted">Nenhuma venda nesse período.</p>'}
+        <button class="linha" data-acao="editar" data-v="${esc(r.id)}"><img src="${esc(thumb(r.id))}" alt=""><div class="m"><div class="t">${esc(r.nome)}</div><div class="s">${r.qtd} ${r.qtd === 1 ? 'peça' : 'peças'} · lucro ${brl(r.lucro)}</div><div class="bar"><i style="width:${(r.qtd / maxQ) * 100}%"></i></div></div><div class="v">${brl(r.fat)}</div></button>`).join('') : '<p class="muted">Nenhuma venda nesse período.</p>'}
     </div>
 
     ${blocoDesempenho()}
@@ -262,7 +279,7 @@ function desempenho() {
 function blocoDesempenho() {
   const { semDias, l } = desempenho();
   const min = Number(S.loja.estoqueMinimo) || 2;
-  const linha = (r, sub, v, vs) => `<button class="linha" data-acao="editar" data-v="${r.p.id}"><img src="${r.p.thumb}" alt=""><div class="m"><div class="t">${esc(r.p.nome)}</div><div class="s">${sub}</div></div><div class="v">${v}<small>${vs}</small></div></button>`;
+  const linha = (r, sub, v, vs) => `<button class="linha" data-acao="editar" data-v="${esc(r.p.id)}"><img src="${esc(r.p.thumb)}" alt=""><div class="m"><div class="t">${esc(r.p.nome)}</div><div class="s">${sub}</div></div><div class="v">${v}<small>${vs}</small></div></button>`;
   const cliques = (r) => `${r.views} ${r.views === 1 ? 'visita' : 'visitas'}${r.sac ? ` · ${r.sac} na sacola` : ''}${r.wh ? ` · ${r.wh} no WhatsApp` : ''}`;
   let itens = [], dica = '';
   if (S.rank === 'repor') {
@@ -335,7 +352,7 @@ const ETAPA = { pagamento: ['Gerou o pagamento e não pagou', 'r'], checkout: ['
 function chamarResumo() {
   const l = recuperaveis().filter((r) => !r.contatadoEm);
   if (!l.length) return '';
-  return `<div class="bloco"><button class="alerta destaque-ped" data-acao="irClientes"><span class="ic k">${icoWhats(22)}</span><span class="m">${l.length} ${l.length === 1 ? 'sacola abandonada' : 'sacolas abandonadas'} para recuperar<small>${esc(l.slice(0, 3).map((r) => (r.nome || 'Sem nome').split(' ')[0]).join(', '))} · ${brl(l.reduce((t, r) => t + r.valor, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
+  return `<div class="bloco"><button class="alerta destaque-ped" data-acao="irClientes"><span class="ic k">${icoWhats(22)}</span><span class="m">${l.length} ${l.length === 1 ? 'sacola abandonada' : 'sacolas abandonadas'} para recuperar<small>${esc(l.slice(0, 3).map((r) => (r.nome || 'Sem nome').split(' ')[0]).join(', '))} · ${brl(l.reduce((t, r) => t + (Number(r.valor) || 0), 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
 }
 function linhaCliente(r) {
   const prodsIds = r.itens ? r.itens.map((i) => i.id) : r.vistos.map((v) => v.id);
@@ -345,7 +362,7 @@ function linhaCliente(r) {
     ? r.itens.slice(0, 2).map((i) => `${nomeProd(i.id, i.nome)} (${i.tam})`).join(', ') + (r.itens.length > 2 ? ` e mais ${r.itens.length - 2}` : '')
     : r.vistos.slice(0, 2).map((v) => `${nomeProd(v.id)}${v.n > 1 ? ` (${v.n}x)` : ''}`).join(', ') + (r.vistos.length > 2 ? ` e mais ${r.vistos.length - 2}` : '');
   const [et, cls] = ETAPA[r.etapa] || ['', ''];
-  return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}"><img src="${capa}" alt=""><div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
+  return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}"><img src="${esc(capa)}" alt=""><div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
 }
 function telaClientes() {
   const agora = Date.now();
@@ -418,7 +435,7 @@ function telaClientes() {
       <p class="muted" style="font-size:13px;margin-top:8px">Dica: no link da bio e dos anúncios, use o endereço com <b>?utm_source=instagram</b> no fim para separar certinho.</p>
     </div>
     <div class="bloco"><h2>Agora no site <small>últimos 4 min</small></h2>
-      ${online.length ? online.slice(0, 10).map((v) => `<div class="linha"><div class="m"><div class="t">${esc(v.nome || 'Visitante')} <span class="muted" style="font-weight:400;font-size:13px">${esc(v.aparelho || '')}</span></div><div class="s">Em: ${esc(v.pagina || 'Início')}${v.sacola?.length ? ` · ${v.sacola.reduce((t, i) => t + i.qtd, 0)} na sacola` : ''}</div></div><div class="v"><small>${esc(ORIGENS[v.origem] || '')}</small></div></div>`).join('') : '<p class="muted">Ninguém navegando agora.</p>'}
+      ${online.length ? online.slice(0, 10).map((v) => `<div class="linha"><div class="m"><div class="t">${esc(v.nome || 'Visitante')} <span class="muted" style="font-weight:400;font-size:13px">${esc(v.aparelho || '')}</span></div><div class="s">Em: ${esc(v.pagina || 'Início')}${v.sacola?.length ? ` · ${v.sacola.reduce((t, i) => t + (Number(i.qtd) || 0), 0)} na sacola` : ''}</div></div><div class="v"><small>${esc(ORIGENS[v.origem] || '')}</small></div></div>`).join('') : '<p class="muted">Ninguém navegando agora.</p>'}
     </div>
     </div>
     <div style="height:24px"></div>`;
@@ -459,8 +476,8 @@ function abrirRecuperar(chave) {
     folha.innerHTML = `
       <div class="folha-h">Chamar ${esc(primeiro || 'cliente')}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
       <div class="folha-c">
-        <div class="muted" style="font-size:14px">${esc(fmtTel(r.whats))} · ${(ETAPA[r.etapa] || [''])[0]} ${quando(r.quando)}${r.valor ? ` · ${brl(r.valor)}` : ''}${r.contatos ? ` · já chamado ${r.contatos}x` : ''}</div>
-        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0"><img src="${S.produtos.find((x) => x.id === i.id)?.thumb || ''}" alt="" style="width:40px;height:40px"><div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${i.qtd}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
+        <div class="muted" style="font-size:14px">${esc(fmtTel(r.whats))} · ${(ETAPA[r.etapa] || [''])[0]} ${quando(r.quando)}${r.valor ? ` · ${brl(r.valor)}` : ''}${r.contatos ? ` · já chamado ${Number(r.contatos) || 0}x` : ''}</div>
+        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0"><img src="${esc(S.produtos.find((x) => x.id === i.id)?.thumb || '')}" alt="" style="width:40px;height:40px"><div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
         <div class="seg" style="margin-top:14px">${[['lembrete', 'Lembrete'], ['cupom', 'Com cupom'], ['urgencia', 'Últimas peças']].map(([k, n]) => `<button class="${st.modelo === k ? 'on' : ''}" data-modelo="${k}">${n}</button>`).join('')}</div>
         ${st.modelo === 'cupom' ? (ativos.length
           ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>`
@@ -507,13 +524,14 @@ function abrirRecuperar(chave) {
 /* ---------- pedidos do site ---------- */
 const FILTROS_PED = [['pago', 'A enviar'], ['aguardando', 'Aguardando pagamento'], ['enviado', 'Enviados'], ['todos', 'Todos']];
 const quando = (t) => {
+  t = Number(t) || 0;
   const min = Math.round((Date.now() - t) / 60000);
   if (min < 60) return `há ${Math.max(1, min)} min`;
   if (min < 1440) return `há ${Math.round(min / 60)} h`;
   return new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 };
 const CLASSE_ST = { aguardando: 'a', pago: 'k', enviado: '', entregue: '', cancelado: 'r' };
-const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${STATUS_PEDIDO[st] || st}</span>`;
+const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${esc(STATUS_PEDIDO[st] || st)}</span>`;
 const fmtTel = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : t; };
 const pecasDe = (p) => p.itens.reduce((t, i) => t + i.qtd, 0);
 const metodoTxt = (pg) => (pg?.metodo === 'pix' ? 'Pix' : pg?.metodo === 'credit_card' ? `Cartão${pg.parcelas > 1 ? ` em ${pg.parcelas}x` : ''}` : '');
@@ -534,7 +552,7 @@ function telaPedidos() {
     <div class="chips" style="padding-top:4px">${FILTROS_PED.map(([v, n]) => `<button class="chip ${S.filtroPed === v ? 'on' : ''}" data-acao="filtroPed" data-v="${v}">${n}</button>`).join('')}</div>
     <div class="lista2" style="padding:0 16px 24px">${l.length ? l.map((p) => {
       const capa = S.produtos.find((x) => x.id === p.itens[0]?.id)?.thumb || '';
-      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}"><img src="${capa}" alt=""><div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
+      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}"><img src="${esc(capa)}" alt=""><div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
     }).join('') : '<p class="muted" style="padding:30px 0;text-align:center">Nenhum pedido aqui.</p>'}</div>`;
 }
 
@@ -568,7 +586,7 @@ function abrirPedido(id) {
         ${e ? `<div style="white-space:pre-line;margin-top:4px">${esc(endTxt)}</div><button class="btn sec mini" data-x="copiarEnd" style="margin-top:10px">${ico('copiar', 18)} Copiar endereço</button>` : `<div class="muted">${retirada ? 'O cliente vai retirar na loja' : ''}</div>`}
         ${p.rastreio ? `<div style="margin-top:10px">Rastreio: <b>${esc(p.rastreio)}</b></div>` : ''}</div>
       <div class="ped-b"><span>Itens</span>
-        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0"><img src="${x?.thumb || ''}" alt=""><div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${i.qtd}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
+        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0"><img src="${esc(x?.thumb || '')}" alt=""><div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${i.qtd}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
         ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${p.cupom.pct}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
         ${p.descontoPix ? `<div class="ped-l" style="color:var(--ok)"><span>Desconto no Pix</span><span>− ${brl(p.descontoPix)}</span></div>` : ''}
         <div class="ped-l"><span>Frete</span><span>${p.frete?.preco ? brl(p.frete.preco) : 'Grátis'}</span></div>
@@ -650,7 +668,7 @@ function listaProdutos() {
       p.destaque ? '<span class="badge k">Destaque</span>' : '',
       p.visivel === false ? '<span class="badge">Oculto</span>' : ''
     ].join('');
-    return `<button class="linha" data-acao="editar" data-v="${p.id}"><img src="${p.thumb}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
+    return `<button class="linha" data-acao="editar" data-v="${esc(p.id)}"><img src="${esc(p.thumb)}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
   }).join('');
 }
 
@@ -686,7 +704,7 @@ function lote() {
   const it0 = (i) => (itens[i].grade ? `A peça ${i + 1} está sem quantidade` : 'Coloque os tamanhos e a quantidade lá em cima');
   const itemHtml = (it, i) => `
     <div class="lote-it" data-i="${i}">
-      <div class="lote-f"><img src="${it.fotos[0].thumb}" alt="">${it.fotos.length > 1 ? `<span class="capa">${it.fotos.length} fotos</span>` : ''}</div>
+      <div class="lote-f"><img src="${esc(it.fotos[0].thumb)}" alt="">${it.fotos.length > 1 ? `<span class="capa">${it.fotos.length} fotos</span>` : ''}</div>
       <div class="lote-c">
         <input class="in" data-n="nome" value="${esc(it.nome)}" placeholder="${esc(sugestao(it) || 'Nome da peça')}">
         <div class="dupla"><input class="in" data-n="time" value="${esc(it.time)}" list="dlTimesL" placeholder="Time (opcional)"><input class="in" data-n="preco" inputmode="decimal" value="${fmtNum(it.preco)}" placeholder="${g.preco ? 'Preço ' + fmtNum(g.preco) : 'Preço'}"></div>
@@ -900,7 +918,7 @@ async function editor(id, base = null) {
     return ['', ...LIGAS].map((l) => `<option value="${esc(l)}" ${(e.liga || '') === l ? 'selected' : ''}>${l ? esc(l) : `Automática${auto ? ` (${esc(auto)})` : e.time ? ' (Outras)' : ''}`}</option>`).join('');
   }
   function fotosHtml() {
-    return e.fotos.map((f, i) => `<div class="foto" data-i="${i}"><img src="${f.thumb}" alt="">${i === 0 ? '<span class="capa">Capa</span>' : ''}<button class="x" data-rm="${i}" aria-label="Remover foto">${ico('fechar', 14)}</button></div>`).join('') +
+    return e.fotos.map((f, i) => `<div class="foto" data-i="${i}"><img src="${esc(f.thumb)}" alt="">${i === 0 ? '<span class="capa">Capa</span>' : ''}<button class="x" data-rm="${i}" aria-label="Remover foto">${ico('fechar', 14)}</button></div>`).join('') +
       (e.fotos.length < 6 ? `<label class="foto add">${ico('camera', 24)}<input type="file" accept="image/*" multiple id="eFile"></label>` : '');
   }
   function lucroHtml() {
@@ -1040,7 +1058,7 @@ function telaMovs() {
     const valor = m.tipo === 'venda'
       ? `${brl(m.preco * m.qtd)}<small style="color:var(--ok)">+${brl((m.preco - m.custo) * m.qtd)}</small>`
       : `${m.tipo === 'entrada' ? '+' : '−'}${m.qtd}<small>${m.tipo === 'entrada' ? 'peças' : 'peças'}</small>`;
-    return `${cab}<button class="linha" data-acao="desfazer" data-v="${m.id}">${p ? `<img src="${p.thumb}" alt="">` : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
+    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? `<img src="${esc(p.thumb)}" alt="">` : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
   }).join('');
   return `
     <div class="adm-h"><h1>Vendas e estoque</h1></div>
@@ -1079,9 +1097,9 @@ function formMov(tipo = 'venda', produtoId = '') {
         <div class="seg">${[['venda', 'Venda'], ['entrada', 'Entrada'], ['saida', 'Saída']].map(([k, n]) => `<button class="${st.tipo === k ? 'on' : ''}" data-tipo="${k}">${n}</button>`).join('')}</div>
         ${st.tipo === 'saida' ? '<p class="muted" style="font-size:13px;margin-top:8px">Para troca, defeito, brinde ou perda. Não entra no faturamento.</p>' : ''}
         <div class="campo"><span>Produto</span>
-          ${p ? `<div class="linha" style="border:0;padding-top:0"><img src="${p.thumb}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque</div></div><button class="chip" data-f="trocar">Trocar</button></div>` : `
+          ${p ? `<div class="linha" style="border:0;padding-top:0"><img src="${esc(p.thumb)}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque</div></div><button class="chip" data-f="trocar">Trocar</button></div>` : `
             <input class="in" id="fBusca" type="search" placeholder="Buscar produto" value="${esc(st.busca)}">
-            <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${x.id}"><img src="${x.thumb}" alt=""><div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
+            <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${esc(x.id)}"><img src="${esc(x.thumb)}" alt=""><div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
         </div>
         ${p ? `
           <div class="campo"><span>Tamanho</span><div class="tams">${p.variacoes.map((x) => `<button class="tam ${st.tam === x.tam ? 'on' : ''}" data-tam="${esc(x.tam)}" ${st.tipo !== 'entrada' && x.qtd <= 0 ? 'disabled' : ''}>${esc(x.tam)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${x.qtd} un</small></button>`).join('')}</div></div>
@@ -1275,14 +1293,14 @@ function escListHtml() {
   if (!times.length) return '<p class="muted" style="font-size:13px">Cadastre produtos com o time preenchido para aparecerem aqui.</p>';
   return times.map((t) => {
     const f = S.provaFotos?.[mapa[t]];
-    return `<div class="esc-it"><span class="esc-c">${f ? `<img src="${f.thumb}" alt="">` : `<b>${esc(siglaTime(t))}</b>`}</span><span class="esc-n">${esc(t)}</span>
+    return `<div class="esc-it"><span class="esc-c">${f ? `<img src="${esc(f.thumb)}" alt="">` : `<b>${esc(siglaTime(t))}</b>`}</span><span class="esc-n">${esc(t)}</span>
       ${mapa[t] ? `<button class="btn sec mini" data-l="tirarEscudo" data-v="${esc(t)}">Tirar</button>` : `<label class="btn sec mini">${ico('camera', 16)} Escudo<input type="file" accept="image/*" hidden data-escudo="${esc(t)}"></label>`}</div>`;
   }).join('');
 }
 function bannerFotoHtml() {
   const id = S.loja.vendas?.banner?.fotoId;
   const f = id && S.provaFotos?.[id];
-  if (f) return `<div class="foto" style="aspect-ratio:4/5"><img src="${f.thumb}" alt=""><button class="x" data-l="tirarBanner" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`;
+  if (f) return `<div class="foto" style="aspect-ratio:4/5"><img src="${esc(f.thumb)}" alt=""><button class="x" data-l="tirarBanner" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`;
   return `<label class="foto add" style="aspect-ratio:4/5">${ico('camera', 22)}<span>${id ? 'Carregando…' : 'Adicionar'}</span><input type="file" accept="image/*" id="bannerInput"></label>`;
 }
 function linksBanner(atual) {
@@ -1302,7 +1320,7 @@ async function salvarVendas(mudar) {
 function provaFotosHtml() {
   const ids = S.loja.vendas?.prova?.fotoIds || [];
   const fs = ids.map((id) => S.provaFotos?.[id]).filter(Boolean);
-  return fs.map((f) => `<div class="foto"><img src="${f.thumb}" alt=""><button class="x" data-l="tirarFotoProva" data-v="${f.id}" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`).join('') +
+  return fs.map((f) => `<div class="foto"><img src="${esc(f.thumb)}" alt=""><button class="x" data-l="tirarFotoProva" data-v="${esc(f.id)}" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`).join('') +
     (ids.length < 12 ? `<label class="foto add">${ico('camera', 22)}<span>Adicionar</span><input type="file" accept="image/*" multiple id="provaInput"></label>` : '');
 }
 function lerRecursos(v) {

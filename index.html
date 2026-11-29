@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<!-- CSP: só carrega o que o site usa (Firebase/Google, fontes, Worker de frete/pagamento, ViaCEP e Meta Pixel). Mesma lista em admin.html e privacidade.html. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://b13-loja.b13multimarcass.workers.dev https://viacep.com.br https://www.facebook.com https://connect.facebook.net; frame-src https://b13-multimarcas.firebaseapp.com https://accounts.google.com https://www.facebook.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>B13 Multimarcas | Catálogo</title>
 <meta name="description" content="Camisas de futebol, chuteiras e tênis. Veja o catálogo e peça pelo WhatsApp.">
