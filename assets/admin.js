@@ -482,7 +482,7 @@ function abrirRecuperar(chave) {
         ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0"><img src="${esc(S.produtos.find((x) => x.id === i.id)?.thumb || '')}" alt="" style="width:40px;height:40px"><div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
         <div class="seg" style="margin-top:14px">${[['lembrete', 'Lembrete'], ['cupom', 'Com cupom'], ['urgencia', 'Últimas peças']].map(([k, n]) => `<button class="${st.modelo === k ? 'on' : ''}" data-modelo="${k}">${n}</button>`).join('')}</div>
         ${st.modelo === 'cupom' ? (ativos.length
-          ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>`
+          ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>`
           : `<div class="campo"><span>Cupom</span><button class="btn sec mini" data-f="criarCupom" style="width:auto;padding:0 16px">Criar cupom VOLTA10 (10%)</button></div>`) : ''}
         <label class="campo"><span>Mensagem (pode editar)</span><textarea class="in" id="rTexto" style="height:190px">${esc(st.texto)}</textarea></label>
       </div>
@@ -594,13 +594,13 @@ function abrirPedido(id) {
         ${e ? `<div style="white-space:pre-line;margin-top:4px">${esc(endTxt)}</div><button class="btn sec mini" data-x="copiarEnd" style="margin-top:10px">${ico('copiar', 18)} Copiar endereço</button>` : `<div class="muted">${retirada ? 'O cliente vai retirar na loja' : ''}</div>`}
         ${p.rastreio ? `<div style="margin-top:10px">Rastreio: <b>${esc(p.rastreio)}</b></div>` : ''}</div>
       <div class="ped-b"><span>Itens</span>
-        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0"><img src="${esc(x?.thumb || '')}" alt=""><div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${i.qtd}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
-        ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${p.cupom.pct}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
+        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0"><img src="${esc(x?.thumb || '')}" alt=""><div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
+        ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${Number(p.cupom.pct) || 0}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
         ${p.descontoPix ? `<div class="ped-l" style="color:var(--ok)"><span>Desconto no Pix</span><span>− ${brl(p.descontoPix)}</span></div>` : ''}
         <div class="ped-l"><span>Frete</span><span>${p.frete?.preco ? brl(p.frete.preco) : 'Grátis'}</span></div>
         <div class="ped-l t"><span>Total</span><span>${brl(p.total)}</span></div>
         ${metodoTxt(p.pagamento) ? `<div class="ped-l"><span>Pagamento</span><span>${metodoTxt(p.pagamento)}</span></div>` : ''}
-        ${p.pagamento?.recibo ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
+        ${/^https:\/\//i.test(String(p.pagamento?.recibo || '')) ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
       ${blocoEtiqueta}
       ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se conseguir a peça, marque como enviado normalmente.</small></span></div>` : ''}
       ${p.status === 'pago_meio_divergente' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Preço de Pix, pago no cartão<small>O cliente escolheu Pix no site e ganhou ${brl(p.descontoPix || 0)} de desconto, mas ${p.pagamento?.metodo === 'credit_card' ? `pagou no cartão${p.pagamento.parcelas > 1 ? ` em ${p.pagamento.parcelas}x` : ''}` : 'a InfinitePay não informou o meio'}. O desconto do Pix vale só no Pix. Fale com o cliente: cobrar a diferença de ${brl(p.descontoPix || 0)}, enviar assim mesmo ou cancelar e devolver o dinheiro pela InfinitePay.</small></span></div>
@@ -1291,7 +1291,7 @@ function recursosHtml(c) {
         <label class="campo"><span>Garantias (uma por linha, só o que a loja cumpre)</span><textarea class="in" id="rcGarTxt" placeholder="Pagamento seguro pela InfinitePay&#10;Código de rastreio de todo pedido&#10;1ª troca de tamanho grátis em 7 dias">${esc((v.garantias?.itens || []).join('\n'))}</textarea></label>`, false)}
 
       ${rec('rcCupomP', 'Cupom visível no produto', 'Mostra o cupom na página de cada produto, com o preço que sai com ele. O cliente toca e o cupom já vai para o pagamento.', v.cupomProduto, `
-        <label class="campo"><span>Cupom</span><select class="in" id="rcCupomPCod"><option value="">Escolha um cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${v.cupomProduto?.codigo === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}% off</option>`).join('')}</select></label>
+        <label class="campo"><span>Cupom</span><select class="in" id="rcCupomPCod"><option value="">Escolha um cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${v.cupomProduto?.codigo === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}% off</option>`).join('')}</select></label>
         ${S.cupons.length ? '' : '<p class="muted" style="font-size:13px">Crie o cupom em Cupons de desconto, mais acima.</p>'}`)}
 
       ${rec('rcBanner', 'Banner com foto', 'Primeiro cartão do início do site com uma foto de alguém vestindo a camisa, título e botão.', v.banner, `
@@ -1383,7 +1383,7 @@ function sugerirFaixa() {
   const ideias = [];
   const bv = c.boasVindas;
   const k = S.cupons.find((x) => x.codigo === bv?.cupom && x.ativo !== false);
-  if (k) ideias.push(`${k.pct}% OFF na 1ª compra com o cupom ${k.codigo}`);
+  if (k) ideias.push(`${Number(k.pct) || 0}% OFF na 1ª compra com o cupom ${k.codigo}`);
   const fx = (parseInt(v('cProgQ0')) || 0) > 1 && $('#rcComboOn').checked ? { qtd: parseInt(v('cProgQ0')), tipo: $('#cProgT0').value, val: parseInt(v('cProgV0')) } : null;
   if (fx) ideias.push(fx.tipo === 'pague' ? `Leve ${fx.qtd}, pague ${fx.val} (peças do mesmo tipo)` : `Leve ${fx.qtd} peças e ganhe ${fx.val}% de desconto`);
   if (Number(c.pixDesconto)) ideias.push(`${c.pixDesconto}% de desconto no Pix`);
@@ -1426,7 +1426,7 @@ function cuponsHtml() {
   if (!S.cupons.length) return '<p class="muted" style="font-size:14px;padding:4px 0 10px">Nenhum cupom criado ainda.</p>';
   return S.cupons.map((k) => `
     <div class="cupom-it ${k.ativo === false ? 'off' : ''}">
-      <b>${esc(k.codigo)}</b><span class="pct">${k.pct}% off</span>
+      <b>${esc(k.codigo)}</b><span class="pct">${Number(k.pct) || 0}% off</span>
       <label class="sw mini" title="Ligado"><input type="checkbox" data-cupomliga="${esc(k.codigo)}" ${k.ativo === false ? '' : 'checked'}></label>
       <button class="icon-btn" data-l="apagarCupom" data-cod="${esc(k.codigo)}" aria-label="Apagar cupom">${ico('lixo', 18)}</button>
     </div>`).join('');
@@ -1652,7 +1652,7 @@ function telaLoja() {
       <h2 style="margin-top:28px">Cupom de primeira compra</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Uma janela aparece uma vez para quem entra no site: a pessoa deixa o WhatsApp e ganha o cupom. Crie o cupom antes, aqui embaixo em "Cupons de desconto".</p>
       <label class="sw"><span>Janela de primeira compra ligada</span><input type="checkbox" id="cBvOn" ${bv.ativo ? 'checked' : ''}></label>
-      <label class="campo"><span>Cupom que a pessoa ganha</span><select class="in" id="cBvCupom"><option value="">Escolha…</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${bv.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>
+      <label class="campo"><span>Cupom que a pessoa ganha</span><select class="in" id="cBvCupom"><option value="">Escolha…</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${bv.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>
       <label class="campo"><span>Título da janela</span><input class="in" id="cBvTitulo" value="${esc(bv.titulo || '')}" placeholder="Ex.: Ganhe 10% na primeira compra"></label>
       <label class="campo"><span>Frase</span><input class="in" id="cBvTexto" value="${esc(bv.texto || '')}" placeholder="Ex.: Deixe seu WhatsApp e receba o cupom agora."></label>
       <div class="kpi" style="display:flex;align-items:center;gap:12px;margin-top:6px"><div style="flex:1"><span>Contatos recebidos</span><b style="font-size:22px">${S.leads.length}</b></div>${S.leads.length ? `<button class="btn sec mini" data-l="copiarLeads" style="width:auto;padding:0 16px">${ico('copiar', 16)} Copiar lista</button>` : ''}</div>
@@ -1667,7 +1667,7 @@ function telaLoja() {
       <label class="campo"><span>Destacar</span><select class="in" id="cpgAlvo"><option value="">Escolha…</option>${alvosCampanha(cpg.alvo)}</select></label>
       <label class="campo"><span>Título do banner</span><input class="in" id="cpgTitulo" value="${esc(cpg.titulo || '')}" placeholder="Ex.: Semana do Flamengo"></label>
       <label class="campo"><span>Frase</span><input class="in" id="cpgTexto" value="${esc(cpg.texto || '')}" placeholder="Ex.: Todas as camisas com 15% off"></label>
-      <label class="campo"><span>Cupom no banner (opcional)</span><select class="in" id="cpgCupom"><option value="">Sem cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${cpg.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>
+      <label class="campo"><span>Cupom no banner (opcional)</span><select class="in" id="cpgCupom"><option value="">Sem cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${cpg.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>
       <h2 style="margin-top:28px">Cupons de desconto</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">O cliente digita o cupom na hora de pagar. O desconto vale sobre os produtos (o frete não entra).</p>
       <div id="listaCupons">${cuponsHtml()}</div>
