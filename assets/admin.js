@@ -1258,7 +1258,7 @@ function recursosHtml(c) {
       ${rec('rcCol', 'Coleções (retrô por memória)', 'Atalhos no início do site, como "Copa de 2002" ou "Ídolos". Cada linha: nome da coleção, dois-pontos e as palavras que acham as camisas.', v.colecoes, `
         <label class="campo"><span>Coleções (uma por linha)</span><textarea class="in" id="rcColTxt" placeholder="Copa de 2002: 2002&#10;Anos 90: 1990, 1994, 1998&#10;Ídolos: Ronaldo, Romário, Zico">${esc(v.colecoes?.texto || '')}</textarea></label>`)}
 
-      ${rec('rcEsc', 'Avisos de estoque', '"Últimas unidades" e "restam só 2 nesse tamanho". Sempre com o estoque real.', { ativo: v.escassez?.ativo !== false }, '', false)}
+      ${rec('rcEsc', 'Avisos de estoque', '"Só 2 no tamanho M" quando o tamanho escolhido tem 2 peças ou menos. Sempre com o estoque real.', { ativo: v.escassez?.ativo !== false }, '', false)}
 
       <h2 style="margin-top:28px">Visual da vitrine</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Melhorias de aparência escolhidas pela loja. Cada uma liga e desliga aqui.</p>

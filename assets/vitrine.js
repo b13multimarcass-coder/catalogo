@@ -57,11 +57,9 @@ const noPix = (v) => Math.round(v * (100 - pixPct())) / 100;
 const parcTxt = (v, longo) => (longo
   ? `${PARC_SEM_JUROS}x de ${brl(v / PARC_SEM_JUROS)} sem juros<br>ou até ${PARC_MAX}x com juros`
   : `até ${PARC_SEM_JUROS}x sem juros ou ${PARC_MAX}x com juros`); // precoHtml põe o 'em' na frente
-const totalEst = (p) => (p.esgotadoManual ? 0 : p.variacoes.reduce((t, v) => t + Math.max(0, v.qtd), 0));
-const ultimas = (p) => escassez && !esgotado(p) && totalEst(p) <= 3;
 // mais vendidos: os 6 primeiros com 2 ou mais vendas
 const topVendidos = new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
-const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : ultimas(p) ? '<span class="tag">Últimas unidades</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
+const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
 // longo: página do produto (mostra o valor da parcela sem juros); curto: cards, carrinho e folha
 function precoHtml(p, base = precoAtual(p), longo = false) {
   const de = emPromo(p) && base === precoAtual(p) ? `<s>${brl(p.preco)}</s>` : '';
@@ -949,6 +947,8 @@ $('#veu').onclick = fecharFiltros;
 
 /* página do produto */
 let scrollAntes = 0;
+// estoque do tamanho escolhido: "Só 2 no tamanho M" com 2 ou menos; acima disso não mostra nada (não há mais aviso genérico no card)
+const avisoEstoque = (tam, q) => (escassez && tam && q > 0 && q <= 2 ? `Só ${q} no tamanho ${tam}` : '');
 // preço da barra fixa do celular: o do Pix quando tem desconto, senão o cheio
 const precoBarra = (v) => (pixPct() ? `${brl(noPix(v))} <small>no Pix</small>` : brl(v));
 async function abrirProduto(id) {
@@ -980,7 +980,7 @@ async function abrirProduto(id) {
         ${PROVA ? provaNumeros(true) : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
         <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
-        <p class="restam" id="restam"></p>
+        <p class="restam" id="restam" aria-live="polite"></p>
         ${tem('guia') && p.categoria === 'camisa' && p.versao === 'Jogador' ? `<p class="dica-tam">${ico('regua', 15)} ${esc(DICA_JOGADOR)}</p>` : ''}
         ${tem('duvida') && !esg ? `<button class="lnk-duvida" data-duvida>${icoWhats(16)} ${esc(TXT_DUVIDA)}</button>` : ''}
         ${podePers ? `
@@ -1074,7 +1074,7 @@ async function abrirProduto(id) {
     pg.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
     const pt = pg.querySelector('#pdbTam'); if (pt) pt.textContent = tam ? `Tamanho ${tam}` : 'Escolha o tamanho';
     const q = tam ? estoqueDe(p, tam) : 0;
-    pg.querySelector('#restam').textContent = escassez && tam && q <= 2 ? (q === 1 ? 'Última peça nesse tamanho' : `Restam só ${q} nesse tamanho`) : '';
+    pg.querySelector('#restam').textContent = avisoEstoque(tam, q);
   };
   pg.querySelector('#btnWhats').onclick = () => {
     const url = location.href.split('#')[0] + '#p/' + p.id;

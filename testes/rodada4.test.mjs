@@ -78,6 +78,20 @@ test('produto tem barra fixa com preço, tamanho e "Comprar"; nome sem caixa alt
   assert.ok(c.lastIndexOf('text-transform: none') > c.indexOf('body.r-titulos .pd h1 { font-size: 30px'));
 });
 
+/* ---------- 5. estoque por tamanho ---------- */
+test('"Só N no tamanho X" com 2 ou menos; nada acima; sem "Últimas unidades" genérico', () => {
+  const v = ler('assets/vitrine.js');
+  const linha = v.match(/const avisoEstoque = .*;/)[0];
+  const aviso = (escassez) => new Function('escassez', `${linha}; return avisoEstoque;`)(escassez);
+  assert.equal(aviso(true)('M', 2), 'Só 2 no tamanho M');
+  assert.equal(aviso(true)('GG', 1), 'Só 1 no tamanho GG');
+  assert.equal(aviso(true)('M', 3), '');
+  assert.equal(aviso(true)('M', 10), '');
+  assert.equal(aviso(true)('', 1), '', 'sem tamanho escolhido não mostra');
+  assert.equal(aviso(false)('M', 1), '', 'aviso de estoque desligado no painel');
+  assert.doesNotMatch(v, /Últimas unidades|Restam só|Última peça nesse tamanho/);
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
