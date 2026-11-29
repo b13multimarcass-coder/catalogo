@@ -40,3 +40,13 @@ test('o checkout usa freteInicial e refaz a escolha quando o CEP muda', () => {
   assert.match(v, /ck\.freteCep !== cep\) ck\.freteId = freteInicial\(r\.opcoes\)/);
   assert.doesNotMatch(v, /find\(\(o\) => o\.tipo === 'transportadora'\) \|\| r\.opcoes\[0\]/);
 });
+
+/* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
+test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
+  const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
+  assert.match(v, /class="ck-barra"[\s\S]*?data-pagar/);
+  assert.match(v, /data-abrircupom aria-expanded="false"[\s\S]*?Tenho um cupom/);
+  assert.match(v, /classList\.toggle\('no-ck'/);
+  assert.match(c, /body\.no-ck \.ck-barra \{ display: flex;[^}]*position: fixed/);
+  assert.match(c, /body\.no-ck \.abas \{ display: none; \}/);
+});

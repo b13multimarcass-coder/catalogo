@@ -242,6 +242,8 @@ function render() {
   $('#tela').classList.toggle('anima', chave !== chaveTela);
   chaveTela = chave;
   document.body.classList.toggle('fundo', aba === 'inicio');
+  // checkout no celular: some a barra de abas e entra a barra fixa com o total e o botão de pagar
+  document.body.classList.toggle('no-ck', aba === 'finalizar' && sacola.length > 0);
   desenharMenu();
   desenharAbas();
   const tela = $('#tela');
@@ -602,6 +604,9 @@ function telaFinalizar() {
   const op = freteEscolhido();
   const entrega = op && op.tipo !== 'retirada';
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
+  const totalFinal = conta.total + (op?.preco || 0);
+  const noPixTxt = ck.metodo === 'pix' && pixPct() ? ' no Pix' : '';
+  const cupomSugerido = camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : '';
   return `
     <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Carrinho</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
     <div class="fin">
@@ -630,7 +635,9 @@ function telaFinalizar() {
       <section class="passo"><h2><b>3</b> Pagamento</h2>
         ${ck.cupom
           ? `<div class="cupom-ok">${ico('check', 18)}<span>Cupom <b>${esc(ck.cupom.codigo)}</b> · ${ck.cupom.pct}% de desconto</span><button data-tirarcupom>Tirar</button></div>`
-          : `<div class="cep-l cupom-l"><input data-ck="cupomTxt" aria-label="Cupom de desconto" placeholder="Cupom de desconto" autocapitalize="characters" autocomplete="off" value="${esc(ck.cupomTxt || (camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : ''))}"><button class="btn sec mini" data-cupom>Aplicar</button></div>`}
+          : cupomAberto(cupomSugerido)
+          ? `<div class="cep-l cupom-l" id="cupomBox"><input data-ck="cupomTxt" aria-label="Cupom de desconto" placeholder="Cupom de desconto" autocapitalize="characters" autocomplete="off" value="${esc(ck.cupomTxt || cupomSugerido)}"><button class="btn sec mini" data-cupom>Aplicar</button></div>`
+          : `<button class="lnk-cupom" data-abrircupom aria-expanded="false" aria-controls="cupomBox">${ico('cupom', 18)} Tenho um cupom</button>`}
         ${ck.cupomErro ? `<p class="erro-ck" style="margin:6px 0 4px">${esc(ck.cupomErro)}</p>` : ''}
         ${ck.cupom && conta.regra === 'progressivo' ? `<p class="muted" style="font-size:13px;margin-top:6px">O combo (${esc(rotuloDesc(conta))}) dá mais desconto que o cupom, então vale ele. Os dois não somam.</p>` : ''}
         ${pixPct() ? `<div class="opcoes metodos">
@@ -645,12 +652,18 @@ function telaFinalizar() {
         ${ck.metodo === 'pix' && pixPct() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto vale só pagando no Pix na próxima tela.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
-        <button class="btn" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(conta.total + (op?.preco || 0))}${ck.metodo === 'pix' && pixPct() ? ' no Pix' : ''}</button>
+        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(totalFinal)}${noPixTxt}</button>
         ${SELO}
         <button class="btn sec" data-whatsfin style="margin-top:14px">${icoWhats()} Prefiro combinar pelo WhatsApp</button>
       </section>
+    </div>
+    <div class="ck-barra" role="region" aria-label="Total e pagamento">
+      <div class="ck-tot"><small>Total${noPixTxt}${op ? '' : ' sem frete'}</small><b>${brl(totalFinal)}</b></div>
+      <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>Pagar</button>
     </div>`;
 }
+// cupom recolhido atrás de "Tenho um cupom": abre sozinho quando já tem código digitado, sugerido ou com erro
+const cupomAberto = (sugerido) => !!(ck.cupomAberto || ck.cupomTxt || sugerido || ck.cupomErro);
 // frete: a cotação fica guardada por CEP + sacola (voltar à tela não espera de novo)
 // e o endereço (ViaCEP) é buscado ao mesmo tempo, sem atrasar as opções de entrega
 const cacheFrete = new Map();
@@ -798,6 +811,7 @@ $('#tela').addEventListener('click', (e) => {
   if ('pagar' in d) return pagarAgora(b);
   if ('whatsfin' in d) return pedirSacola(true);
   if ('cupom' in d) return aplicarCupom(b);
+  if ('abrircupom' in d) { ck.cupomAberto = true; render(); return $('#cupomBox input')?.focus(); }
   if ('tirarcupom' in d) { ck.cupom = null; ck.cupomTxt = ''; ck.cupomErro = ''; return render(); }
   if (d.sim) return simularPagamento(d.sim);
   if ('reconfirmar' in d) return confirmarPedido();

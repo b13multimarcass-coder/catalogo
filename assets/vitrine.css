@@ -510,3 +510,19 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .rodape-site { text-align: center; font-size: 13px; color: var(--tx2); padding: 28px 16px 8px; }
 /* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
 .galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+
+/* Rodada 4: checkout com total fixo no rodapé do celular e cupom recolhido */
+.lnk-cupom { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+.ck-barra { display: none; }
+@media (max-width: 1023px) {
+  body.no-ck .abas { display: none; }
+  body.no-ck .ck-barra { display: flex; align-items: center; gap: 14px; position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.98); border-top: 1px solid var(--ln); box-shadow: 0 -6px 20px rgba(0,0,0,.06); }
+  .ck-tot { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+  .ck-tot small { font-size: 12.5px; color: var(--tx2); }
+  .ck-tot b { font-size: 20px; font-weight: 700; }
+  .ck-barra .btn { width: auto; flex: none; min-width: 150px; height: 52px; padding: 0 24px; }
+  .ck-barra .btn[hidden] { display: none; }
+  /* o botão de pagar do meio da tela fica só no computador: no celular quem paga é a barra */
+  body.no-ck .pagar-in { display: none; }
+  body.no-ck .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
+}
