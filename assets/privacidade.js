@@ -1,6 +1,6 @@
 // Política de privacidade: só monta o rodapé com os dados da loja (painel > Loja). Sem rastreio nesta página.
-import { abrir } from './data.js?v=20261129e';
-import { rodapeHtml } from './rodape.js?v=20261129e';
+import { abrir } from './data.js?v=20261129f';
+import { rodapeHtml } from './rodape.js?v=20261129f';
 
 try {
   const loja = await (await abrir()).config();
