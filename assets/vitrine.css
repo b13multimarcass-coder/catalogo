@@ -511,6 +511,11 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
 .galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 
+/* Rodada 4: aviso de entrega na cidade / retirada (produto e carrinho) */
+.aviso-local { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: #eef1fa; color: var(--tx); font-size: 14px; line-height: 1.35; }
+.aviso-local svg { flex: none; color: var(--brand); }
+.resumo .aviso-local { margin: 4px 0 12px; }
+
 /* Rodada 4: checkout com total fixo no rodapé do celular e cupom recolhido */
 .lnk-cupom { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .ck-barra { display: none; }

@@ -513,6 +513,17 @@ function avisoProgressivo(conta, catFoco) {
 }
 // nome do desconto aplicado: "Cupom X (10%)", "Leve 3, pague 2" ou "Desconto por quantidade (10%)"
 const rotuloDesc = (conta) => { if (conta.regra === 'cupom') return `Cupom ${conta.cupom.codigo} (${conta.pct}%)`; const gs = (conta.grupos || []).filter((g) => g.faixa); const onde = gs.length ? ` em ${gs.map((g) => nomeCat(g.categoria, 2)).join(' e ')}` : ''; return (conta.faixa?.pague ? rotuloFaixa(conta.faixa) : `Desconto por quantidade (${conta.pct}%)`) + onde; };
+// aviso de entrega na cidade e retirada, montado só com o que está no painel (Loja > Entrega): sem valor fixo no código
+const brlCurto = (v) => brl(v).replace(/,00$/, '');
+function avisoLocal() {
+  const l = [];
+  if (loja.entregaLocal && String(loja.cepsLocais || '').trim()) {
+    const v = Number(loja.valorEntregaLocal) || 0;
+    l.push(`${loja.cidade ? `Entrega em ${esc(loja.cidade)}` : 'Entrega na cidade'} <b>${v ? brlCurto(v) : 'grátis'}</b>`);
+  }
+  if (loja.retirada) l.push(l.length ? 'retirada <b>grátis</b>' : 'Retirada <b>grátis</b> na loja');
+  return l.length ? `<div class="aviso-local">${ico('caminhao', 18)}<span>${l.join(' ou ')}</span></div>` : '';
+}
 const linhaTrocas = () => (tem('trocas') && V.trocas.texto ? `<div class="info-l">${ico('setas', 17)}<span>${esc(V.trocas.texto)}</span></div>` : '');
 const linhaPrazo = () => (tem('prazo') && V.prazo.texto ? `<div class="info-l">${ico('caixa', 17)}<span>${esc(V.prazo.texto)}</span></div>` : '');
 // sugestões: mesmo time, mesma liga, depois destaques
@@ -548,6 +559,7 @@ function telaSacola() {
       <div class="l t"><span>Total</span><span>${brl(total)}</span></div>
       ${pixPct() ? `<div class="l pixl"><span>No Pix</span><span>${brl(contaSacola('pix').total)}</span></div>` : ''}
       <small>Calcule o frete e pague com Pix${pixPct() ? ` (${pixPct()}% off)` : ''} ou cartão: ${TXT_PARC}.</small>
+      ${avisoLocal()}
       <a class="btn" href="#finalizar">Finalizar compra</a>
       <button class="btn sec" data-pedir style="margin-top:10px">${icoWhats()} Pedir pelo WhatsApp</button>
       <button class="lnk" data-esvaziar>Esvaziar carrinho</button>
@@ -960,6 +972,7 @@ async function abrirProduto(id) {
         <h1>${esc(p.nome)}</h1>
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
         <div id="pPreco">${precoHtml(p, precoAtual(p), true)}</div>
+        ${esg ? '' : avisoLocal()}
         ${esg ? '' : cupomProdutoHtml(p)}
         ${QUADRO && fx && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}

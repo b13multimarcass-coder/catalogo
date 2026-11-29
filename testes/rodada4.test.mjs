@@ -41,6 +41,31 @@ test('o checkout usa freteInicial e refaz a escolha quando o CEP muda', () => {
   assert.doesNotMatch(v, /find\(\(o\) => o\.tipo === 'transportadora'\) \|\| r\.opcoes\[0\]/);
 });
 
+/* ---------- 3. aviso de entrega local / retirada (vem da config, sem valor fixo) ---------- */
+const { brl, esc } = await import('../assets/data.js');
+// roda o trecho real do vitrine.js (que não dá para importar: ele abre o Firebase) com uma config falsa
+function avisoCom(loja) {
+  const v = ler('assets/vitrine.js');
+  const trecho = v.slice(v.indexOf('const brlCurto'), v.indexOf('const linhaTrocas'));
+  return new Function('loja', 'brl', 'esc', 'ico', `${trecho}; return avisoLocal();`)(loja, brl, esc, () => '');
+}
+const tirarTags = (h) => h.replace(/<[^>]+>/g, '').replace(/ /g, ' '); // brl() usa espaço não separável depois do R$
+test('aviso de entrega usa cidade, valor e retirada da config', () => {
+  const base = { entregaLocal: true, cepsLocais: '45820-001;45833-999', cidade: 'Eunápolis', valorEntregaLocal: 10, retirada: true };
+  assert.equal(tirarTags(avisoCom(base)), 'Entrega em Eunápolis R$ 10 ou retirada grátis');
+  assert.equal(tirarTags(avisoCom({ ...base, valorEntregaLocal: 12.5, cidade: 'Porto Seguro' })), 'Entrega em Porto Seguro R$ 12,50 ou retirada grátis');
+  assert.equal(tirarTags(avisoCom({ ...base, retirada: false })), 'Entrega em Eunápolis R$ 10');
+  assert.equal(tirarTags(avisoCom({ ...base, entregaLocal: false })), 'Retirada grátis na loja');
+  assert.equal(tirarTags(avisoCom({ ...base, cepsLocais: '' , retirada: false })), '', 'sem CEPs a entrega local não existe no checkout: não anuncia');
+  assert.equal(avisoCom({}), '');
+  assert.match(avisoCom({ ...base, cidade: '<b>x' }), /&lt;b&gt;x/, 'cidade passa pelo escape');
+});
+test('aviso aparece na página do produto e no carrinho', () => {
+  const v = ler('assets/vitrine.js');
+  assert.ok((v.match(/avisoLocal\(\)/g) || []).length >= 3);
+  assert.doesNotMatch(v, /Entrega em Eunápolis/);
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
