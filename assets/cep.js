@@ -42,5 +42,7 @@ const fmt = (n, tam) => { const d = String(n).padStart(tam, '0'); return tam ===
 export function descreverCeps(lista) {
   const { regras, erros } = lerCeps(lista);
   const partes = regras.map((r) => (r.tipo === 'prefixo' ? `começa com ${r.p}` : `de ${fmt(r.de, r.n)} a ${fmt(r.ate, r.n)}`));
-  return { texto: partes.join('; '), erros };
+  // dois CEPs completos seguidos que viraram faixa: o painel avisa, porque pode não ser o que o lojista quis
+  const juntou = regras.filter((r) => r.juntou).map((r) => `virou a faixa de ${fmt(r.de, 8)} a ${fmt(r.ate, 8)}`);
+  return { texto: partes.join('; '), erros, juntou };
 }

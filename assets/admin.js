@@ -1442,9 +1442,13 @@ function telaLoja() {
     // CEPs da entrega própria: mostra na hora como o campo foi entendido
     const cepsIn = $('#cCepsLocais'), cepsLido = $('#cCepsLido');
     const lerCampoCeps = () => {
-      const { texto, erros } = descreverCeps(cepsIn.value);
+      const { texto, erros, juntou } = descreverCeps(cepsIn.value);
       cepsLido.textContent = erros.length ? `Não entendi: ${erros.join(', ')}` : texto ? `Entendi: ${texto}` : '';
       cepsLido.style.color = erros.length ? 'var(--promo)' : '';
+      // dois CEPs completos seguidos viram a faixa entre eles: avisa para o lojista conferir
+      const aviso = $('#cCepsJuntou');
+      aviso.textContent = !erros.length && juntou.length ? `Atenção: dois CEPs completos seguidos ${juntou.join('; ')}. Confira se é isso mesmo.` : '';
+      aviso.style.display = aviso.textContent ? 'block' : 'none';
     };
     if (cepsIn && cepsLido) { cepsIn.addEventListener('input', lerCampoCeps); lerCampoCeps(); }
     $('#listaCupons').addEventListener('change', async (ev) => {
@@ -1618,7 +1622,7 @@ function telaLoja() {
         <label class="campo"><span>Valor da entrega</span><input class="in" id="cValLocal" inputmode="decimal" value="${fmtNum(Number(c.valorEntregaLocal) || 0)}" placeholder="0,00"></label>
         <label class="campo"><span>CEPs da cidade</span><input class="in" id="cCepsLocais" value="${esc(c.cepsLocais || '')}" placeholder="Ex.: 45820-001-45833-999" aria-describedby="cCepsAjuda"></label>
       </div>
-      <p class="muted" id="cCepsAjuda" style="font-size:13px;margin:-4px 0 12px">Começo do CEP (ex.: <b>4582, 4583</b>) ou faixa de CEP completo (ex.: <b>45820-001-45833-999</b>). Separe com vírgula ou ponto e vírgula. <b id="cCepsLido" style="display:block;margin-top:4px;font-weight:600"></b></p>
+      <p class="muted" id="cCepsAjuda" style="font-size:13px;margin:-4px 0 12px">Começo do CEP (ex.: <b>4582, 4583</b>) ou faixa de CEP completo (ex.: <b>45820-001-45833-999</b>). Separe com vírgula ou ponto e vírgula. <b id="cCepsLido" style="display:block;margin-top:4px;font-weight:600"></b><b id="cCepsJuntou" role="status" style="display:none;margin-top:4px;font-weight:600;color:var(--promo)"></b></p>
       <label class="campo"><span>Frete grátis em compras acima de</span><input class="in" id="cGratis" inputmode="decimal" value="${fmtNum(Number(c.freteGratisAcima) || 0)}" placeholder="Deixe vazio para não ter"></label>
       <h2 style="margin-top:28px">Etiquetas (remetente)</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Quem envia o pacote. Vai impresso na etiqueta do Melhor Envio. Só o painel vê esses dados.</p>

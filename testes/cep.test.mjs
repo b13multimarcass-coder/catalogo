@@ -1,8 +1,14 @@
-// Testes do parser de CEP da entrega própria. Rodar: node --test testes/
+// Testes do parser de CEP da entrega própria. Rodar: node --test testes/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lerCeps, cepNaLista } from '../assets/cep.js';
+import { lerCeps, cepNaLista, descreverCeps } from '../assets/cep.js';
+
+test('painel avisa quando dois CEPs completos seguidos viram uma faixa', () => {
+  assert.deepEqual(descreverCeps('45820-001;45833-999').juntou, ['virou a faixa de 45820-001 a 45833-999']);
+  assert.deepEqual(descreverCeps('45820-001-45833-999').juntou, [], 'faixa escrita de propósito não avisa');
+  assert.deepEqual(descreverCeps('4582, 4583').juntou, []);
+});
 
 // a cópia do servidor (servidor/worker.js) tem que dar o mesmo resultado
 const fonte = readFileSync(new URL('../servidor/worker.js', import.meta.url), 'utf8');
