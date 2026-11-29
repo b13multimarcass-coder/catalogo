@@ -1,8 +1,8 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros } from './data.js?v=20261129d';
-import { prepararTurnstile } from './turnstile.js?v=20261129d';
-import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129d';
-import { criarRastreio } from './rastreio.js?v=20261129d';
-import { ESCUDOS, BRASOES } from './escudos.js?v=20261129d';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros } from './data.js?v=20261129e';
+import { prepararTurnstile } from './turnstile.js?v=20261129e';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129e';
+import { criarRastreio } from './rastreio.js?v=20261129e';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261129e';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 

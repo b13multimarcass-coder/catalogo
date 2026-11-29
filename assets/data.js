@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129d';
-import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js?v=20261129d';
-import { cepNaLista } from './cep.js?v=20261129d';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129e';
+import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js?v=20261129e';
+import { cepNaLista } from './cep.js?v=20261129e';
 
 export const modo = FB_CFG && FB_HOSTS.includes(location.hostname) ? 'firebase' : 'demo';
 
