@@ -282,7 +282,7 @@ export function cpfValido(c) {
   return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
 }
 // Regras de preço do pedido. A MESMA função está em assets/data.js e em servidor/worker.js: mude nos dois.
-// linhas: [{ preco (já com promoção e personalização), qtd }]. Ordem: maior entre cupom e desconto
+// linhas: [{ preco (já com promoção e personalização), qtd, categoria }]. O combo conta peças do mesmo tipo. Ordem: maior entre cupom e desconto
 // progressivo (não somam) e, por cima, o desconto do Pix.
 // Recursos ligáveis do painel: { ativo, ate: 'AAAA-MM-DD' (opcional, vale até o fim desse dia, horário de Brasília) }
 export const ateFim = (ate) => (ate && /^\d{4}-\d{2}-\d{2}$/.test(ate) ? Date.parse(ate + 'T23:59:59-03:00') : Infinity);
@@ -297,15 +297,24 @@ export function faixaProgressiva(cfg, pecas) {
 export function calcularPedido(cfg, linhas, cupom, metodo) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const pecas = linhas.reduce((t, l) => t + l.qtd, 0);
-  const faixa = faixaProgressiva(cfg, pecas);
-  const pctCupom = Number(cupom?.pct) || 0, pctFaixa = Number(faixa?.pct) || 0;
-  const pct = Math.max(pctCupom, pctFaixa);
-  const regra = !pct ? '' : pctCupom >= pctFaixa ? 'cupom' : 'progressivo';
+  // combo por tipo: cada categoria (camisa, chuteira, tênis) conta as próprias peças.
+  // Ex.: 4 camisas + 1 chuteira no "leve 3, pague 2": o combo vale só para as camisas.
+  const grupos = {};
+  linhas.forEach((l) => { const g = (grupos[l.categoria || 'outros'] ||= { categoria: l.categoria || 'outros', pecas: 0, valor: 0 }); g.pecas += l.qtd; g.valor += l.preco * l.qtd; });
+  Object.values(grupos).forEach((g) => { g.faixa = faixaProgressiva(cfg, g.pecas); });
+  const pctCupom = Number(cupom?.pct) || 0;
+  // cupom e combo não somam: vale o que der mais desconto no pedido
+  const descCupom = linhas.reduce((t, l) => t + l.preco * l.qtd, 0) * pctCupom / 100;
+  const descCombo = Object.values(grupos).reduce((t, g) => t + g.valor * (Number(g.faixa?.pct) || 0) / 100, 0);
+  const regra = !descCupom && !descCombo ? '' : descCupom >= descCombo ? 'cupom' : 'progressivo';
+  const pctDe = (l) => (regra === 'cupom' ? pctCupom : regra === 'progressivo' ? Number(grupos[l.categoria || 'outros'].faixa?.pct) || 0 : 0);
+  const faixa = regra === 'progressivo' ? Object.values(grupos).map((g) => g.faixa).filter(Boolean).sort((a, b) => b.pct - a.pct)[0] : null;
+  const pct = regra === 'cupom' ? pctCupom : Number(faixa?.pct) || 0;
   const pix = metodo === 'pix' ? Math.min(30, Math.max(0, Number(cfg.pixDesconto) || 0)) : 0;
-  const itens = linhas.map((l) => ({ ...l, cheio: r2(l.preco), semPix: Math.round(l.preco * (100 - pct)) / 100, final: Math.round(l.preco * (100 - pct) * (100 - pix) / 100) / 100 }));
+  const itens = linhas.map((l) => { const p = pctDe(l); return { ...l, cheio: r2(l.preco), semPix: Math.round(l.preco * (100 - p)) / 100, final: Math.round(l.preco * (100 - p) * (100 - pix) / 100) / 100 }; });
   const soma = (k) => r2(itens.reduce((t, i) => t + i[k] * i.qtd, 0));
   const bruto = soma('cheio'), aposDesc = soma('semPix'), total = soma('final');
-  return { itens, pecas, bruto, pct, regra, faixa, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
+  return { itens, pecas, grupos: Object.values(grupos).map(({ categoria, pecas, faixa }) => ({ categoria, pecas, faixa })), bruto, pct, regra, faixa: faixa || null, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
 }
 export const persDe = (cfg) => ({ ativo: false, preco: 30, maxNome: 12, ...(cfg.pers || {}) });
 // patches oferecidos junto da personalização (painel > Loja). Mesma regra em servidor/worker.js.

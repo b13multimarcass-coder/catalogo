@@ -1172,7 +1172,7 @@ function recursosHtml(c) {
         ${[0, 1, 2].map((i) => inp('rcFaixaM' + i, `Frase ${i + 1}`, msgs[i], ['Ex.: 10% OFF na 1ª compra com o cupom B13PRIMEIRA', 'Ex.: 10% de desconto no Pix', 'Ex.: Leve 3, pague 2 em todas as camisas'][i], 'maxlength="80"')).join('')}
         <button class="btn sec mini" data-l="sugerirFaixa" style="width:auto;padding:0 16px;margin-top:10px">Sugerir com o que está ligado</button>`)}
 
-      ${rec('rcCombo', 'Combo "leve mais, pague menos"', 'O truque número 1 do nicho. Desconto automático pela quantidade de peças. Não soma com cupom: vale o maior.', prog, `
+      ${rec('rcCombo', 'Combo "leve mais, pague menos"', 'O truque número 1 do nicho. Desconto automático pela quantidade de peças do mesmo tipo: 3 camisas fecham o combo, 2 camisas e 1 chuteira não. Não soma com cupom: vale o maior.', prog, `
         ${[0, 1, 2].map((n) => { const fx = fxs[n] || {}; const tipo = fx.pague ? 'pague' : 'pct'; return `<div class="faixa-prog"><span>Levando</span><input class="in" id="cProgQ${n}" inputmode="numeric" value="${fx.qtd || ''}" placeholder="${n ? '' : 3}"><select class="in" id="cProgT${n}"><option value="pague" ${tipo === 'pague' ? 'selected' : ''}>paga</option><option value="pct" ${tipo === 'pct' ? 'selected' : ''}>ganha %</option></select><input class="in" id="cProgV${n}" inputmode="numeric" value="${fx.pague || fx.pct || ''}" placeholder="${n ? '' : 2}"></div>`; }).join('')}
         <div class="chips" style="padding:8px 0 0"><button class="chip" data-l="combo" data-v="3:2">Leve 3, pague 2</button><button class="chip" data-l="combo" data-v="5:3">Leve 5, pague 3</button><button class="chip" data-l="combo" data-v="2:10">Leve 2, ganhe 10%</button></div>
         <label class="sw"><span>Selo do combo em todos os produtos<small>Ex.: "Leve 3, pague 2" no card e "sai R$ X cada" na página</small></span><input type="checkbox" id="cProgSelo" ${prog.selo !== false ? 'checked' : ''}></label>`)}
@@ -1347,7 +1347,7 @@ function sugerirFaixa() {
   const k = S.cupons.find((x) => x.codigo === bv?.cupom && x.ativo !== false);
   if (k) ideias.push(`${k.pct}% OFF na 1ª compra com o cupom ${k.codigo}`);
   const fx = (parseInt(v('cProgQ0')) || 0) > 1 && $('#rcComboOn').checked ? { qtd: parseInt(v('cProgQ0')), tipo: $('#cProgT0').value, val: parseInt(v('cProgV0')) } : null;
-  if (fx) ideias.push(fx.tipo === 'pague' ? `Leve ${fx.qtd}, pague ${fx.val} em todo o site` : `Leve ${fx.qtd} peças e ganhe ${fx.val}% de desconto`);
+  if (fx) ideias.push(fx.tipo === 'pague' ? `Leve ${fx.qtd}, pague ${fx.val} (peças do mesmo tipo)` : `Leve ${fx.qtd} peças e ganhe ${fx.val}% de desconto`);
   if (Number(c.pixDesconto)) ideias.push(`${c.pixDesconto}% de desconto no Pix`);
   if (Number(c.freteGratisAcima)) ideias.push(`Frete grátis acima de ${brl(Number(c.freteGratisAcima))}`);
   if ($('#rcPrazoOn').checked && v('rcPrazoTxt')) ideias.push(v('rcPrazoTxt'));

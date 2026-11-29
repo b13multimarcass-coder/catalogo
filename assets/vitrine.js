@@ -380,7 +380,7 @@ function quadroCombo(p) {
   const un = p.categoria === 'camisa' ? 'camisa' : 'peça';
   const base = precoAtual(p);
   const linhas = [{ qtd: 1, pct: 0 }, ...faixasCombo.slice(0, 3)];
-  return `<div class="quadro"><div class="q-h">${ico('sacola', 16)} Quanto mais leva, menos paga</div>
+  return `<div class="quadro"><div class="q-h">${ico('sacola', 16)} Quanto mais ${nomeCat(p.categoria, 2)} leva, menos paga</div>
     ${linhas.map((fx, i) => { const cada = Math.round(base * (100 - fx.pct)) / 100; return `<div class="q-l ${i && i === linhas.length - 1 ? 'melhor' : ''}">
       <span class="q-q"><b>${fx.qtd === 1 ? `1 ${un}` : `Leve ${fx.qtd}`}</b>${fx.pague ? `<small>pague ${fx.pague}</small>` : fx.pct ? `<small>${fx.pct}% off</small>` : ''}</span>
       <span class="q-v"><b>${brl(cada)}</b><small>${fx.qtd > 1 ? `cada · total ${brl(cada * fx.qtd)}` : `por ${un}`}</small></span></div>`; }).join('')}</div>`;
@@ -455,18 +455,24 @@ function barraFrete(bruto) {
   const falta = Math.max(0, meta - bruto);
   return `<div class="frete-barra ${falta ? '' : 'ok'}"><span>${falta ? `Faltam <b>${brl(falta)}</b> para o frete grátis` : `${ico('check', 16)} Você ganhou <b>frete grátis</b>`}</span><i><em style="width:${Math.min(100, (bruto / meta) * 100)}%"></em></i></div>`;
 }
-// desconto progressivo: mostra a próxima faixa
-function avisoProgressivo(pecas) {
+// desconto progressivo (combo por tipo): mostra o combo ativo e a próxima faixa de cada tipo
+const nomeCat = (cat, n) => { const c = CATEGORIAS.find((x) => x.id === cat); return c ? (n === 1 ? c.um : c.nome).toLowerCase() : (n === 1 ? 'peça' : 'peças'); };
+function avisoProgressivo(conta, catFoco) {
   const fx = faixasCombo;
   if (!fx.length) return '';
-  const atual = faixaProgressiva(loja, pecas), prox = fx.find((x) => x.qtd > pecas);
-  if (!atual && !prox) return '';
-  const falta = prox ? prox.qtd - pecas : 0;
-  const proxTxt = prox ? (prox.pague ? `${falta === 1 ? 'Falta 1 peça' : `Faltam ${falta} peças`} para levar ${prox.qtd} e <b>pagar ${prox.pague}</b>` : `${falta === 1 ? 'Falta 1 peça' : `Faltam ${falta} peças`} para ganhar <b>${prox.pct}% de desconto</b>`) : '';
-  return `<div class="prog">${ico('sacola', 16)}<span>${atual ? `Combo ativado: <b>${esc(rotuloFaixa(atual))}</b>${prox ? `. ${proxTxt}` : ''}` : proxTxt}</span></div>`;
+  const grupos = conta.grupos || [];
+  const ativos = grupos.filter((g) => g.faixa);
+  const proxs = grupos.map((g) => ({ ...g, prox: fx.find((x) => x.qtd > g.pecas) })).filter((g) => g.prox)
+    .sort((a, b) => (b.categoria === catFoco) - (a.categoria === catFoco) || (a.prox.qtd - a.pecas) - (b.prox.qtd - b.pecas));
+  const p = proxs[0];
+  if (!ativos.length && !p) return '';
+  const falta = p ? p.prox.qtd - p.pecas : 0;
+  const proxTxt = p ? `${falta === 1 ? 'Falta' : 'Faltam'} ${falta} ${nomeCat(p.categoria, falta)} para ${p.prox.pague ? `levar ${p.prox.qtd} e <b>pagar ${p.prox.pague}</b>` : `ganhar <b>${p.prox.pct}% de desconto</b>`}` : '';
+  const ativoTxt = ativos.length && conta.regra !== 'cupom' ? `Combo ativado: <b>${ativos.map((g) => `${esc(rotuloFaixa(g.faixa))} em ${nomeCat(g.categoria, 2)}`).join(' e ')}</b>` : '';
+  return `<div class="prog">${ico('sacola', 16)}<span>${[ativoTxt, proxTxt].filter(Boolean).join('. ')}</span></div>`;
 }
 // nome do desconto aplicado: "Cupom X (10%)", "Leve 3, pague 2" ou "Desconto por quantidade (10%)"
-const rotuloDesc = (conta) => (conta.regra === 'cupom' ? `Cupom ${conta.cupom.codigo} (${conta.pct}%)` : conta.faixa?.pague ? rotuloFaixa(conta.faixa) : `Desconto por quantidade (${conta.pct}%)`);
+const rotuloDesc = (conta) => { if (conta.regra === 'cupom') return `Cupom ${conta.cupom.codigo} (${conta.pct}%)`; const gs = (conta.grupos || []).filter((g) => g.faixa); const onde = gs.length ? ` em ${gs.map((g) => nomeCat(g.categoria, 2)).join(' e ')}` : ''; return (conta.faixa?.pague ? rotuloFaixa(conta.faixa) : `Desconto por quantidade (${conta.pct}%)`) + onde; };
 const linhaTrocas = () => (tem('trocas') && V.trocas.texto ? `<div class="info-l">${ico('setas', 17)}<span>${esc(V.trocas.texto)}</span></div>` : '');
 const linhaPrazo = () => (tem('prazo') && V.prazo.texto ? `<div class="info-l">${ico('caixa', 17)}<span>${esc(V.prazo.texto)}</span></div>` : '');
 // sugestões: mesmo time, mesma liga, depois destaques
@@ -495,7 +501,7 @@ function telaSacola() {
     }).join('')}</div>
     <div class="resumo">
       ${barraFrete(conta.bruto)}
-      ${avisoProgressivo(pecas)}
+      ${avisoProgressivo(conta)}
       ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
       <div class="l t"><span>Total</span><span>${brl(total)}</span></div>
       ${pixPct() ? `<div class="l pixl"><span>No Pix</span><span>${brl(contaSacola('pix').total)}</span></div>` : ''}
@@ -540,7 +546,7 @@ const PERS = persDe(loja);
 const PATCHES = ligado(PERS) ? patchesDe(PERS) : [];
 const precoLinha = (i) => precoComPers(precoAtual(porId(i.id)), PERS, i);
 const persTxt = (pe) => [pe.nome, pe.numero, pe.patch && `patch ${pe.patch}`].filter(Boolean).join(' ');
-const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i) => ({ preco: precoLinha(i), qtd: i.qtd })), ck.cupom, metodo);
+const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i) => ({ preco: precoLinha(i), qtd: i.qtd, categoria: porId(i.id).categoria })), ck.cupom, metodo);
 const subtotalSacola = () => contaSacola().bruto;
 const detalheFrete = (o) => (o.tipo === 'transportadora' ? `${o.empresa ? o.empresa + ' · ' : ''}${o.prazo ? `até ${o.prazo} ${o.prazo === 1 ? 'dia útil' : 'dias úteis'}` : ''}` : o.detalhe || '');
 
@@ -892,7 +898,7 @@ async function abrirProduto(id) {
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
         <div id="pPreco">${precoHtml(p)}</div>
         ${esg ? '' : cupomProdutoHtml(p)}
-        ${QUADRO && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b>${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
+        ${QUADRO && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
         <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
@@ -1048,7 +1054,7 @@ function abrirAdicionado(p, i) {
     <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado à sacola</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
     <div class="folha-c add-ok">
       <div class="add-it"><img src="${p.thumb}" alt=""><div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
-      ${avisoProgressivo(conta.pecas)}
+      ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
       <a class="btn" href="#sacola" data-ir>${ico('sacola', 20)} Ver sacola e finalizar · ${brl(conta.total)}</a>
       <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
