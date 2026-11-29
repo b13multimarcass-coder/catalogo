@@ -302,6 +302,7 @@ function telaInicio() {
   const ligas = ligasDe(produtos);
   const faixa = (t, lista, link) => (lista.length ? `<section class="faixa"><h2>${t}<a href="${link}">Ver tudo</a></h2><div class="trilho">${lista.map(card).join('')}</div></section>` : '');
   return `
+    <h1 class="sr">${esc(loja.nome)}</h1>
     <div class="hero" id="hero">${slides.join('')}</div>
     <div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>
     ${escudosHtml()}
@@ -1017,7 +1018,7 @@ async function abrirProduto(id) {
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
       <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver carrinho">${ico('carrinho')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
-    <div class="pg-in">
+    <main class="pg-in" id="pgMain">
       <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar."><img src="${esc(p.thumb)}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
         ${tagDe(p)}
@@ -1057,11 +1058,12 @@ async function abrirProduto(id) {
         ${p.descricao ? `<p class="desc">${esc(p.descricao)}</p>` : ''}
         ${rel.length ? `<div class="sec-t" style="margin-top:40px">Você também pode gostar</div><div class="rel">${rel.map(card).join('')}</div>` : ''}
       </div>
-    </div>
+    </main>
     ${esg ? '' : `<div class="pd-barra" role="region" aria-label="Comprar ${esc(p.nome)}">
       <div class="pdb-i"><b id="pdbPreco">${precoBarra(precoAtual(p))}</b><small id="pdbTam" aria-live="polite">Escolha o tamanho</small></div>
       <button class="btn" id="btnComprarB">Comprar</button></div>`}`;
   pg.classList.remove('sai'); pg.classList.add('on');
+  $('#tela').inert = true; // um <main> ativo por vez: a vitrine atrás da página do produto fica fora do alcance
   pg.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   document.title = `${p.nome} | ${loja.nome}`;
@@ -1232,6 +1234,7 @@ function fecharProduto() {
   const pg = $('#pagina');
   if (!pg.classList.contains('on')) return false;
   fecharAnimado(pg);
+  $('#tela').inert = false;
   document.body.style.overflow = '';
   document.title = `${loja.nome} | Catálogo`;
   return true;

@@ -93,6 +93,18 @@ test('barra do produto não cobre o conteúdo: padding-bottom igual à altura da
   assert.match(cel, /\.pd-barra \.btn \{[^}]*height: 50px/);
 });
 
+test('landmarks: h1 (oculto) na vitrine e conteúdo do produto dentro de <main>', () => {
+  const v = ler('assets/vitrine.js'), h = ler('index.html');
+  assert.match(h, /<main class="wrap" id="tela">[^<]*(<!--[\s\S]*?-->\s*)?<h1 class="sr">B13 Multimarcas<\/h1>/, 'h1 já no HTML antes do Firebase');
+  assert.match(v, /function telaInicio\(\)[\s\S]*?return `\s*<h1 class="sr">\$\{esc\(loja\.nome\)\}<\/h1>/);
+  assert.match(v, /<main class="pg-in" id="pgMain">[\s\S]*?<\/main>\s*\$\{esg \? '' : `<div class="pd-barra"/);
+  // <main> não pode ficar dentro de <article>, e só um <main> fica ativo por vez
+  assert.match(h, /<div class="pagina" id="pagina"><\/div>/);
+  assert.doesNotMatch(h, /<article/);
+  assert.match(v, /\$\('#tela'\)\.inert = true/);
+  assert.match(v, /function fecharProduto\(\)[\s\S]*?\$\('#tela'\)\.inert = false/);
+});
+
 /* ---------- 5. estoque por tamanho ---------- */
 test('"Só N no tamanho X" com 2 ou menos; nada acima; sem "Últimas unidades" genérico', () => {
   const v = ler('assets/vitrine.js');
