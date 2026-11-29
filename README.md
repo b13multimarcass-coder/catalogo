@@ -14,6 +14,10 @@ Site estático (HTML, CSS e JS puros, sem build) para GitHub Pages, com Firebase
 Sem o Firebase configurado, tudo roda com produtos de exemplo guardados no navegador. Frete e pagamento ficam simulados até o servidor ser ligado.
 Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir http://localhost:8000.
 
+## Testes
+- `node --test testes/`: parser de CEP (site e Worker), escape de HTML e baixa de estoque do Worker com Firestore e InfinitePay falsos (nada sai do computador).
+- Regras do Firestore, no emulador local: `firebase emulators:exec --only firestore --project demo-b13 "node --test testes/regras.emulador.mjs"` (o projeto `demo-` só existe no emulador).
+
 ## Ligar o Firebase (uma vez)
 1. Criar o projeto no console do Firebase (plano Spark, gratuito). Não precisa do Storage: as fotos são comprimidas no celular (cerca de 150 KB) e salvas no Firestore.
 2. Authentication: ativar E-mail/senha e Google. Em "Domínios autorizados", incluir o domínio do GitHub Pages.
