@@ -15,7 +15,7 @@ Sem o Firebase configurado, tudo roda com produtos de exemplo guardados no naveg
 Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir http://localhost:8000.
 
 ## Testes
-- `node --test testes/`: parser de CEP (site e Worker), escape de HTML e baixa de estoque do Worker com Firestore e InfinitePay falsos (nada sai do computador).
+- `node --test testes/`: parser de CEP (site e Worker), escape de HTML, baixa de estoque, desconto Pix só no Pix (`pago_meio_divergente`), parcelas 3x/12x, Turnstile e limite por IP, tudo com Firestore, InfinitePay e Turnstile falsos (`testes/apoio.mjs`; nada sai do computador).
 - Regras do Firestore, no emulador local: `firebase emulators:exec --only firestore --project demo-b13 "node --test testes/regras.emulador.mjs"` (o projeto `demo-` só existe no emulador).
 
 ## Ligar o Firebase (uma vez)
@@ -35,7 +35,7 @@ Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir htt
 - `priv/{id}`: custo (só o lojista lê)
 - `movimentos/{id}`: vendas, entradas e saídas, com o custo da época (o lucro antigo não muda se o custo mudar)
 - `stats/{id}`: visitas e cliques no WhatsApp
-- `pedidos/{id}`: pedidos pagos pelo site (cliente, CPF, endereço, itens, frete, pagamento, etiqueta, andamento). Só o servidor cria. Se duas pessoas pagarem a última peça, o segundo pedido fica `pago_sem_estoque` (o estoque nunca fica negativo) e aparece em destaque no painel.
+- `pedidos/{id}`: pedidos pagos pelo site (cliente, CPF, endereço, itens, frete, pagamento, etiqueta, andamento). Só o servidor cria. Se duas pessoas pagarem a última peça, o segundo pedido fica `pago_sem_estoque` (o estoque nunca fica negativo) e aparece em destaque no painel. Se o cliente escolheu Pix (com desconto) e pagou no cartão, o pedido fica `pago_meio_divergente` (campo `meioDivergente: true`) e também aparece em destaque.
 - `dias/{AAAA-MM-DD}`: contadores do dia (visitantes, visitas, origem, checkout, compras e, por produto, `v_` vistos, `s_` sacola, `w_` WhatsApp). O público só soma +1.
 - `visitantes/{id}`: ficha de quem navega (o que viu, sacola, etapa e, se a pessoa digitou, nome e WhatsApp). Base da aba Clientes e da recuperação de carrinho. O público escreve a própria ficha e não lê nada.
 - `interno/remetente`: quem envia o pacote (nome, CPF/CNPJ, endereço), usado na etiqueta do Melhor Envio. Só o lojista lê.

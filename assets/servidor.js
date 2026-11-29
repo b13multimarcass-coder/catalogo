@@ -1,6 +1,7 @@
 // Frete e pagamento: fala com o servidor (servidor/worker.js) ou simula tudo no modo demonstração.
-import { SERVIDOR_URL } from './config.js';
-import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe } from './data.js';
+import { SERVIDOR_URL } from './config.js?v=20261129d';
+import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS } from './data.js?v=20261129d';
+import { tokenTurnstile } from './turnstile.js?v=20261129d';
 
 export const real = !!SERVIDOR_URL && modo === 'firebase';
 
@@ -54,7 +55,7 @@ export function criar(api, loja, produtos) {
     async cupom(codigo) {
       codigo = codigoCupom(codigo);
       if (!codigo) throw new Error('Digite o cupom');
-      if (real) return chamar('/cupom', { codigo });
+      if (real) return chamar('/cupom', { codigo, turnstile: await tokenTurnstile('cupom') });
       await espera(300);
       const c = (await api.cupons()).find((x) => x.codigo === codigo);
       if (!c || c.ativo === false) throw new Error('Cupom inválido ou encerrado');
@@ -63,7 +64,7 @@ export function criar(api, loja, produtos) {
 
     // devolve { pedido, url }: url é a página de pagamento da InfinitePay (ou a simulação)
     async pagar(dados) {
-      if (real) return chamar('/pagar', dados);
+      if (real) return chamar('/pagar', { ...dados, turnstile: await tokenTurnstile('pagar') });
       await espera(500);
       const { opcoes, subtotal } = cotarDemo(soDigitos(dados.cep), dados.itens);
       const frete = opcoes.find((o) => o.id === dados.freteId);
@@ -102,10 +103,14 @@ export function criar(api, loja, produtos) {
           if (baixa < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixa} de ${i.qtd}`);
           if (baixa) await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: baixa, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
         }
-        Object.assign(p, { status: faltas.length ? 'pago_sem_estoque' : 'pago', pagoEm: Date.now(), pagamento: { metodo: q.capture_method || 'pix', parcelas: 1, recibo: '' } }, faltas.length ? { obs: `Pago, mas sem estoque: ${faltas.join('; ')}.` } : {});
-        await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento, ...(p.obs ? { obs: p.obs } : {}) });
+        // mesma regra do servidor: Pix com desconto pago no cartão vira "pago_meio_divergente"
+        const meio = q.capture_method || 'pix';
+        const divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
+        const obs = [divergente && `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas pagou com cartão. Confira antes de enviar.`, faltas.length && `Pago, mas sem estoque: ${faltas.join('; ')}.`].filter(Boolean).join(' · ');
+        Object.assign(p, { status: faltas.length ? 'pago_sem_estoque' : divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(), pagamento: { metodo: meio, parcelas: 1, recibo: '' } }, divergente ? { meioDivergente: true } : {}, obs ? { obs } : {});
+        await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento, ...(divergente ? { meioDivergente: true } : {}), ...(obs ? { obs } : {}) });
       }
-      return { pedido: p.id, status: p.status, pago: ['pago', 'pago_sem_estoque', 'enviado', 'entregue'].includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
+      return { pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
     }
   };
 }

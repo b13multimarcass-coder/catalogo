@@ -1,7 +1,7 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe } from './data.js';
-import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js';
-import { ORIGENS } from './rastreio.js';
-import { lerCeps, descreverCeps } from './cep.js';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129d';
+import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js?v=20261129d';
+import { ORIGENS } from './rastreio.js?v=20261129d';
+import { lerCeps, descreverCeps } from './cep.js?v=20261129d';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -249,9 +249,9 @@ function somaDias(ini) {
 }
 const rotuloPeriodo = () => PERIODOS.find((x) => x[0] === S.periodo)[1].toLowerCase();
 const fim8 = (t) => soDigitos(t).slice(-8);
-const pagoSt = (p) => ['pago', 'pago_sem_estoque', 'enviado', 'entregue'].includes(p.status);
-// pago e ainda não saiu (inclui o pago sem estoque, que a loja precisa resolver)
-const aEnviarSt = (p) => p.status === 'pago' || p.status === 'pago_sem_estoque';
+const pagoSt = (p) => STATUS_PAGOS.includes(p.status);
+// pago e ainda não saiu (inclui o pago sem estoque e o pago no cartão com preço de Pix, que a loja precisa resolver)
+const aEnviarSt = (p) => ['pago', 'pago_sem_estoque', 'pago_meio_divergente'].includes(p.status);
 // pagou depois (pelo site) com o mesmo WhatsApp?
 const pagouDepois = (whats, desde) => !!whats && S.pedidos.some((p) => pagoSt(p) && fim8(p.cliente?.telefone) === fim8(whats) && p.criadoEm >= desde - 60 * MIN);
 
@@ -532,7 +532,7 @@ const quando = (t) => {
   if (min < 1440) return `há ${Math.round(min / 60)} h`;
   return new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 };
-const CLASSE_ST = { aguardando: 'a', pago: 'k', pago_sem_estoque: 'r', enviado: '', entregue: '', cancelado: 'r' };
+const CLASSE_ST = { aguardando: 'a', pago: 'k', pago_sem_estoque: 'r', pago_meio_divergente: 'r', enviado: '', entregue: '', cancelado: 'r' };
 const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${esc(STATUS_PEDIDO[st] || st)}</span>`;
 const fmtTel = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : t; };
 const pecasDe = (p) => p.itens.reduce((t, i) => t + i.qtd, 0);
@@ -542,11 +542,12 @@ function aEnviarResumo() {
   const l = S.pedidos.filter(aEnviarSt);
   if (!l.length) return '';
   const sem = l.filter((p) => p.status === 'pago_sem_estoque');
-  return `${sem.length ? `<div class="bloco"><button class="alerta" data-acao="irPedidos" style="border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">${sem.length} ${sem.length === 1 ? 'pedido pago sem estoque' : 'pedidos pagos sem estoque'}<small>${esc(sem.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · fale com o cliente</small></span></button></div>` : ''}<div class="bloco"><button class="alerta destaque-ped" data-acao="irPedidos"><span class="ic k">${ico('sacola')}</span><span class="m">${l.length} ${l.length === 1 ? 'pedido pago' : 'pedidos pagos'} para enviar<small>${esc(l.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · ${brl(l.reduce((t, p) => t + p.total, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
+  const div = l.filter((p) => p.status === 'pago_meio_divergente');
+  return `${div.length ? `<div class="bloco"><button class="alerta" data-acao="irPedidos" style="border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">${div.length} ${div.length === 1 ? 'pedido com preço de Pix pago no cartão' : 'pedidos com preço de Pix pagos no cartão'}<small>${esc(div.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · confira antes de enviar</small></span></button></div>` : ''}${sem.length ? `<div class="bloco"><button class="alerta" data-acao="irPedidos" style="border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">${sem.length} ${sem.length === 1 ? 'pedido pago sem estoque' : 'pedidos pagos sem estoque'}<small>${esc(sem.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · fale com o cliente</small></span></button></div>` : ''}<div class="bloco"><button class="alerta destaque-ped" data-acao="irPedidos"><span class="ic k">${ico('sacola')}</span><span class="m">${l.length} ${l.length === 1 ? 'pedido pago' : 'pedidos pagos'} para enviar<small>${esc(l.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · ${brl(l.reduce((t, p) => t + p.total, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
 }
 
 function telaPedidos() {
-  const l = S.pedidos.filter((p) => S.filtroPed === 'todos' || p.status === S.filtroPed || (S.filtroPed === 'enviado' && p.status === 'entregue') || (S.filtroPed === 'pago' && p.status === 'pago_sem_estoque'));
+  const l = S.pedidos.filter((p) => S.filtroPed === 'todos' || p.status === S.filtroPed || (S.filtroPed === 'enviado' && p.status === 'entregue') || (S.filtroPed === 'pago' && aEnviarSt(p)));
   const pagos30 = S.pedidos.filter((p) => pagoSt(p) && p.criadoEm > Date.now() - 30 * DIA);
   return `
     <div class="adm-h"><h1>Pedidos</h1><span class="muted">pelo site</span></div>
@@ -569,7 +570,7 @@ function abrirPedido(id) {
   const nome1 = p.cliente.nome.split(' ')[0];
   const retirada = p.frete?.tipo === 'retirada';
   const et = p.etiqueta || {};
-  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'pago_sem_estoque', 'enviado'].includes(p.status) ? `
+  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status) ? `
       <div class="ped-b"><span>Etiqueta do Melhor Envio</span>
         ${et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
           <a class="btn sec mini" href="${esc(et.url)}" target="_blank" rel="noopener" style="margin-top:10px">${ico('caixa', 18)} Imprimir etiqueta</a>`
@@ -598,12 +599,14 @@ function abrirPedido(id) {
         ${p.pagamento?.recibo ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
       ${blocoEtiqueta}
       ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se conseguir a peça, marque como enviado normalmente.</small></span></div>` : ''}
+      ${p.status === 'pago_meio_divergente' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Preço de Pix, pago no cartão<small>O cliente escolheu Pix no site e ganhou ${brl(p.descontoPix || 0)} de desconto, mas ${p.pagamento?.metodo === 'credit_card' ? `pagou no cartão${p.pagamento.parcelas > 1 ? ` em ${p.pagamento.parcelas}x` : ''}` : 'a InfinitePay não informou o meio'}. O desconto do Pix vale só no Pix. Fale com o cliente: cobrar a diferença de ${brl(p.descontoPix || 0)}, enviar assim mesmo ou cancelar e devolver o dinheiro pela InfinitePay.</small></span></div>
+        <button class="btn sec" data-x="liberar" style="margin-bottom:10px">Resolvido: liberar para envio</button>` : ''}
       ${aEnviarSt(p) ? `
         ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || et.rastreio || '')}" placeholder="Ex.: AA123456789BR"></label>`}
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
       ${p.status === 'enviado' ? '<button class="btn" data-x="entregue">Marcar como entregue</button>' : ''}
       ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
-      ${p.status === 'pago_sem_estoque' ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
+      ${['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
     </div>`;
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
   pg.onclick = async (ev) => {
@@ -628,8 +631,10 @@ function abrirPedido(id) {
       if (!retirada) window.open(wa(`Olá, ${nome1}! Seu pedido ${p.id} da ${S.loja.nome} foi enviado${p.frete?.empresa ? ` pelos ${p.frete.empresa}` : ''}.${rastreio ? `\nCódigo de rastreio: *${rastreio}*${/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(rastreio) ? '\nAcompanhe em https://rastreamento.correios.com.br' : ''}` : ''}\nQualquer dúvida, é só chamar.`), '_blank', 'noopener');
     }
     if (x === 'entregue') campos = { status: 'entregue', entregueEm: Date.now() };
+    // o campo meioDivergente fica no pedido como histórico; só o status volta para "pago, a enviar"
+    if (x === 'liberar') campos = { status: 'pago' };
     if (x === 'cancelar') {
-      const msg = p.status === 'pago_sem_estoque' ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
+      const msg = ['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
       if (!confirm(msg)) return; campos = { status: 'cancelado' };
     }
     if (!campos) return;
@@ -1381,7 +1386,7 @@ function sugerirFaixa() {
   if (Number(c.freteGratisAcima)) ideias.push(`Frete grátis acima de ${brl(Number(c.freteGratisAcima))}`);
   if ($('#rcPrazoOn').checked && v('rcPrazoTxt')) ideias.push(v('rcPrazoTxt'));
   if ($('#rcTrocasOn').checked && v('rcTrocasTxt')) ideias.push(v('rcTrocasTxt'));
-  ideias.push(`Parcele em até ${Number(c.parcelasMax) || 12}x no cartão`);
+  ideias.push(`Cartão: ${TXT_PARC}`);
   [0, 1, 2].forEach((i) => ($('#rcFaixaM' + i).value = ideias[i] || ''));
   $('#rcFaixaOn').checked = true;
   toast('Frases sugeridas. Confira e salve.');
@@ -1498,8 +1503,8 @@ function telaLoja() {
         const v = (id) => $('#' + id).value.trim();
         const nova = { nome: v('cNome') || 'B13 Multimarcas', slogan: v('cSlogan'), whatsapp: v('cWhats').replace(/\D/g, ''), instagram: v('cInsta').replace('@', ''), cidade: v('cCidade'), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
           cepOrigem: soDigitos(v('cCepOrigem')), retirada: $('#cRetirada').checked, enderecoRetirada: v('cEndRet'), entregaLocal: $('#cLocal').checked,
-          valorEntregaLocal: num(v('cValLocal')), cepsLocais: v('cCepsLocais'), freteGratisAcima: num(v('cGratis')), parcelasSemJuros: Math.min(12, Math.max(0, parseInt(v('cParcelas')) || 0)),
-          pixDesconto: Math.min(30, Math.max(0, parseInt(v('cPix')) || 0)), parcelasMax: Math.min(12, Math.max(1, parseInt(v('cParcMax')) || 12)),
+          valorEntregaLocal: num(v('cValLocal')), cepsLocais: v('cCepsLocais'), freteGratisAcima: num(v('cGratis')), parcelasSemJuros: PARC_SEM_JUROS,
+          pixDesconto: Math.min(30, Math.max(0, parseInt(v('cPix')) || 0)), parcelasMax: PARC_MAX,
           ...lerRecursos(v),
           boasVindas: { ativo: $('#cBvOn').checked, cupom: $('#cBvCupom').value, titulo: v('cBvTitulo'), texto: v('cBvTexto') },
           pixelMeta: soDigitos(v('cPixel')) };
@@ -1635,12 +1640,9 @@ function telaLoja() {
       </div>
       <h2 style="margin-top:28px">Pagamento online</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">${pagamentoReal ? 'Ligado: o cliente paga com Pix ou cartão pela InfinitePay.' : 'Simulado por enquanto. Liga quando o servidor for configurado (servidor/LEIA-ME.md).'}</p>
-      <div class="dupla">
-        <label class="campo"><span>Desconto no Pix (%)</span><input class="in" id="cPix" inputmode="numeric" value="${Number(c.pixDesconto) || ''}" placeholder="Ex.: 5"></label>
-        <label class="campo"><span>Parcelas no cartão (máx.)</span><input class="in" id="cParcMax" inputmode="numeric" value="${Number(c.parcelasMax) || 12}"></label>
-      </div>
-      <p class="muted" style="font-size:12px;margin:-4px 0 12px">O site mostra "R$ X no Pix" e "ou R$ Y em até 12x" em todos os produtos. 0 = sem desconto no Pix.</p>
-      <label class="campo"><span>Parcelas sem juros para o cliente</span><input class="in" id="cParcelas" inputmode="numeric" value="${Number(c.parcelasSemJuros) || 0}" placeholder="0"><small class="muted" style="font-size:12px">A loja paga a taxa dessas parcelas. Precisa da chave de API da InfinitePay. 0 = o cliente paga os juros.</small></label>
+      <label class="campo"><span>Desconto no Pix (%)</span><input class="in" id="cPix" inputmode="numeric" value="${Number(c.pixDesconto) || ''}" placeholder="Ex.: 5"></label>
+      <p class="muted" style="font-size:12px;margin:-4px 0 12px">O site mostra "R$ X no Pix" e "ou R$ Y ${TXT_PARC}". 0 = sem desconto no Pix. O desconto vale só pago no Pix: se o cliente escolher Pix e pagar no cartão, o pedido fica em vermelho como "Pago no cartão com preço de Pix".</p>
+      <p class="muted" style="font-size:13px;margin:0 0 12px"><b>Parcelamento:</b> até ${PARC_SEM_JUROS}x sem juros (a loja paga a taxa) e de ${PARC_SEM_JUROS + 1}x a ${PARC_MAX}x com juros (o cliente paga a taxa da InfinitePay). Regra fixa da loja. Na InfinitePay, deixe "Parcelamento e taxas" do checkout em ${PARC_SEM_JUROS}x.</p>
       ${recursosHtml(c)}
 
       <h2 style="margin-top:28px">Cupom de primeira compra</h2>

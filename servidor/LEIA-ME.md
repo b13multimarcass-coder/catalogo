@@ -9,7 +9,10 @@ Pré-requisito: o Firebase já ligado (README principal).
 ## 1. InfinitePay (conta da B13)
 1. No app da InfinitePay, ativar **Checkout integrado** ("Habilitar checkout integrado").
 2. Anotar a **InfiniteTag** da loja, sem o `$`. Exemplo: `$b13multimarcas` vira `b13multimarcas`.
-3. Opcional: gerar a **chave de API** (começa com `inchk_`, aparece uma vez só). Ela libera "parcelas sem juros", em que a loja paga a taxa.
+3. Opcional: gerar a **chave de API** (começa com `inchk_`, aparece uma vez só). Com ela o servidor manda em cada link "até 3x sem juros" (a loja paga a taxa de 1x a 3x; de 4x a 12x o cliente paga).
+4. **Parcelamento** (regra da loja: até 3x sem juros, até 12x com juros): na Conta Web da InfinitePay, em Configurações do Checkout > Parcelamento e taxas, deixar a loja pagando a taxa **até 3x**. Sem a chave de API, é essa configuração que vale.
+
+Desconto do Pix: a InfinitePay não deixa abrir um link só com Pix (o cartão fica sempre ligado; só o Pix pode ser desligado). Por isso, quando o cliente escolhe Pix com desconto e paga no cartão, o servidor percebe na confirmação e o pedido fica em vermelho no painel como **"Pago no cartão com preço de Pix"**. A loja decide: cobrar a diferença, enviar assim ou cancelar e devolver.
 
 A InfinitePay não tem ambiente de teste. O teste final é uma compra real de R$ 1,00 (passo 7).
 
@@ -55,6 +58,17 @@ Em Settings > Variables and Secrets, criar uma por uma. O cadeado indica "Secret
 | `INFINITEPAY_API_KEY` 🔒 | opcional, a chave `inchk_...` |
 | `MELHOR_ENVIO_TOKEN` 🔒 | token do passo 2 |
 | `MELHOR_ENVIO_EMAIL` | e-mail de contato da loja (o Melhor Envio exige) |
+| `TURNSTILE_SECRET` 🔒 | opcional, o "Secret Key" do Turnstile (parte 5.1) |
+
+### 5.1 Proteção contra robôs (Cloudflare Turnstile, grátis)
+1. dash.cloudflare.com > **Turnstile** (menu da esquerda; em algumas contas fica em "Application security") > **Add widget**.
+2. Nome: `B13 checkout`. Hostnames: `b13multimarcas.com.br`, `www.b13multimarcas.com.br` e `b13multimarcass-coder.github.io`. Widget mode: **Managed**. Pré-autorização: não. Criar.
+3. Copiar a **Site Key** e colar em `assets/config.js`, em `TURNSTILE_SITE_KEY = '...'`. Publicar o site.
+4. Só depois, copiar a **Secret Key** e criar no Worker o secret `TURNSTILE_SECRET` (Settings > Variables and Secrets > Add > tipo **Secret**). Deploy.
+
+A ordem importa: com o secret no Worker e o site ainda sem a Site Key, o servidor recusa o pagamento. Sem o secret, o servidor só registra um aviso no log e a loja vende normalmente.
+
+O servidor também limita as chamadas por IP (por minuto: 6 pagamentos, 10 cupons, 30 fretes). Não precisa configurar nada.
 
 Para testar o frete sem mexer na conta real, `MELHOR_ENVIO_URL` = `https://sandbox.melhorenvio.com.br`. Isso exige uma conta e um token criados no sandbox.
 

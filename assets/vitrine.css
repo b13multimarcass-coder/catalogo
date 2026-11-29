@@ -394,6 +394,14 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .cta.grande { display: flex; flex-direction: column; gap: 8px; }
 .whats-sec { height: 50px; font-size: 15px; margin-top: 4px; }
 .btn.grande { height: 62px; font-size: 18px; font-weight: 700; letter-spacing: .2px; box-shadow: 0 8px 22px rgba(64,85,162,.32); }
+/* página do produto: comprar pelo site em destaque; "Comprar agora" em contorno e WhatsApp como link */
+.btn-contorno { height: 52px; width: 100%; margin-top: 10px; border-radius: 999px; background: #fff; color: var(--brand); border: 2px solid var(--brand); font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+.btn-contorno:active { background: var(--sf); transform: scale(.98); }
+.lnk-whats { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 6px; color: var(--tx2); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.lnk-whats:hover { color: var(--tx); }
+/* Turnstile: só aparece quando a Cloudflare pede uma confirmação */
+.ts-caixa { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; }
+.ts-caixa:empty { display: none; }
 @media (min-width: 1024px) { .minis { display: none; } }
 
 /* 6. faixa de benefícios */

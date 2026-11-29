@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js';
-import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js';
-import { cepNaLista } from './cep.js';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129d';
+import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js?v=20261129d';
+import { cepNaLista } from './cep.js?v=20261129d';
 
 export const modo = FB_CFG && FB_HOSTS.includes(location.hostname) ? 'firebase' : 'demo';
 
@@ -350,8 +350,21 @@ export const precoComPers = (base, pers, i) => Math.round((base + (i.pers?.nome 
 export const VERSOES = ['Torcedor', 'Jogador', 'Retrô', 'Feminina', 'Infantil'];
 export const codigoCupom = (t) => String(t || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
 export const STATUS_PEDIDO = {
-  aguardando: 'Aguardando pagamento', pago: 'Pago, a enviar', pago_sem_estoque: 'Pago, sem estoque', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado'
+  aguardando: 'Aguardando pagamento', pago: 'Pago, a enviar', pago_sem_estoque: 'Pago, sem estoque', pago_meio_divergente: 'Pago no cartão com preço de Pix', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado'
 };
+// status que contam como pago (mesma lista em servidor/worker.js)
+export const STATUS_PAGOS = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado', 'entregue'];
+
+// Parcelamento (decisão da loja): até 3x sem juros (a loja paga a taxa) e de 4x a 12x com juros
+// (o cliente paga a taxa da InfinitePay a partir da 4ª parcela). O servidor manda o mesmo 3 para a
+// InfinitePay (assured_installments). O valor dos juros vem da InfinitePay: o site não inventa número.
+export const PARC_SEM_JUROS = 3;
+export const PARC_MAX = 12;
+export const TXT_PARC = `até ${PARC_SEM_JUROS}x sem juros ou até ${PARC_MAX}x com juros`;
+// Frases escritas no painel (faixa do topo, benefícios): "12x sem juros" vira a regra certa,
+// para o site nunca prometer "sem juros" acima de 3x.
+export const ajustarJuros = (t) => String(t || '')
+  .replace(/(?:até\s+)?(\d{1,2})\s*x\s*sem\s*juros/gi, (m, n) => (Number(n) > PARC_SEM_JUROS ? TXT_PARC : m));
 
 /* ---------------- utilidades ---------------- */
 // dia no fuso do aparelho, ex.: 2026-11-23 (documento dias/{dia})

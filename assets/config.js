@@ -23,6 +23,10 @@ export const FB_HOSTS = ['b13multimarcas.com.br', 'www.b13multimarcas.com.br', '
 // Vazio = frete e pagamento simulados (modo demonstração).
 export const SERVIDOR_URL = 'https://b13-loja.b13multimarcass.workers.dev';
 
+// Proteção contra robôs no checkout: "Site Key" do widget Cloudflare Turnstile (é pública, pode ficar aqui).
+// Vazio = sem Turnstile. O "Secret Key" vai só no Worker (TURNSTILE_SECRET). Passo a passo em servidor/LEIA-ME.md.
+export const TURNSTILE_SITE_KEY = '';
+
 // Valores iniciais da loja (editáveis no painel, aba Loja)
 export const LOJA_PADRAO = {
   nome: 'B13 Multimarcas',
@@ -40,5 +44,6 @@ export const LOJA_PADRAO = {
   valorEntregaLocal: 10,
   cepsLocais: '',           // CEPs da cidade: começo (4582) ou faixa (45820-001-45833-999), separados por vírgula ou ;
   freteGratisAcima: 0,      // 0 = sem frete grátis
-  parcelasSemJuros: 0       // parcelas em que a loja paga a taxa (precisa da chave de API da InfinitePay)
+  parcelasSemJuros: 3,      // regra fixa da loja: até 3x sem juros, 4x a 12x com juros (assets/data.js)
+  parcelasMax: 12
 };

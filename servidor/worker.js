@@ -17,12 +17,64 @@
 //   FIREBASE_PRIVATE_KEY   da chave da conta de serviço (secreto)
 //   FIREBASE_API_KEY       apiKey do app Web (a mesma de assets/config.js); confere o login do painel
 //   INFINITEPAY_HANDLE     InfiniteTag da loja, sem o $
-//   INFINITEPAY_API_KEY    opcional (secreto); libera "parcelas sem juros"
+//   INFINITEPAY_API_KEY    opcional (secreto); manda "até 3x sem juros" (assured_installments) para a InfinitePay
 //   MELHOR_ENVIO_TOKEN     token do Melhor Envio (secreto)
 //   MELHOR_ENVIO_EMAIL     e-mail de contato exigido pelo Melhor Envio
 //   MELHOR_ENVIO_URL       opcional; https://sandbox.melhorenvio.com.br para testes
+//   TURNSTILE_SECRET       secret do widget Cloudflare Turnstile (secreto). Sem ele, /pagar e /cupom
+//                          funcionam sem a checagem anti-robô e o log avisa (a loja não para).
 
 const IP_API = 'https://api.checkout.infinitepay.io';
+
+// Parcelamento (decisão da loja): até 3x sem juros, de 4x a 12x com juros. Mesmo número de
+// PARC_SEM_JUROS em assets/data.js. A InfinitePay não deixa limitar o máximo (ela mostra até 12x).
+const PARC_SEM_JUROS = 3;
+
+// Status que contam como pago. Mesma lista de STATUS_PAGOS em assets/data.js.
+const STATUS_PAGOS = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado', 'entregue'];
+
+// Limite simples por IP (memória do Worker: vale por instância, sem custo). Não substitui o
+// Turnstile; só segura rajadas. Janela de 1 minuto.
+const LIMITES = { '/pagar': 6, '/cupom': 10, '/frete': 30, '/confirmar': 30 };
+const JANELA_MS = 60000;
+const contagem = new Map(); // "caminho|ip" -> { n, ate }
+function passouLimite(caminho, ip, agora = Date.now()) {
+  const max = LIMITES[caminho];
+  if (!max || !ip) return false;
+  if (contagem.size > 5000) for (const [k, v] of contagem) if (v.ate <= agora) contagem.delete(k);
+  const k = `${caminho}|${ip}`;
+  const c = contagem.get(k);
+  if (!c || c.ate <= agora) { contagem.set(k, { n: 1, ate: agora + JANELA_MS }); return false; }
+  c.n++;
+  return c.n > max;
+}
+
+// Cloudflare Turnstile: confere o token no siteverify. Sem TURNSTILE_SECRET, avisa no log e deixa passar.
+let avisouSemTurnstile = false;
+async function conferirTurnstile(env, token, ip) {
+  if (!env.TURNSTILE_SECRET) {
+    if (!avisouSemTurnstile) { console.warn('TURNSTILE_SECRET não configurado: /pagar e /cupom sem checagem anti-robô'); avisouSemTurnstile = true; }
+    return;
+  }
+  const t = String(token || '');
+  if (!t || t.length > 2048) throw falha('Confirme que você não é um robô e tente de novo.');
+  let d = {};
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: t, ...(ip ? { remoteip: ip } : {}) })
+    });
+    d = await r.json();
+  } catch (e) {
+    // se o próprio Turnstile cair, a loja não para de vender
+    console.error('turnstile siteverify fora do ar', e.message);
+    return;
+  }
+  if (!d.success) {
+    console.warn('turnstile recusou', JSON.stringify(d['error-codes'] || []));
+    throw falha('Não deu para confirmar que você não é um robô. Recarregue a página e tente de novo.');
+  }
+}
 
 // Embalagem padrão por categoria (cm e kg). Pode ser trocada em config/loja.embalagens.
 const EMBALAGENS = {
@@ -47,11 +99,15 @@ export default {
       return json({ ok: true }, 200);
     }
 
+    const ip = req.headers.get('CF-Connecting-IP') || '';
+    if (passouLimite(url.pathname, ip))
+      return json({ erro: 'Muitas tentativas seguidas. Espere um minuto e tente de novo.' }, 429, { ...cors, 'Retry-After': '60' });
+
     try {
       const b = await req.json();
       if (url.pathname === '/frete') return json(await cotar(env, b), 200, cors);
-      if (url.pathname === '/cupom') return json(await lerCupom(env, b.codigo), 200, cors);
-      if (url.pathname === '/pagar') return json(await pagar(env, b, url.origin), 200, cors);
+      if (url.pathname === '/cupom') { await conferirTurnstile(env, b.turnstile, ip); return json(await lerCupom(env, b.codigo), 200, cors); }
+      if (url.pathname === '/pagar') { await conferirTurnstile(env, b.turnstile, ip); return json(await pagar(env, b, url.origin), 200, cors); }
       if (url.pathname === '/etiqueta') return json(await etiqueta(env, b, req), 200, cors);
       if (url.pathname === '/confirmar') {
         if (!b.pedido) throw falha('Pedido não informado');
@@ -306,10 +362,15 @@ async function pagar(env, b, workerUrl) {
   };
   if (endereco) corpo.address = { cep, street: endereco.rua, number: endereco.numero, neighborhood: endereco.bairro, city: endereco.cidade, state: endereco.uf, complement: endereco.complemento };
   const headers = { 'Content-Type': 'application/json' };
+  // Até 3x a taxa fica com a loja (sem juros para o cliente); de 4x a 12x o cliente paga a taxa.
+  // Só vai com a chave de API; sem ela vale o que estiver na Conta Web da InfinitePay
+  // (Configurações do Checkout > Parcelamento e taxas), que precisa estar em 3.
+  // Meio de pagamento: a InfinitePay só deixa DESLIGAR o Pix (payment_methods_enabled); o cartão fica
+  // sempre ligado. Então um link "só Pix" não existe: quem escolhe Pix e paga no cartão é pego em
+  // verificar() e o pedido vira "pago_meio_divergente".
   if (env.INFINITEPAY_API_KEY) {
     headers['X-Api-Key'] = env.INFINITEPAY_API_KEY;
-    const n = Math.min(12, Math.max(0, Math.floor(Number(cfg.parcelasSemJuros) || 0)));
-    if (n) corpo.options = { assured_installments: n };
+    corpo.options = { assured_installments: PARC_SEM_JUROS };
   }
   const r = await fetch(`${IP_API}/links`, { method: 'POST', headers, body: JSON.stringify(corpo) });
   const resp = await r.json().catch(() => ({}));
@@ -342,13 +403,21 @@ async function verificar(env, id, transacao, slug, recibo) {
   const c = await r.json().catch(() => ({}));
   if (!(c.success && c.paid && Number(c.amount) >= Math.round(p.total * 100))) return publico(p);
 
+  // Desconto do Pix só vale pago no Pix. A InfinitePay não deixa abrir link só com Pix, então
+  // conferimos aqui o meio que ela informa. Meio diferente (ou não informado) num pedido com
+  // desconto Pix: o pedido vira "pago_meio_divergente" e a loja decide no painel.
+  const meio = String(c.capture_method || '');
+  const divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
   const pago = {
-    status: 'pago', pagoEm: Date.now(),
-    ...(p.metodo === 'pix' && c.capture_method && c.capture_method !== 'pix' ? { obs: 'Escolheu Pix (com desconto) no site, mas pagou no cartão' } : {}),
-    pagamento: { metodo: c.capture_method || '', parcelas: c.installments || 1, valorPago: (c.paid_amount || c.amount) / 100, transacao: String(transacao), slug: String(slug), recibo: reciboSeguro(recibo) }
+    status: divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(),
+    ...(divergente ? {
+      meioDivergente: true,
+      obs: `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas ${meio ? `pagou com ${meio === 'credit_card' ? 'cartão' : meio}` : 'a InfinitePay não informou o meio de pagamento'}. Confira antes de enviar.`
+    } : {}),
+    pagamento: { metodo: meio, parcelas: c.installments || 1, valorPago: (c.paid_amount || c.amount) / 100, transacao: String(transacao), slug: String(slug), recibo: reciboSeguro(recibo) }
   };
   // a condição updateTime garante que só um (webhook ou volta do cliente) faça a baixa
-  const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...(pago.obs ? ['obs'] : [])], updateTime: doc.updateTime, tolerante: true });
+  const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...(divergente ? ['meioDivergente', 'obs'] : [])], updateTime: doc.updateTime, tolerante: true });
   if (!ok) return publico((await fsGet(env, `pedidos/${id}`)).data);
 
   // Baixa o estoque reconferindo na hora (duas pessoas podem ter pago a última peça ao mesmo tempo).
@@ -391,7 +460,7 @@ async function baixarEstoque(env, produtoId, tam, qtd) {
 }
 // O que o cliente pode ver do pedido
 const publico = (p) => ({
-  pedido: p.id, status: p.status, pago: ['pago', 'pago_sem_estoque', 'enviado', 'entregue'].includes(p.status),
+  pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status),
   itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || ''
 });
 
@@ -407,7 +476,7 @@ async function etiqueta(env, b, req) {
   if (!doc) throw falha('Pedido não encontrado');
   const p = doc.data;
   if (p.frete?.tipo !== 'transportadora' || !p.endereco) throw falha('Esse pedido não vai por transportadora');
-  if (!['pago', 'pago_sem_estoque', 'enviado'].includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
+  if (!['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
   let et = p.etiqueta || {};
   const salvar = () => fsSet(env, caminho, { etiqueta: et, ...(et.rastreio && !p.rastreio ? { rastreio: et.rastreio } : {}) }, { campos: et.rastreio && !p.rastreio ? ['etiqueta', 'rastreio'] : ['etiqueta'] });
 

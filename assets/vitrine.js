@@ -1,7 +1,8 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers } from './data.js';
-import { criar as criarServidor, buscarEndereco } from './servidor.js';
-import { criarRastreio } from './rastreio.js';
-import { ESCUDOS, BRASOES } from './escudos.js';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros } from './data.js?v=20261129d';
+import { prepararTurnstile } from './turnstile.js?v=20261129d';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129d';
+import { criarRastreio } from './rastreio.js?v=20261129d';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261129d';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -49,22 +50,24 @@ function toast(t) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove('on'), 1800);
 }
-// Pix e parcelas (painel > Loja > Pagamento)
+// Pix (painel > Loja > Pagamento) e parcelas (regra fixa da loja em data.js: até 3x sem juros, até 12x com juros)
 const pixPct = () => Math.min(30, Math.max(0, Number(loja.pixDesconto) || 0));
-const nParc = () => Math.min(12, Math.max(1, Number(loja.parcelasMax) || 12));
-const semJuros = () => Math.min(nParc(), Number(loja.parcelasSemJuros) || 0);
 const noPix = (v) => Math.round(v * (100 - pixPct())) / 100;
-const parcTxt = (v) => (semJuros() > 1 ? `${semJuros()}x de ${brl(v / semJuros())} sem juros` : `em até ${nParc()}x no cartão`);
+// só a parcela sem juros mostra valor; o valor com juros depende da taxa da InfinitePay
+const parcTxt = (v, longo) => (longo
+  ? `${PARC_SEM_JUROS}x de ${brl(v / PARC_SEM_JUROS)} sem juros<br>ou até ${PARC_MAX}x com juros`
+  : `até ${PARC_SEM_JUROS}x sem juros ou ${PARC_MAX}x com juros`); // precoHtml põe o 'em' na frente
 const totalEst = (p) => (p.esgotadoManual ? 0 : p.variacoes.reduce((t, v) => t + Math.max(0, v.qtd), 0));
 const ultimas = (p) => escassez && !esgotado(p) && totalEst(p) <= 3;
 // mais vendidos: os 6 primeiros com 2 ou mais vendas
 const topVendidos = new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
 const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : ultimas(p) ? '<span class="tag">Últimas unidades</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
-function precoHtml(p, base = precoAtual(p)) {
+// longo: página do produto (mostra o valor da parcela sem juros); curto: cards, carrinho e folha
+function precoHtml(p, base = precoAtual(p), longo = false) {
   const de = emPromo(p) && base === precoAtual(p) ? `<s>${brl(p.preco)}</s>` : '';
   const cls = emPromo(p) ? 'pr' : '';
-  if (!pixPct()) return `<div class="preco"><span class="${cls}">${brl(base)}</span>${de}</div><div class="parc">${parcTxt(base)}</div>`;
-  return `<div class="preco"><span class="${cls} vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix</small>${de}</div><div class="parc">ou ${brl(base)} ${semJuros() > 1 ? 'em ' + parcTxt(base) : parcTxt(base)}</div>`;
+  if (!pixPct()) return `<div class="preco"><span class="${cls}">${brl(base)}</span>${de}</div><div class="parc">em ${parcTxt(base, longo)}</div>`;
+  return `<div class="preco"><span class="${cls} vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix</small>${de}</div><div class="parc">ou ${brl(base)} em ${parcTxt(base, longo)}</div>`;
 }
 const subDe = (p) => [CATEGORIAS.find((c) => c.id === p.categoria)?.um, p.time || p.marca, p.categoria === 'camisa' ? p.versao : ''].filter(Boolean).join(' · ');
 const SELO = `<div class="selo">${ico('cadeado', 18)}<span><b>Pagamento seguro</b> · Pix e cartão pela InfinitePay</span></div>`;
@@ -382,7 +385,7 @@ function beneficiosItens() {
     ['setas', t.troca || (tem('trocas') ? V.trocas.texto : '')],
     ['pix', t.pix || (pixPct() ? `${pixPct()}% de desconto no Pix` : 'Pix com aprovação na hora')],
     ['caminhao', t.frete || (meta ? `Frete grátis acima de ${brl(meta)}` : 'Enviamos para todo o Brasil')]
-  ].filter(([, x]) => x);
+  ].filter(([, x]) => x).map(([i, x]) => [i, ajustarJuros(x)]);
 }
 function beneficiosHtml(dentro) {
   if (!BEN) return '';
@@ -436,7 +439,7 @@ function abrirFotoProva(id) {
 }
 // faixa de avisos no topo: as frases se alternam
 function ligarAvisos() {
-  const msgs = tem('faixa') ? (V.faixa.msgs || []).filter(Boolean) : [];
+  const msgs = tem('faixa') ? (V.faixa.msgs || []).filter(Boolean).map(ajustarJuros) : [];
   const el = $('#avisos');
   if (!el || !msgs.length) return;
   el.hidden = false;
@@ -542,7 +545,7 @@ function telaSacola() {
       ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
       <div class="l t"><span>Total</span><span>${brl(total)}</span></div>
       ${pixPct() ? `<div class="l pixl"><span>No Pix</span><span>${brl(contaSacola('pix').total)}</span></div>` : ''}
-      <small>Calcule o frete e pague com Pix ou cartão em até ${nParc()}x. Se preferir, combine tudo pelo WhatsApp.</small>
+      <small>Calcule o frete e pague com Pix${pixPct() ? ` (${pixPct()}% off)` : ''} ou cartão: ${TXT_PARC}.</small>
       <a class="btn" href="#finalizar">Finalizar compra</a>
       <button class="btn sec" data-pedir style="margin-top:10px">${icoWhats()} Pedir pelo WhatsApp</button>
       <button class="lnk" data-esvaziar>Esvaziar carrinho</button>
@@ -632,7 +635,7 @@ function telaFinalizar() {
         ${ck.cupom && conta.regra === 'progressivo' ? `<p class="muted" style="font-size:13px;margin-top:6px">O combo (${esc(rotuloDesc(conta))}) dá mais desconto que o cupom, então vale ele. Os dois não somam.</p>` : ''}
         ${pixPct() ? `<div class="opcoes metodos">
           <label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixPct()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>
-          <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>Cartão de crédito</b><small>${semJuros() > 1 ? `até ${semJuros()}x sem juros` : `em até ${nParc()}x`}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
+          <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>Cartão de crédito</b><small>${TXT_PARC}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
         </div>` : ''}
         <div class="l" style="margin-top:12px"><span>Produtos</span><span>${brl(sub)}</span></div>
         ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
@@ -718,7 +721,7 @@ function telaPedido() {
   if (q.demo === 'pagar') {
     return `<div class="tit"><h1>Pagamento</h1><p>Pedido ${esc(q.pedido)}</p></div>
       <div class="fin"><section class="passo">
-        <p class="aviso-demo">Modo demonstração. Com tudo ligado, aqui abre a página segura da InfinitePay, com Pix e cartão em até 12x.</p>
+        <p class="aviso-demo">Modo demonstração. Com tudo ligado, aqui abre a página segura da InfinitePay, com Pix e cartão (${TXT_PARC}).</p>
         <button class="btn" data-sim="pix" style="margin-top:16px">Simular pagamento com Pix</button>
         <button class="btn sec" data-sim="credit_card" style="margin-top:10px">Simular pagamento com cartão</button>
       </section></div>`;
@@ -939,7 +942,7 @@ async function abrirProduto(id) {
         ${tagDe(p)}
         <h1>${esc(p.nome)}</h1>
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
-        <div id="pPreco">${precoHtml(p)}</div>
+        <div id="pPreco">${precoHtml(p, precoAtual(p), true)}</div>
         ${esg ? '' : cupomProdutoHtml(p)}
         ${QUADRO && fx && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
@@ -962,11 +965,10 @@ async function abrirProduto(id) {
             ${PATCHES.length ? `<label class="cmp" style="margin-top:6px${PAGINA ? ';display:none' : ''}"><span>Patch (+ ${brl(Number(PERS.patch.preco) || 0)})</span><select id="persPatch"><option value="">Sem patch</option>${PATCHES.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
               ${PAGINA ? `<div class="sec-t" style="margin-top:12px">Patch <small>+ ${brl(Number(PERS.patch.preco) || 0)}</small></div><div class="seg-p wrap" data-segp="patch"><button type="button" class="on" data-v="">Sem patch</button>${PATCHES.map((t) => `<button type="button" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}` : ''}
           </div>` : ''}
-        ${PAGINA && !esg ? `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('carrinho', 22)} Adicionar ao carrinho</button></div><button class="btn sec whats-sec" id="btnWhats">${icoWhats()} Pedir no WhatsApp</button>`
-        : `<div class="cta"><div class="acoes">
-          ${esg ? '' : `<button class="btn sec meia" id="btnSacola">${ico('carrinho', 20)} Carrinho</button>`}
-          <button class="btn" id="btnWhats">${icoWhats()} ${esg ? 'Avise-me quando chegar' : 'Pedir no WhatsApp'}</button>
-        </div></div>`}
+        ${esg ? `<div class="cta"><button class="btn" id="btnWhats">${icoWhats()} Avise-me quando chegar</button></div>`
+        : `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('carrinho', 22)} Adicionar ao carrinho</button></div>
+          <button class="btn-contorno" id="btnComprar">Comprar agora</button>
+          <button class="lnk-whats" id="btnWhats">${icoWhats(18)} Prefere pedir no WhatsApp?</button>`}
         ${esg ? '' : SELO}
         ${esg ? '' : beneficiosHtml(true) || linhaPrazo() + linhaTrocas()}
         ${esg ? '' : garantiasMini()}
@@ -1000,7 +1002,7 @@ async function abrirProduto(id) {
       const ligadoNome = pg.querySelector('#persOn').checked;
       pers = ligadoNome || patch ? { nome: ligadoNome ? nome.trim() : '', numero: ligadoNome ? numero : '', ...(patch ? { patch } : {}) } : null;
       if (pers && ligadoNome) pers.querNome = true;
-      pg.querySelector('#pPreco').innerHTML = precoHtml(p, precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } }));
+      pg.querySelector('#pPreco').innerHTML = precoHtml(p, precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } }), true);
     };
     pg.querySelector('#persOn').onchange = (e) => { pg.querySelector('#persC').hidden = !e.target.checked; atual(); };
     // página nova: personalização e patch em botões (mexem no checkbox e no select escondidos)
@@ -1045,25 +1047,30 @@ async function abrirProduto(id) {
     rs.whats(p);
     window.open(linkWhats(txt), '_blank', 'noopener');
   };
-  const btnSacola = pg.querySelector('#btnSacola');
-  if (btnSacola) btnSacola.onclick = () => {
+  // põe na sacola; devolve a linha ou null (sem tamanho, sem estoque...)
+  const adicionar = () => {
     if (!tam) {
       toast('Escolha o tamanho');
       tamsEl.classList.remove('pisca'); void tamsEl.offsetWidth; tamsEl.classList.add('pisca');
-      return;
+      tamsEl.querySelector('.tam:not([disabled])')?.focus();
+      return null;
     }
-    if (pers?.querNome && !pers.nome && !pers.numero) return toast('Escreva o nome ou o número da personalização');
+    if (pers?.querNome && !pers.nome && !pers.numero) { toast('Escreva o nome ou o número da personalização'); return null; }
     if (pers) delete pers.querNome;
     const mesmo = (i) => i.id === p.id && i.tam === tam && JSON.stringify(i.pers || null) === JSON.stringify(pers);
     const ja = sacola.find(mesmo);
     const noCarrinho = sacola.filter((i) => i.id === p.id && i.tam === tam).reduce((t, i) => t + i.qtd, 0);
-    if (noCarrinho >= estoqueDe(p, tam)) return toast('Esse é todo o estoque desse tamanho');
+    if (noCarrinho >= estoqueDe(p, tam)) { toast('Esse é todo o estoque desse tamanho'); return null; }
     if (ja) ja.qtd++; else sacola.push({ id: p.id, tam, qtd: 1, ...(pers ? { pers } : {}) });
-    const linha = ja || sacola[sacola.length - 1];
     salvarSacola(p);
     px('AddToCart', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
-    abrirAdicionado(p, linha);
+    return ja || sacola[sacola.length - 1];
   };
+  const btnSacola = pg.querySelector('#btnSacola');
+  if (btnSacola) btnSacola.onclick = () => { const linha = adicionar(); if (linha) abrirAdicionado(p, linha); };
+  // Comprar agora: põe na sacola e vai direto para o checkout
+  const btnComprar = pg.querySelector('#btnComprar');
+  if (btnComprar) btnComprar.onclick = () => { if (adicionar()) location.hash = '#finalizar'; };
   pg.querySelector('[data-fav]').onclick = (e) => {
     favs = fav() ? favs.filter((x) => x !== p.id) : [p.id, ...favs];
     salvarFavs();
@@ -1109,7 +1116,8 @@ function abrirAdicionado(p, i) {
       <div class="add-it"><img src="${esc(p.thumb)}" alt=""><div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
-      <a class="btn" href="#sacola" data-ir>${ico('carrinho', 20)} Ver carrinho e finalizar · ${brl(conta.total)}</a>
+      <a class="btn" href="#finalizar" data-ir>${ico('carrinho', 20)} Finalizar compra · ${brl(conta.total)}</a>
+      <a class="lnk-p" href="#sacola" data-ir style="text-align:center;display:block;margin-top:8px">Ver ou editar o carrinho</a>
       <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
       ${sug.length ? `<div class="sec-t" style="margin-top:22px">Combine com</div><div class="add-sug">${sug.map(card).join('')}</div>` : ''}
     </div>`;
@@ -1182,7 +1190,7 @@ function rota() {
   scrollTo(0, voltando && !mudou ? scrollAntes : 0);
   if (aba === 'finalizar' && soDigitos(ck.cep).length === 8 && (!ck.opcoes || !cacheFrete.has(chaveFrete(soDigitos(ck.cep))))) cotarFrete();
   if (aba === 'sacola') cotarCedo();
-  if (aba === 'finalizar' && sacola.length) rs.checkout();
+  if (aba === 'finalizar' && sacola.length) { rs.checkout(); if (srv.real) prepararTurnstile(); }
   else rs.pagina({ inicio: 'Início', comprar: 'Produtos', favoritos: 'Favoritos', sacola: 'Carrinho', loja: 'A loja' }[aba] || 'Início');
   if (aba === 'finalizar' && !rota.iniciou && sacola.length) { rota.iniciou = true; const c = contaSacola(); px('InitiateCheckout', { value: c.total, num_items: c.pecas, content_ids: sacola.map((i) => i.id), content_type: 'product' }); }
 }
