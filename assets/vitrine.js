@@ -27,7 +27,11 @@ const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 let favs = ler('b13-fav').filter(porId);
 let sacola = ler('b13-sacola').filter((i) => porId(i.id));
 const salvarFavs = () => gravar('b13-fav', favs);
-const salvarSacola = (novo) => { gravar('b13-sacola', sacola); desenharAbas(); rs.sacola(sacola, novo); };
+const nSacola = () => sacola.reduce((t, i) => t + i.qtd, 0);
+const salvarSacola = (novo) => {
+  gravar('b13-sacola', sacola); desenharAbas(); rs.sacola(sacola, novo);
+  const b = document.getElementById('pgSacN'); if (b) { b.textContent = nSacola(); b.hidden = !nSacola(); }
+};
 const estoqueDe = (p, tam) => (p.esgotadoManual ? 0 : p.variacoes.find((v) => v.tam === tam)?.qtd || 0);
 
 document.title = `${loja.nome} | Catálogo`;
@@ -526,7 +530,7 @@ function telaLoja() {
 /* finalizar compra: entrega, dados e pagamento */
 const CK_KEY = 'b13-cliente';
 const ck = { cep: '', opcoes: null, freteId: '', carregando: false, erro: '', simulado: false, metodo: 'pix', cupom: null, cupomTxt: '', cupomErro: '', nome: '', telefone: '', cpf: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' };
-try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '' }); } catch {}
+try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '', erroPag: '' }); } catch {}
 const CAMPOS_CK = ['cep', 'freteId', 'metodo', 'cupomTxt', 'nome', 'telefone', 'cpf', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
 const salvarCk = () => gravar(CK_KEY, Object.fromEntries(CAMPOS_CK.map((k) => [k, ck[k]])));
 const freteEscolhido = () => ck.opcoes?.find((o) => o.id === ck.freteId);
@@ -588,25 +592,31 @@ function telaFinalizar() {
         ${conta.descontoPix ? `<div class="l desc"><span>Desconto no Pix (${conta.pix}%)</span><span>− ${brl(conta.descontoPix)}</span></div>` : ''}
         <div class="l"><span>Frete</span><span>${op ? (op.preco ? brl(op.preco) : 'Grátis') : '—'}</span></div>
         <div class="l t"><span>Total</span><span>${brl(conta.total + (op?.preco || 0))}</span></div>
-        <button class="btn" data-pagar style="margin-top:16px">Pagar ${brl(conta.total + (op?.preco || 0))}${ck.metodo === 'pix' && pixPct() ? ' no Pix' : ''}</button>
+        ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
+          <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
+        <button class="btn" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(conta.total + (op?.preco || 0))}${ck.metodo === 'pix' && pixPct() ? ' no Pix' : ''}</button>
         ${SELO}
         <button class="btn sec" data-whatsfin style="margin-top:14px">${icoWhats()} Prefiro combinar pelo WhatsApp</button>
       </section>
     </div>`;
 }
+// frete: a cotação fica guardada por CEP + sacola (voltar à tela não espera de novo)
+// e o endereço (ViaCEP) é buscado ao mesmo tempo, sem atrasar as opções de entrega
+const cacheFrete = new Map();
+const chaveFrete = (cep) => cep + '|' + sacola.map((i) => `${i.id}~${i.tam}~${i.qtd}~${i.pers ? 1 : 0}`).join(',');
+function cotarCedo() { const cep = soDigitos(ck.cep); if (cep.length === 8 && sacola.length && !cacheFrete.has(chaveFrete(cep))) cacheFrete.set(chaveFrete(cep), srv.cotar(cep, sacola)); }
 async function cotarFrete() {
   const cep = soDigitos(ck.cep);
   if (cep.length !== 8) { ck.erro = 'Digite o CEP com 8 números.'; ck.opcoes = null; return render(); }
+  const chave = chaveFrete(cep);
+  if (!cacheFrete.has(chave)) cacheFrete.set(chave, srv.cotar(cep, sacola));
+  if (!ck.rua || ck.cepEnd !== cep) buscarEndereco(cep).then((e) => { if (e && soDigitos(ck.cep) === cep) { Object.assign(ck, e, { cepEnd: cep }); salvarCk(); if (aba === 'finalizar' && !ck.carregando) render(); } });
   ck.carregando = true; ck.erro = ''; render();
   try {
-    const r = await srv.cotar(cep, sacola);
+    const r = await cacheFrete.get(chave);
     ck.opcoes = r.opcoes; ck.simulado = !!r.simulado;
-    if (!freteEscolhido()) ck.freteId = r.opcoes.length === 1 ? r.opcoes[0].id : '';
-    if (!ck.rua || ck.cepEnd !== cep) {
-      const e = await buscarEndereco(cep);
-      if (e) Object.assign(ck, e, { cepEnd: cep });
-    }
-  } catch (e) { ck.erro = e.message; ck.opcoes = null; }
+    if (!freteEscolhido()) ck.freteId = r.opcoes.length === 1 ? r.opcoes[0].id : (r.opcoes.find((o) => o.tipo === 'transportadora') || r.opcoes[0]).id;
+  } catch (e) { cacheFrete.delete(chave); ck.erro = e.message; ck.opcoes = null; }
   ck.carregando = false; salvarCk(); render();
 }
 async function pagarAgora(b) {
@@ -620,6 +630,7 @@ async function pagarAgora(b) {
     const [k, msg] = Array.isArray(faltando) ? faltando : [faltando, 'Complete o endereço de entrega'];
     toast(msg); $(`[data-ck="${k}"]`)?.focus(); return;
   }
+  ck.erroPag = '';
   b.disabled = true; b.textContent = 'Abrindo o pagamento…';
   try {
     const r = await srv.pagar({
@@ -630,7 +641,8 @@ async function pagarAgora(b) {
     });
     location.href = r.url;
   } catch (e) {
-    toast(e.message); b.disabled = false; b.textContent = 'Tentar de novo';
+    ck.erroPag = e.message; render();
+    $('#erroPag')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 }
 $('#tela').addEventListener('input', (e) => {
@@ -871,7 +883,7 @@ async function abrirProduto(id) {
 
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
-      <div class="dir"><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
+      <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver sacola">${ico('sacola')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
     <div class="pg-in">
       <div><div class="gal-w"><div class="galeria" id="gal"><img src="${p.thumb}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
@@ -988,9 +1000,10 @@ async function abrirProduto(id) {
     const noCarrinho = sacola.filter((i) => i.id === p.id && i.tam === tam).reduce((t, i) => t + i.qtd, 0);
     if (noCarrinho >= estoqueDe(p, tam)) return toast('Esse é todo o estoque desse tamanho');
     if (ja) ja.qtd++; else sacola.push({ id: p.id, tam, qtd: 1, ...(pers ? { pers } : {}) });
+    const linha = ja || sacola[sacola.length - 1];
     salvarSacola(p);
     px('AddToCart', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
-    toast('Adicionado à sacola');
+    abrirAdicionado(p, linha);
   };
   pg.querySelector('[data-fav]').onclick = (e) => {
     favs = fav() ? favs.filter((x) => x !== p.id) : [p.id, ...favs];
@@ -1026,6 +1039,28 @@ async function abrirProduto(id) {
       };
     }
   }
+}
+// depois de pôr na sacola: ir para a sacola ou continuar comprando, com o empurrão do combo e sugestões
+function abrirAdicionado(p, i) {
+  const conta = contaSacola('cartao');
+  const sug = sugestoes(sacola.map((x) => porId(x.id)), new Set(sacola.map((x) => x.id)), 4);
+  $('#folha').innerHTML = `
+    <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado à sacola</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
+    <div class="folha-c add-ok">
+      <div class="add-it"><img src="${p.thumb}" alt=""><div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
+      ${avisoProgressivo(conta.pecas)}
+      ${barraFrete(conta.bruto)}
+      <a class="btn" href="#sacola" data-ir>${ico('sacola', 20)} Ver sacola e finalizar · ${brl(conta.total)}</a>
+      <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
+      ${sug.length ? `<div class="sec-t" style="margin-top:22px">Combine com</div><div class="add-sug">${sug.map(card).join('')}</div>` : ''}
+    </div>`;
+  $('#folha').onchange = null;
+  $('#folha').onclick = (e) => {
+    if (e.target.closest('[data-fechar]')) return fecharFiltros();
+    if (e.target.closest('[data-continuar]')) { fecharFiltros(); return voltarPossivel ? history.back() : (location.hash = '#comprar'); }
+    if (e.target.closest('a')) fecharFiltros();
+  };
+  $('#veu').classList.add('on'); $('#folha').classList.add('on');
 }
 // fecha a página com a animação de descida; depois() roda quando ela some
 function fecharAnimado(pg, depois) {
@@ -1086,7 +1121,8 @@ function rota() {
   aba = nova;
   render();
   scrollTo(0, voltando && !mudou ? scrollAntes : 0);
-  if (aba === 'finalizar' && !ck.opcoes && soDigitos(ck.cep).length === 8) cotarFrete();
+  if (aba === 'finalizar' && soDigitos(ck.cep).length === 8 && (!ck.opcoes || !cacheFrete.has(chaveFrete(soDigitos(ck.cep))))) cotarFrete();
+  if (aba === 'sacola') cotarCedo();
   if (aba === 'finalizar' && sacola.length) { rs.checkout(); if (ck.telefone) rs.contato(ck.nome, ck.telefone); }
   else rs.pagina({ inicio: 'Início', comprar: 'Produtos', favoritos: 'Favoritos', sacola: 'Sacola', loja: 'A loja' }[aba] || 'Início');
   if (aba === 'finalizar' && !rota.iniciou && sacola.length) { rota.iniciou = true; const c = contaSacola(); px('InitiateCheckout', { value: c.total, num_items: c.pecas, content_ids: sacola.map((i) => i.id), content_type: 'product' }); }

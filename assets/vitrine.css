@@ -423,3 +423,25 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .foto-txt p { margin-top: 6px; font-size: 16px; opacity: .92; }
 .foto-txt i { display: inline-block; margin-top: 14px; font-style: normal; background: #fff; color: var(--tx); font-weight: 700; border-radius: 999px; padding: 11px 20px; font-size: 15px; }
 @media (min-width: 1024px) { .pg-in > * { min-width: 0; } }
+
+/* depois de pôr na sacola */
+.add-tit { display: inline-flex; align-items: center; gap: 8px; color: #17803f; }
+.add-it { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center; padding: 10px 0 16px; }
+.add-it img { width: 76px; height: 76px; border-radius: 10px; object-fit: cover; background: var(--sf); }
+.add-it b { font-weight: 600; font-size: 15px; line-height: 1.25; display: block; }
+.add-it small { color: var(--tx2); font-size: 13px; }
+.add-it .preco { margin-top: 2px; }
+.add-ok .btn { text-decoration: none; }
+.add-sug { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 8px; margin-top: 10px; }
+.add-sug .card .info { padding: 8px 2px 0; }
+.add-sug .card .ph { border-radius: 8px; }
+/* sacola sempre à mão na página do produto */
+.pg-sac { position: relative; }
+.pg-sac .badge-n { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; }
+.pg-sac .badge-n[hidden] { display: none; }
+/* pagamento que não abriu: saída pelo WhatsApp */
+.erro-pag { display: flex; gap: 10px; margin-top: 16px; padding: 14px; border-radius: 14px; background: #fff4e5; color: #7a4b00; font-size: 14px; }
+.erro-pag > svg { flex: none; margin-top: 2px; }
+.erro-pag > div { flex: 1; min-width: 0; }
+.erro-pag b { display: block; color: var(--tx); font-size: 15px; }
+.erro-pag .lnk { margin-top: 4px; }
