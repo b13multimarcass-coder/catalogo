@@ -93,6 +93,19 @@ test('barra do produto não cobre o conteúdo: padding-bottom igual à altura da
   assert.match(cel, /\.pd-barra \.btn \{[^}]*height: 50px/);
 });
 
+test('produto no celular: foto mais baixa (inteira, com arrastar) e menos espaço, para os tamanhos aparecerem sem rolar', () => {
+  const c = ler('assets/vitrine.css');
+  const cel = c.slice(c.indexOf('.pd-barra { display: none; }'), c.indexOf('/* Rodada 4: checkout'));
+  const media = cel.slice(cel.indexOf('@media (max-width: 899px)'));
+  assert.match(media, /\.pagina \.galeria img \{ aspect-ratio: auto; height: min\(100vw, 36vh\); height: min\(100vw, 36svh\); object-fit: contain; \}/);
+  assert.match(media, /\.pagina \.pd \{ padding-top: 12px; \}/);
+  assert.match(media, /\.pagina \.pd > \.sec-t:has\(\+ \.tams\) \{ margin-top: 16px; \}/);
+  // o arrastar da galeria continua: foto ocupa a largura toda e a galeria rola na horizontal com snap
+  const app = ler('assets/app.css');
+  assert.match(app, /\.galeria \{[^}]*overflow-x: auto; scroll-snap-type: x mandatory/);
+  assert.match(app, /\.galeria img \{ flex: none; width: 100%;/);
+});
+
 test('landmarks: h1 (oculto) na vitrine e conteúdo do produto dentro de <main>', () => {
   const v = ler('assets/vitrine.js'), h = ler('index.html');
   assert.match(h, /<main class="wrap" id="tela">[^<]*(<!--[\s\S]*?-->\s*)?<h1 class="sr">B13 Multimarcas<\/h1>/, 'h1 já no HTML antes do Firebase');

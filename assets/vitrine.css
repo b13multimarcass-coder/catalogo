@@ -572,6 +572,15 @@ body.r-pagina .pers-c { margin-top: 12px; }
   .pdb-i > small { font-size: 13px; color: var(--tx2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pd-barra .btn { width: auto; flex: none; min-width: 140px; height: 50px; padding: 0 26px; }
   .pagina:has(.pd-barra) .pd { padding-bottom: 32px; }
+  /* sem rolar, os tamanhos aparecem acima da barra: foto mais baixa (inteira, sem corte) e menos espaço até os tamanhos.
+     A galeria continua com arrastar para o lado (cada foto ocupa a largura toda). */
+  .pagina .galeria img { aspect-ratio: auto; height: min(100vw, 36vh); height: min(100vw, 36svh); object-fit: contain; }
+  .pagina .pontos { padding-top: 8px; }
+  .pagina .minis { padding-top: 8px; }
+  .pagina .minis button { width: 48px; height: 48px; }
+  .pagina .pd { padding-top: 12px; }
+  .pagina .pd .aviso-local { margin-top: 10px; }
+  .pagina .pd > .sec-t:has(+ .tams) { margin-top: 16px; }
 }
 
 /* Rodada 4: checkout com total fixo no rodapé do celular e cupom recolhido */
