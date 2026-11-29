@@ -15,7 +15,7 @@ Sem o Firebase configurado, tudo roda com produtos de exemplo guardados no naveg
 Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir http://localhost:8000.
 
 ## Testes
-- `node --test testes/`: parser de CEP (site e Worker), escape de HTML, baixa de estoque, desconto Pix só no Pix (`pago_meio_divergente`), parcelas 3x/12x, Turnstile e limite por IP, tudo com Firestore, InfinitePay e Turnstile falsos (`testes/apoio.mjs`; nada sai do computador).
+- `node --test testes/*.test.mjs`: parser de CEP (site e Worker), escape de HTML, baixa de estoque, desconto Pix (com e sem a chave da InfinitePay, `pago_meio_divergente`), parcelas 3x/12x, Turnstile e limite por IP, trava da etiqueta do Melhor Envio, tudo com Firestore, InfinitePay e Turnstile falsos (`testes/apoio.mjs`; nada sai do computador).
 - Regras do Firestore, no emulador local: `firebase emulators:exec --only firestore --project demo-b13 "node --test testes/regras.emulador.mjs"` (o projeto `demo-` só existe no emulador).
 
 ## Ligar o Firebase (uma vez)
