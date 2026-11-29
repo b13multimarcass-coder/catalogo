@@ -3,6 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../servidor/worker.js';
 import { comBanco, env, pedido } from './apoio.mjs';
+import { readFileSync } from 'node:fs';
+
+globalThis.location ??= { hostname: 'localhost' }; // data.js decide o modo pelo endereço
+const { STATUS_LIBERAR } = await import('../assets/data.js');
 
 /* ---------- etiqueta do Melhor Envio só para "pago" ou "enviado" ---------- */
 const pedidoTransp = (id, status) => ({
@@ -56,5 +60,28 @@ for (const status of ['pago', 'enviado']) {
     // sem remetente cadastrado ela para no passo seguinte, o que prova que a trava de status deixou passar
     assert.doesNotMatch(r.corpo.erro || '', /pagamento aprovado|faltou estoque|Pix pago no cartão/);
     assert.match(r.corpo.erro || '', /remetente/);
+  }));
+}
+
+/* ---------- "Resolvido: liberar para envio" vale para sem estoque e para Pix pago no cartão ---------- */
+
+test('painel mostra "Resolvido: liberar para envio" para pago_sem_estoque e pago_meio_divergente', () => {
+  assert.deepEqual([...STATUS_LIBERAR].sort(), ['pago_meio_divergente', 'pago_sem_estoque']);
+  const adm = readFileSync(new URL('../assets/admin.js', import.meta.url), 'utf8');
+  assert.match(adm, /\$\{STATUS_LIBERAR\.includes\(p\.status\) \? '<button class="btn sec" data-x="liberar"/);
+  assert.match(adm, /if \(x === 'liberar' && STATUS_LIBERAR\.includes\(p\.status\)\) campos = \{ status: 'pago' \}/);
+  // o aviso de sem estoque explica o botão
+  assert.match(adm, /Pago, mas faltou estoque<small>[^<]*Resolvido: liberar para envio[^<]*volta para "Pago, a enviar"/);
+});
+
+for (const status of ['pago_sem_estoque', 'pago_meio_divergente']) {
+  test(`"${status}" liberado no painel (status vira "pago"): etiqueta passa da trava`, () => comBanco(async (db) => {
+    db.por('pedidos/E', { ...pedidoTransp('E', status), obs: 'Pago, mas sem estoque: Camisa M.' });
+    // o que o botão faz: só o status volta para "pago" (a obs fica como histórico)
+    db.por('pedidos/E', { ...db.ler('pedidos/E'), status: 'pago' });
+    const r = await etiqueta(db, 'E');
+    assert.doesNotMatch(r.corpo.erro || '', /pagamento aprovado|faltou estoque|Pix pago no cartão/);
+    assert.match(r.corpo.erro || '', /remetente/);
+    assert.equal(db.ler('pedidos/E').obs, 'Pago, mas sem estoque: Camisa M.');
   }));
 }

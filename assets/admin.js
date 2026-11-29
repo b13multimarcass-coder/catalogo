@@ -1,4 +1,4 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129e';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129e';
 import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js?v=20261129e';
 import { ORIGENS } from './rastreio.js?v=20261129e';
 import { lerCeps, descreverCeps } from './cep.js?v=20261129e';
@@ -602,9 +602,9 @@ function abrirPedido(id) {
         ${metodoTxt(p.pagamento) ? `<div class="ped-l"><span>Pagamento</span><span>${metodoTxt(p.pagamento)}</span></div>` : ''}
         ${/^https:\/\//i.test(String(p.pagamento?.recibo || '')) ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
       ${blocoEtiqueta}
-      ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se conseguir a peça, marque como enviado normalmente.</small></span></div>` : ''}
-      ${p.status === 'pago_meio_divergente' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Preço de Pix, pago no cartão<small>O cliente escolheu Pix no site e ganhou ${brl(p.descontoPix || 0)} de desconto, mas ${p.pagamento?.metodo === 'credit_card' ? `pagou no cartão${p.pagamento.parcelas > 1 ? ` em ${p.pagamento.parcelas}x` : ''}` : 'a InfinitePay não informou o meio'}. O desconto do Pix vale só no Pix. Fale com o cliente: cobrar a diferença de ${brl(p.descontoPix || 0)}, enviar assim mesmo ou cancelar e devolver o dinheiro pela InfinitePay.</small></span></div>
-        <button class="btn sec" data-x="liberar" style="margin-bottom:10px">Resolvido: liberar para envio</button>` : ''}
+      ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se resolver (conseguiu a peça ou o cliente aceitou a troca), toque em "Resolvido: liberar para envio": o pedido volta para "Pago, a enviar" e a etiqueta fica liberada.</small></span></div>` : ''}
+      ${p.status === 'pago_meio_divergente' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Preço de Pix, pago no cartão<small>O cliente escolheu Pix no site e ganhou ${brl(p.descontoPix || 0)} de desconto, mas ${p.pagamento?.metodo === 'credit_card' ? `pagou no cartão${p.pagamento.parcelas > 1 ? ` em ${p.pagamento.parcelas}x` : ''}` : 'a InfinitePay não informou o meio'}. O desconto do Pix vale só no Pix. Fale com o cliente: cobrar a diferença de ${brl(p.descontoPix || 0)}, enviar assim mesmo ou cancelar e devolver o dinheiro pela InfinitePay.</small></span></div>` : ''}
+      ${STATUS_LIBERAR.includes(p.status) ? '<button class="btn sec" data-x="liberar" style="margin-bottom:10px">Resolvido: liberar para envio</button>' : ''}
       ${aEnviarSt(p) ? `
         ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || et.rastreio || '')}" placeholder="Ex.: AA123456789BR"></label>`}
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
@@ -635,8 +635,9 @@ function abrirPedido(id) {
       if (!retirada) window.open(wa(`Olá, ${nome1}! Seu pedido ${p.id} da ${S.loja.nome} foi enviado${p.frete?.empresa ? ` pelos ${p.frete.empresa}` : ''}.${rastreio ? `\nCódigo de rastreio: *${rastreio}*${/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(rastreio) ? '\nAcompanhe em https://rastreamento.correios.com.br' : ''}` : ''}\nQualquer dúvida, é só chamar.`), '_blank', 'noopener');
     }
     if (x === 'entregue') campos = { status: 'entregue', entregueEm: Date.now() };
-    // o campo meioDivergente fica no pedido como histórico; só o status volta para "pago, a enviar"
-    if (x === 'liberar') campos = { status: 'pago' };
+    // sem estoque ou Pix pago no cartão, já resolvido com o cliente: a obs e o meioDivergente ficam
+    // no pedido como histórico; só o status volta para "pago, a enviar" (e a etiqueta libera)
+    if (x === 'liberar' && STATUS_LIBERAR.includes(p.status)) campos = { status: 'pago' };
     if (x === 'cancelar') {
       const msg = ['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
       if (!confirm(msg)) return; campos = { status: 'cancelado' };

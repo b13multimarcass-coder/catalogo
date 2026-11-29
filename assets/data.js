@@ -354,6 +354,9 @@ export const STATUS_PEDIDO = {
 };
 // status que contam como pago (mesma lista em servidor/worker.js)
 export const STATUS_PAGOS = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado', 'entregue'];
+// status travados que o lojista resolve com o cliente e libera no painel ("Resolvido: liberar para envio"):
+// o status volta para "pago" e a etiqueta do Melhor Envio fica liberada
+export const STATUS_LIBERAR = ['pago_sem_estoque', 'pago_meio_divergente'];
 
 // Parcelamento (decisão da loja): até 3x sem juros (a loja paga a taxa) e de 4x a 12x com juros
 // (o cliente paga a taxa da InfinitePay a partir da 4ª parcela). O servidor manda o mesmo 3 para a
