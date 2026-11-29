@@ -275,6 +275,16 @@ export function opcoesLocais(cfg, cep, subtotal) {
     ops.push({ id: 'local', tipo: 'local', nome: `Entrega em ${cfg.cidade || 'sua cidade'}`, preco: gratis ? 0 : Number(cfg.valorEntregaLocal) || 0, detalhe: 'Entrega da própria loja' });
   return ops;
 }
+// Opção de entrega que já vem marcada no checkout. CEP com entrega local: a entrega da loja
+// (se ela não existir, a retirada). Fora da cidade: a transportadora mais barata. Nunca a mais cara.
+export function freteInicial(opcoes) {
+  const l = Array.isArray(opcoes) ? opcoes : [];
+  if (!l.length) return '';
+  const local = l.find((o) => o.tipo === 'local');
+  if (local) return local.id;
+  const transp = l.filter((o) => o.tipo === 'transportadora').sort((a, b) => (Number(a.preco) || 0) - (Number(b.preco) || 0));
+  return (transp[0] || l.find((o) => o.tipo === 'retirada') || l[0]).id;
+}
 // CPF do cliente vai na etiqueta. Mesma regra em servidor/worker.js.
 export function cpfValido(c) {
   c = soDigitos(c);

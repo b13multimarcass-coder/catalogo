@@ -1,4 +1,4 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros } from './data.js?v=20261129e';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial } from './data.js?v=20261129e';
 import { prepararTurnstile } from './turnstile.js?v=20261129e';
 import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129e';
 import { criarRastreio } from './rastreio.js?v=20261129e';
@@ -579,7 +579,7 @@ const CK_KEY = 'b13-cliente';
 const ck = { cep: '', opcoes: null, freteId: '', carregando: false, erro: '', simulado: false, metodo: 'pix', cupom: null, cupomTxt: '', cupomErro: '', nome: '', telefone: '', cpf: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' };
 try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '', erroPag: '' }); } catch {}
 // o CPF não entra: fica só na memória enquanto a página está aberta (LGPD)
-const CAMPOS_CK = ['cep', 'freteId', 'metodo', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+const CAMPOS_CK = ['cep', 'freteId', 'freteCep', 'metodo', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
 const salvarCk = () => gravar(CK_KEY, Object.fromEntries(CAMPOS_CK.map((k) => [k, ck[k]])));
 if (ck.cpf) { ck.cpf = ''; salvarCk(); } // apaga o CPF guardado por versões antigas do site
 const freteEscolhido = () => ck.opcoes?.find((o) => o.id === ck.freteId);
@@ -666,7 +666,9 @@ async function cotarFrete() {
   try {
     const r = await cacheFrete.get(chave);
     ck.opcoes = r.opcoes; ck.simulado = !!r.simulado;
-    if (!freteEscolhido()) ck.freteId = r.opcoes.length === 1 ? r.opcoes[0].id : (r.opcoes.find((o) => o.tipo === 'transportadora') || r.opcoes[0]).id;
+    // CEP novo (ou escolha que não existe mais): marca a entrega local, ou a transportadora mais barata (assets/data.js)
+    if (!freteEscolhido() || ck.freteCep !== cep) ck.freteId = freteInicial(r.opcoes);
+    ck.freteCep = cep;
   } catch (e) { cacheFrete.delete(chave); ck.erro = e.message; ck.opcoes = null; }
   ck.carregando = false; salvarCk(); render();
 }
