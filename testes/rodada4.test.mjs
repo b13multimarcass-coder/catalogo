@@ -78,6 +78,21 @@ test('produto tem barra fixa com preço, tamanho e "Comprar"; nome sem caixa alt
   assert.ok(c.lastIndexOf('text-transform: none') > c.indexOf('body.r-titulos .pd h1 { font-size: 30px'));
 });
 
+test('barra do produto não cobre o conteúdo: padding-bottom igual à altura da barra (com área segura), só no celular', () => {
+  const c = ler('assets/vitrine.css');
+  const cel = c.slice(c.indexOf('.pd-barra { display: none; }'), c.indexOf('/* Rodada 4: checkout'));
+  assert.match(cel, /^\.pd-barra \{ display: none; \}\s*@media \(max-width: 899px\)/, 'no computador a barra não existe');
+  const barra = cel.match(/\n\s*\.pd-barra \{[^}]*\}/)[0];
+  assert.match(barra, /position: fixed/);
+  assert.match(barra, /box-sizing: border-box; height: calc\(var\(--pdb-h\) \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(cel, /\.pagina:has\(\.pd-barra\) \.pg-in \{ padding-bottom: calc\(var\(--pdb-h\) \+ env\(safe-area-inset-bottom\)\); \}/);
+  // 71px = 1px de borda + 10px + botão de 50px + 10px
+  assert.match(cel, /--pdb-h: 71px/);
+  assert.match(barra, /border-top: 1px/);
+  assert.match(barra, /padding: 10px 16px calc\(10px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(cel, /\.pd-barra \.btn \{[^}]*height: 50px/);
+});
+
 /* ---------- 5. estoque por tamanho ---------- */
 test('"Só N no tamanho X" com 2 ou menos; nada acima; sem "Últimas unidades" genérico', () => {
   const v = ler('assets/vitrine.js');
