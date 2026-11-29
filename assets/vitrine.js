@@ -1138,11 +1138,14 @@ async function abrirProduto(id) {
     window.open(linkWhats(txt), '_blank', 'noopener');
   };
   // põe na sacola; devolve a linha ou null (sem tamanho, sem estoque...)
-  const adicionar = () => {
+  const adicionar = (daBarra = false) => {
     if (!tam) {
       toast('Escolha o tamanho');
-      tamsEl.classList.remove('pisca'); void tamsEl.offsetWidth; tamsEl.classList.add('pisca');
-      tamsEl.querySelector('.tam:not([disabled])')?.focus();
+      const efeito = daBarra ? 'realce' : 'pisca';
+      tamsEl.classList.remove('pisca', 'realce'); void tamsEl.offsetWidth; tamsEl.classList.add(efeito);
+      // pela barra do celular: rola suave até os tamanhos (o foco não pode pular a rolagem)
+      if (daBarra) tamsEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      tamsEl.querySelector('.tam:not([disabled])')?.focus({ preventScroll: daBarra });
       return null;
     }
     if (pers?.querNome && !pers.nome && !pers.numero) { toast('Escreva o nome ou o número da personalização'); return null; }
@@ -1163,10 +1166,7 @@ async function abrirProduto(id) {
   if (btnComprar) btnComprar.onclick = () => { if (adicionar()) location.hash = '#finalizar'; };
   // barra fixa do celular: sem tamanho, leva a pessoa até os tamanhos; com tamanho, compra direto
   const btnComprarB = pg.querySelector('#btnComprarB');
-  if (btnComprarB) btnComprarB.onclick = () => {
-    if (!tam) tamsEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    if (adicionar()) location.hash = '#finalizar';
-  };
+  if (btnComprarB) btnComprarB.onclick = () => { if (adicionar(true)) location.hash = '#finalizar'; };
   pg.querySelector('[data-fav]').onclick = (e) => {
     favs = fav() ? favs.filter((x) => x !== p.id) : [p.id, ...favs];
     salvarFavs();

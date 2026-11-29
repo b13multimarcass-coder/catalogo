@@ -583,6 +583,10 @@ body.r-pagina .pers-c { margin-top: 12px; }
   .pagina .pd > .sec-t:has(+ .tams) { margin-top: 16px; }
 }
 
+/* "Comprar" na barra do celular sem tamanho: a página rola até os tamanhos e eles ganham um destaque (a barra só existe no celular) */
+.tams.realce { border-radius: 14px; animation: pisca .5s, realce-tam 1.8s ease-out; }
+@keyframes realce-tam { 0%, 60% { box-shadow: 0 0 0 4px rgba(64,85,162,.45); background: rgba(64,85,162,.08); } 100% { box-shadow: 0 0 0 4px rgba(64,85,162,0); background: transparent; } }
+
 /* Rodada 4: checkout com total fixo no rodapé do celular e cupom recolhido */
 .lnk-cupom { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .ck-barra { display: none; }

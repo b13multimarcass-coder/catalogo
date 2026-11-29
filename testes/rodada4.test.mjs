@@ -106,6 +106,17 @@ test('produto no celular: foto mais baixa (inteira, com arrastar) e menos espaç
   assert.match(app, /\.galeria img \{ flex: none; width: 100%;/);
 });
 
+test('"Comprar" na barra sem tamanho: rola suave até os tamanhos e destaca, sem o foco pular a rolagem', () => {
+  const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
+  assert.match(v, /btnComprarB\.onclick = \(\) => \{ if \(adicionar\(true\)\) location\.hash = '#finalizar'; \}/);
+  const sem = v.slice(v.indexOf('const adicionar = (daBarra = false) =>'), v.indexOf('if (pers?.querNome'));
+  assert.match(sem, /daBarra \? 'realce' : 'pisca'/);
+  assert.match(sem, /if \(daBarra\) tamsEl\.scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
+  assert.match(sem, /focus\(\{ preventScroll: daBarra \}\)/);
+  assert.match(c, /\.tams\.realce \{[^}]*animation: pisca \.5s, realce-tam/);
+  assert.match(c, /@keyframes realce-tam/);
+});
+
 test('landmarks: h1 (oculto) na vitrine e conteúdo do produto dentro de <main>', () => {
   const v = ler('assets/vitrine.js'), h = ler('index.html');
   assert.match(h, /<main class="wrap" id="tela">[^<]*(<!--[\s\S]*?-->\s*)?<h1 class="sr">B13 Multimarcas<\/h1>/, 'h1 já no HTML antes do Firebase');
