@@ -587,6 +587,7 @@ function telaSacola() {
 }
 function telaLoja() {
   return `
+    <h1 class="sr">${esc(loja.nome)}</h1>
     <div class="lojab">
       <div class="cab"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}">${loja.slogan ? `<p>${esc(loja.slogan)}</p>` : ''}</div>
       <a class="btn" href="${linkWhats('Olá! Vim pelo catálogo.')}" target="_blank" rel="noopener">${icoWhats()} Falar no WhatsApp</a>

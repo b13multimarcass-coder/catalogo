@@ -194,6 +194,13 @@ test('index.html já vem com o esqueleto (logo, banner e 4 cards) dentro de #tel
   // some quando a vitrine é desenhada: render() troca o innerHTML de #tela; e o link direto de produto também troca
   assert.match(v, /const tela = \$\('#tela'\);[\s\S]*?tela\.innerHTML = /);
   assert.match(v, /\$\('#tela > \.esq'\)\) render\(\)/);
+  // toda tela troca o innerHTML inteiro (o h1 do esqueleto sai do DOM) e cada tela tem o seu próprio h1
+  const r = v.slice(v.indexOf('function render()'), v.indexOf('function telaInicio()'));
+  assert.match(r, /else tela\.innerHTML = telaLoja\(\);/);
+  for (const t of ['telaInicio', 'telaComprar', 'telaFavoritos', 'telaSacola', 'telaFinalizar', 'telaTrocas', 'telaLoja']) {
+    const corpo = v.slice(v.indexOf(`function ${t}()`), v.indexOf('\nfunction ', v.indexOf(`function ${t}()`) + 10));
+    assert.match(corpo, /<h1[ >]/, `${t} tem h1`);
+  }
 });
 
 /* ---------- 9. rodapé completo com dados do painel ---------- */
