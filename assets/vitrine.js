@@ -949,6 +949,8 @@ $('#veu').onclick = fecharFiltros;
 
 /* página do produto */
 let scrollAntes = 0;
+// preço da barra fixa do celular: o do Pix quando tem desconto, senão o cheio
+const precoBarra = (v) => (pixPct() ? `${brl(noPix(v))} <small>no Pix</small>` : brl(v));
 async function abrirProduto(id) {
   const p = porId(id);
   if (!p) { location.hash = ''; return; }
@@ -977,7 +979,7 @@ async function abrirProduto(id) {
         ${QUADRO && fx && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
-        <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
+        <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
         <p class="restam" id="restam"></p>
         ${tem('guia') && p.categoria === 'camisa' && p.versao === 'Jogador' ? `<p class="dica-tam">${ico('regua', 15)} ${esc(DICA_JOGADOR)}</p>` : ''}
         ${tem('duvida') && !esg ? `<button class="lnk-duvida" data-duvida>${icoWhats(16)} ${esc(TXT_DUVIDA)}</button>` : ''}
@@ -1005,7 +1007,10 @@ async function abrirProduto(id) {
         ${p.descricao ? `<p class="desc">${esc(p.descricao)}</p>` : ''}
         ${rel.length ? `<div class="sec-t" style="margin-top:40px">Você também pode gostar</div><div class="rel">${rel.map(card).join('')}</div>` : ''}
       </div>
-    </div>`;
+    </div>
+    ${esg ? '' : `<div class="pd-barra" role="region" aria-label="Comprar ${esc(p.nome)}">
+      <div class="pdb-i"><b id="pdbPreco">${precoBarra(precoAtual(p))}</b><small id="pdbTam" aria-live="polite">Escolha o tamanho</small></div>
+      <button class="btn" id="btnComprarB">Comprar</button></div>`}`;
   pg.classList.remove('sai'); pg.classList.add('on');
   pg.scrollTop = 0;
   document.body.style.overflow = 'hidden';
@@ -1032,7 +1037,9 @@ async function abrirProduto(id) {
       const ligadoNome = pg.querySelector('#persOn').checked;
       pers = ligadoNome || patch ? { nome: ligadoNome ? nome.trim() : '', numero: ligadoNome ? numero : '', ...(patch ? { patch } : {}) } : null;
       if (pers && ligadoNome) pers.querNome = true;
-      pg.querySelector('#pPreco').innerHTML = precoHtml(p, precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } }), true);
+      const comPers = precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } });
+      pg.querySelector('#pPreco').innerHTML = precoHtml(p, comPers, true);
+      const pb = pg.querySelector('#pdbPreco'); if (pb) pb.innerHTML = precoBarra(comPers);
     };
     pg.querySelector('#persOn').onchange = (e) => { pg.querySelector('#persC').hidden = !e.target.checked; atual(); };
     // página nova: personalização e patch em botões (mexem no checkbox e no select escondidos)
@@ -1064,7 +1071,8 @@ async function abrirProduto(id) {
     const b = e.target.closest('.tam');
     if (!b || b.disabled) return;
     tam = tam === b.dataset.t ? '' : b.dataset.t;
-    pg.querySelectorAll('.tam').forEach((x) => x.classList.toggle('on', x.dataset.t === tam));
+    pg.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
+    const pt = pg.querySelector('#pdbTam'); if (pt) pt.textContent = tam ? `Tamanho ${tam}` : 'Escolha o tamanho';
     const q = tam ? estoqueDe(p, tam) : 0;
     pg.querySelector('#restam').textContent = escassez && tam && q <= 2 ? (q === 1 ? 'Última peça nesse tamanho' : `Restam só ${q} nesse tamanho`) : '';
   };
@@ -1101,6 +1109,12 @@ async function abrirProduto(id) {
   // Comprar agora: põe na sacola e vai direto para o checkout
   const btnComprar = pg.querySelector('#btnComprar');
   if (btnComprar) btnComprar.onclick = () => { if (adicionar()) location.hash = '#finalizar'; };
+  // barra fixa do celular: sem tamanho, leva a pessoa até os tamanhos; com tamanho, compra direto
+  const btnComprarB = pg.querySelector('#btnComprarB');
+  if (btnComprarB) btnComprarB.onclick = () => {
+    if (!tam) tamsEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (adicionar()) location.hash = '#finalizar';
+  };
   pg.querySelector('[data-fav]').onclick = (e) => {
     favs = fav() ? favs.filter((x) => x !== p.id) : [p.id, ...favs];
     salvarFavs();

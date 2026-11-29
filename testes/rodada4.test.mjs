@@ -66,6 +66,18 @@ test('aviso aparece na página do produto e no carrinho', () => {
   assert.doesNotMatch(v, /Entrega em Eunápolis/);
 });
 
+/* ---------- 4. página do produto: barra fixa e nome sem caixa alta ---------- */
+test('produto tem barra fixa com preço, tamanho e "Comprar"; nome sem caixa alta em até 2 linhas', () => {
+  const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
+  assert.match(v, /class="pd-barra"[\s\S]*?id="pdbPreco"[\s\S]*?id="pdbTam"[\s\S]*?id="btnComprarB">Comprar</);
+  assert.match(v, /pt\.textContent = tam \? `Tamanho \$\{tam\}`/);
+  const regra = c.match(/\.pd h1, body\.r-titulos \.pd h1 \{[^}]*\}/)?.[0] || '';
+  assert.match(regra, /text-transform: none/);
+  assert.match(regra, /-webkit-line-clamp: 2/);
+  // a regra nova vem depois da antiga de caixa alta, então ganha
+  assert.ok(c.lastIndexOf('text-transform: none') > c.indexOf('body.r-titulos .pd h1 { font-size: 30px'));
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
