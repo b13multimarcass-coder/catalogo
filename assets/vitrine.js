@@ -10,7 +10,10 @@ const $ = (s) => document.querySelector(s);
 const api = await abrir();
 const loja = await api.config();
 let produtos = (await api.produtos()).filter((p) => p.visivel !== false);
-const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), promo: false, q: '', ordem: '', col: null };
+const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), promo: false, q: '', ordem: '', col: null, meuTam: '' };
+// "Meu tamanho": só o tamanho, guardado na sessão do navegador (some ao fechar a aba). Nenhum dado pessoal.
+try { f.meuTam = String(sessionStorage.getItem('b13-meutam') || '').slice(0, 8); } catch {}
+const guardarMeuTam = (t) => { f.meuTam = t; try { t ? sessionStorage.setItem('b13-meutam', t) : sessionStorage.removeItem('b13-meutam'); } catch {} };
 let aba = 'inicio';
 const srv = criarServidor(api, loja, produtos);
 
@@ -146,6 +149,7 @@ document.addEventListener('click', (e) => {
   if (aba === 'favoritos' && !$('#pagina').classList.contains('on')) render();
 }, true);
 
+const temNoTamanho = (p, t) => !p.esgotadoManual && p.variacoes.some((v) => v.tam === t && v.qtd > 0);
 const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function filtrar(ignorar) {
   const q = norm(f.q);
@@ -154,6 +158,7 @@ function filtrar(ignorar) {
     if (q && !norm(`${p.nome} ${p.time} ${p.marca}`).includes(q)) return false;
     if (f.col && !f.col.termos.some((t) => norm(`${p.nome} ${p.time} ${p.descricao || ''}`).includes(norm(t)))) return false;
     if (ignorar === 'tudo') return true;
+    if (f.meuTam && !temNoTamanho(p, f.meuTam)) return false;
     if (f.promo && !emPromo(p)) return false;
     if (ignorar !== 'tam' && f.tams.size && !p.variacoes.some((v) => f.tams.has(v.tam) && v.qtd > 0 && !p.esgotadoManual)) return false;
     if (ignorar !== 'time' && f.times.size && !f.times.has(p.time)) return false;
@@ -171,7 +176,7 @@ function ordenar(l) {
   if (o === 'novos') return [...l].sort((a, b) => fim(a) - fim(b) || b.criadoEm - a.criadoEm);
   return l;
 }
-const nFiltros = () => f.tams.size + f.times.size + f.ligas.size + f.versoes.size + (f.promo ? 1 : 0) + (f.col ? 1 : 0);
+const nFiltros = () => f.tams.size + f.times.size + f.ligas.size + f.versoes.size + (f.promo ? 1 : 0) + (f.col ? 1 : 0) + (f.meuTam ? 1 : 0);
 const zerarFiltros = () => { f.col = null; f.cat = ''; f.promo = false; f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); };
 // ligas que têm produto, na ordem da lista (Brasileirão primeiro)
 const ligasDe = (lista) => { const tem = new Set(lista.map(ligaDe).filter(Boolean)); return LIGAS.filter((l) => tem.has(l)); };
@@ -245,7 +250,7 @@ function irPara(t) {
 // anima a entrada só quando muda a tela ou o filtro (não a cada letra digitada na busca)
 let chaveTela = '';
 function render() {
-  const chave = [aba, f.cat, f.promo, f.ordem, [...f.tams], [...f.times], [...f.ligas], [...f.versoes], pd.carregando].join('|');
+  const chave = [aba, f.cat, f.promo, f.ordem, f.meuTam, [...f.tams], [...f.times], [...f.ligas], [...f.versoes], pd.carregando].join('|');
   $('#tela').classList.toggle('anima', chave !== chaveTela);
   chaveTela = chave;
   document.body.classList.toggle('fundo', aba === 'inicio');
@@ -479,7 +484,7 @@ function telaComprar() {
   const cats = [{ id: '', nome: 'Tudo' }, ...catsComProduto()];
   return `
     <div class="tit"><h1>${f.q ? 'Busca' : esc(rotuloSel())}</h1><p>${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}${n || f.q ? ` · <button data-limpar style="text-decoration:underline;color:var(--tx)">Limpar filtros</button>` : ''}</p></div>
-    <nav class="chips">${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
+    <nav class="chips"><button class="chip meu-tam ${f.meuTam ? 'on' : ''}" data-meutam aria-haspopup="dialog">${ico('regua', 16)} ${f.meuTam ? `Meu tamanho: <b>${esc(f.meuTam)}</b>` : 'Meu tamanho'}</button>${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
     ${ligasHtml()}
     <section class="grid">${lista.length ? lista.map(card).join('') : `<div class="vazio" style="grid-column:1/-1">Nada encontrado com esses filtros.</div>`}</section>`;
 }
@@ -813,9 +818,10 @@ $('#tela').addEventListener('click', (e) => {
   if (!b) return;
   const d = b.dataset;
   if ('filtro' in d) return abrirFiltros();
+  if ('meutam' in d) return abrirMeuTam();
   if (d.pf) return abrirFotoProva(d.pf);
   if (d.ligat !== undefined) { ligaTimes = d.ligat; const el = $('#timesS'); if (!el) return; const x = el.querySelector('.lg-t').scrollLeft; el.innerHTML = el.querySelector('h2').outerHTML + timesCorpo(); const t = el.querySelector('.lg-t'); t.scrollLeft = x; const on = t.querySelector('.lg.on'); t.scrollTo({ left: on.offsetLeft - t.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' }); return; }
-  if ('limpar' in d) { zerarFiltros(); f.q = ''; $('#q').value = ''; fecharBusca(); return render(); }
+  if ('limpar' in d) { zerarFiltros(); guardarMeuTam(''); f.q = ''; $('#q').value = ''; fecharBusca(); return render(); }
   if (d.cat !== undefined) { f.cat = d.cat; f.promo = false; f.tams.clear(); if (d.cat && d.cat !== 'camisa') f.ligas.clear(); return render(); }
   if (d.liga !== undefined) { if (!d.liga) f.ligas.clear(); else if (f.ligas.has(d.liga) && f.ligas.size === 1) f.ligas.clear(); else { f.ligas.clear(); f.ligas.add(d.liga); } return render(); }
   if (d.menos !== undefined) {
@@ -915,13 +921,35 @@ function abrirFiltros() {
     else if (b.dataset.time) toggle(f.times, b.dataset.time);
     else if (b.dataset.liga) toggle(f.ligas, b.dataset.liga);
     else if (b.dataset.versao) toggle(f.versoes, b.dataset.versao);
-    else if ('zerar' in b.dataset) { f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.promo = false; }
+    else if ('zerar' in b.dataset) { f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.promo = false; guardarMeuTam(''); }
     else if ('fechar' in b.dataset) return fecharFiltros();
     desenhar(); render();
   };
   $('#folha').onchange = (e) => { if (e.target.id === 'fPromo') { f.promo = e.target.checked; desenhar(); render(); } };
   $('#veu').classList.add('on');
   $('#folha').classList.add('on');
+}
+// "Meu tamanho": escolhe um tamanho e a vitrine mostra só o que tem estoque nele
+function abrirMeuTam() {
+  const tams = [...new Set(produtos.flatMap((p) => (p.esgotadoManual ? [] : p.variacoes.filter((v) => v.qtd > 0).map((v) => v.tam))))].sort(ordTam);
+  $('#folha').innerHTML = `
+    <div class="folha-h">Meu tamanho<button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
+    <div class="folha-c">
+      <p class="muted" style="font-size:14px;margin:4px 0 14px">Mostramos só as peças que têm estoque no seu tamanho. Fica guardado só nesta aba do navegador.</p>
+      <div class="chips meu-tams" role="group" aria-label="Tamanhos">${tams.map((t) => `<button class="chip ${f.meuTam === t ? 'on' : ''}" data-mt="${esc(t)}" aria-pressed="${f.meuTam === t}">${esc(t)}</button>`).join('')}</div>
+    </div>
+    <div class="folha-f"><button class="btn sec" data-mt="">Ver todos os tamanhos</button></div>`;
+  $('#folha').onchange = null;
+  $('#folha').onclick = (e) => {
+    if (e.target.closest('[data-fechar]')) return fecharFiltros();
+    const b = e.target.closest('[data-mt]');
+    if (!b) return;
+    guardarMeuTam(b.dataset.mt);
+    fecharFiltros();
+    if (aba !== 'comprar') irPara('comprar'); else render();
+  };
+  $('#veu').classList.add('on'); $('#folha').classList.add('on');
+  ($('#folha [data-mt].on') || $('#folha [data-mt]'))?.focus();
 }
 // Guia de tamanhos: medidas aproximadas, em cm. Camisa: largura (axila a axila) x altura.
 const GUIA = {

@@ -511,6 +511,20 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
 .galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 
+/* Rodada 4: logo no topo do celular e filtro "Meu tamanho" */
+@media (max-width: 1023px) {
+  .vlogo { display: flex; align-items: center; gap: 6px; flex: none; min-height: 44px; }
+  .vlogo img { height: 34px; width: auto; }
+  .vlogo .mn { display: none; }
+  .vtop-in { justify-content: flex-start; }
+  .vtop-in .sel-w { margin-right: auto; }
+  .vtop.buscando .vlogo { display: none; }
+}
+@media (min-width: 420px) and (max-width: 1023px) { .vlogo .mn { display: block; height: 10px; } }
+.chip.meu-tam { gap: 6px; }
+.chip.meu-tam b { font-weight: 700; }
+.meu-tams .chip { min-width: 56px; justify-content: center; }
+
 /* Rodada 4: card da vitrine. Foto, nome (até 2 linhas), preço (Pix uma vez só) e uma linha curta de parcelas */
 .card .nome { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 0; }
 .card .preco { margin-top: 4px; }

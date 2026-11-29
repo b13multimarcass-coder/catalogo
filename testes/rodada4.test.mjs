@@ -114,6 +114,24 @@ test('card mostra o preço do Pix uma vez só e na ordem foto, nome, preço, par
   assert.doesNotMatch(v, /OFF no Pix<\/span>/, 'o selo separado do Pix saiu do card');
 });
 
+/* ---------- 7. logo no celular e "Meu tamanho" ---------- */
+test('"Meu tamanho" filtra por estoque no tamanho e fica só no sessionStorage', () => {
+  const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
+  const linha = v.match(/const temNoTamanho = .*;/)[0];
+  const temNoTamanho = new Function(`${linha}; return temNoTamanho;`)();
+  const p = { variacoes: [{ tam: 'M', qtd: 0 }, { tam: 'G', qtd: 2 }] };
+  assert.equal(temNoTamanho(p, 'G'), true);
+  assert.equal(temNoTamanho(p, 'M'), false, 'tamanho zerado não entra');
+  assert.equal(temNoTamanho(p, 'GG'), false);
+  assert.equal(temNoTamanho({ ...p, esgotadoManual: true }, 'G'), false);
+  assert.match(v, /if \(f\.meuTam && !temNoTamanho\(p, f\.meuTam\)\) return false/);
+  assert.match(v, /sessionStorage\.setItem\('b13-meutam', t\)/);
+  assert.doesNotMatch(v, /localStorage\.setItem\('b13-meutam'/, 'não guarda no aparelho para sempre');
+  assert.match(v, /class="chip meu-tam/);
+  // logo aparece no topo do celular (antes ela só existia a partir de 1024 px)
+  assert.match(c, /@media \(max-width: 1023px\) \{\s*\.vlogo \{ display: flex;/);
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
