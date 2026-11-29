@@ -1433,7 +1433,7 @@ function telaLoja() {
       if (!f) return;
       toast('Enviando foto…');
       try {
-        const [full, thumb] = banner ? await Promise.all([comprimir(f, 1400, 0.78), comprimir(f, 500, 0.72)]) : await Promise.all([comprimir(f, 320, 0.86), comprimir(f, 200, 0.86)]);
+        const [full, thumb] = banner ? await Promise.all([comprimir(f, 1200, 0.74), comprimir(f, 500, 0.72)]) : await Promise.all([comprimir(f, 320, 0.86), comprimir(f, 200, 0.86)]);
         const id = await api.salvarFotoLoja({ full, thumb });
         (S.provaFotos ||= {})[id] = { id, full, thumb };
         await salvarVendas((vd) => {
@@ -1441,7 +1441,8 @@ function telaLoja() {
           else { const velho = vd.escudos?.fotos?.[time]; vd.escudos = { ...(vd.escudos || {}), fotos: { ...(vd.escudos?.fotos || {}), [time]: id } }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
         });
         toast(banner ? 'Foto do banner salva' : `Escudo do ${time} salvo`);
-      } catch (e) { console.error(e); toast('Não deu para enviar a foto'); }
+      } catch (e) { console.error(e); toast('Não deu para enviar a foto' + (e?.message ? `: ${e.message}` : '. Tente outra foto.')); }
+      ev.target.value = '';
     });
     $('#app .adm').addEventListener('change', (ev) => { const r = ev.target.closest('.rec'); if (r && ev.target.matches('.rec > .sw input')) r.classList.toggle('on', ev.target.checked); });
     $('#rCep').addEventListener('change', async () => {
@@ -1469,10 +1470,13 @@ function telaLoja() {
         if (nova.progressivo.ativo && !nova.progressivo.faixas.length) return toast('Preencha pelo menos uma faixa do combo (ex.: levando 3, paga 2)');
         if (nova.pers.patch.ativo && !patchesDe(nova.pers).length) return toast('Escreva os nomes dos patches, separados por vírgula');
         if (nova.vendas.faixa.ativo && !nova.vendas.faixa.msgs.length) return toast('Escreva pelo menos uma frase para a faixa do topo');
-        if (nova.vendas.quadroCombo.ativo && !nova.progressivo.ativo) return toast('O quadro do combo precisa do combo "leve mais, pague menos" ligado');
-        if (nova.vendas.garantias.ativo && !nova.vendas.garantias.itens.length && !nova.vendas.garantias.pedidos) return toast('Escreva pelo menos uma garantia ou o número de pedidos enviados');
-        if (nova.vendas.cupomProduto.ativo && !nova.vendas.cupomProduto.codigo) return toast('Escolha o cupom que aparece no produto');
-        if (nova.vendas.banner.ativo && !nova.vendas.banner.fotoId) return toast('Coloque a foto do banner');
+        // visual da vitrine: nada trava o Salvar; o que estiver faltando vira aviso depois
+        const faltas = [
+          nova.vendas.banner.ativo && !nova.vendas.banner.fotoId && 'o banner só aparece depois que tiver a foto',
+          nova.vendas.cupomProduto.ativo && !nova.vendas.cupomProduto.codigo && 'escolha o cupom que aparece no produto',
+          nova.vendas.quadroCombo.ativo && !nova.progressivo.ativo && 'o quadro do combo só aparece com o combo ligado',
+          nova.vendas.garantias.ativo && !nova.vendas.garantias.itens.length && !nova.vendas.garantias.pedidos && 'escreva pelo menos uma garantia'
+        ].filter(Boolean);
         if (nova.vendas.colecoes.ativo && !nova.vendas.colecoes.lista.length) return toast('Escreva as coleções assim: Copa de 2002: 2002');
         nova.campanha = { ativa: $('#cpgAtiva').checked, alvo: $('#cpgAlvo').value, titulo: v('cpgTitulo'), texto: v('cpgTexto'), cupom: $('#cpgCupom').value };
         if (nova.campanha.ativa && !nova.campanha.alvo) return toast('Escolha o time ou a liga da campanha');
@@ -1493,7 +1497,7 @@ function telaLoja() {
           await comPrazo(api.salvarConfig(nova));
         } catch (err) { console.error(err); return toast(msgErro(err), 8000); }
         finally { b.disabled = false; b.textContent = txt; }
-        toast('Dados da loja salvos'); recarregar();
+        toast(faltas.length ? `Salvo. Atenção: ${faltas.join('; ')}.` : 'Dados da loja salvos', faltas.length ? 8000 : undefined); recarregar();
       }
       if (a === 'criarCupom') {
         const codigo = codigoCupom($('#cpCod').value), pct = parseInt($('#cpPct').value);
