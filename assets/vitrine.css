@@ -445,3 +445,26 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .erro-pag > div { flex: 1; min-width: 0; }
 .erro-pag b { display: block; color: var(--tx); font-size: 15px; }
 .erro-pag .lnk { margin-top: 4px; }
+
+/* escolha seu time: abas por liga e cartões de time */
+.lg-t { display: flex; gap: 8px; overflow-x: auto; padding: 0 18px 14px; scrollbar-width: none; }
+.lg-t::-webkit-scrollbar { display: none; }
+.lg { flex: none; height: 40px; padding: 0 16px; border-radius: 999px; background: var(--cinza); font-size: 14px; font-weight: 600; color: var(--tx); display: inline-flex; align-items: center; gap: 6px; }
+.lg small { font-size: 12px; font-weight: 600; color: var(--tx2); }
+.lg.on { background: var(--brand); color: #fff; }
+.lg.on small { color: rgba(255,255,255,.75); }
+.tm-g { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 10px; padding: 0 18px; }
+.tm { display: block; min-width: 0; }
+.tm-f { position: relative; display: block; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--sf); }
+.tm-f img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
+.tm:hover .tm-f img { transform: scale(1.04); }
+.tm-e { position: absolute; left: 8px; bottom: 8px; width: 40px; height: 40px; border-radius: 50%; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.15); display: grid; place-items: center; overflow: hidden; }
+.tm-e img { width: 74%; height: 74%; object-fit: contain; }
+.tm-e b { font-family: Anton, sans-serif; font-weight: 400; font-size: 13px; color: var(--brand); letter-spacing: .3px; }
+.tm-pr { position: absolute; top: 8px; right: 8px; font-style: normal; background: var(--promo); color: #fff; font-size: 11px; font-weight: 700; padding: 4px 7px; border-radius: 6px; }
+.tm > b { display: block; margin-top: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm > small { display: block; font-size: 12.5px; color: var(--tx2); line-height: 1.3; }
+.tm > small em { font-style: normal; font-weight: 700; color: #17803f; }
+.tm-mais { margin: 18px 18px 0; width: auto; height: 48px; font-size: 15px; }
+@media (min-width: 720px) { .tm-g { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 1024px) { .lg-t, .tm-g { padding-left: 24px; padding-right: 24px; } .tm-mais { margin: 22px 24px 0; } }

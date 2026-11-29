@@ -287,12 +287,41 @@ function telaInicio() {
     ${colecoesHtml()}
     ${faixa('Em alta', altas, '#comprar')}
     ${faixa('Chegou agora', novos, '#comprar')}
-    ${ligas.length > 1 ? `<section class="faixa"><h2>Por liga</h2><div class="times">${ligas.map((l) => `<a class="chip" href="#comprar/liga/${encodeURIComponent(l)}">${esc(l)}</a>`).join('')}</div></section>` : ''}
     ${garantiasHtml()}
     ${provaHtml()}
-    ${times.length && !ESC ? `<section class="faixa"><h2>Por time</h2><div class="times">${times.map((t) => `<a class="chip" href="#comprar/time/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></section>` : ''}
+    ${timesHtml()}
     <div style="height:8px"></div>`;
 }
+// "Escolha seu time": abas por liga e cartões de time com foto da camisa, escudo, quantas peças e o menor preço
+let ligaTimes = '';
+function dadosTimes() {
+  const m = {};
+  produtos.forEach((p) => {
+    if (!p.time) return;
+    const t = (m[p.time] ||= { time: p.time, liga: ligaDe(p) || 'Outras', n: 0, vend: 0, min: Infinity, capa: null, promo: false });
+    if (esgotado(p)) return;
+    t.n++; t.vend += p.vendidos || 0; t.min = Math.min(t.min, precoAtual(p)); t.promo ||= emPromo(p);
+    if (!t.capa || (p.fotoIds?.length && !t.capa.fotoIds?.length) || (!!p.destaque - !!t.capa.destaque || (p.vendidos || 0) - (t.capa.vendidos || 0)) > 0) t.capa = p;
+  });
+  return Object.values(m).filter((t) => t.n).sort((a, b) => b.vend - a.vend || b.n - a.n || a.time.localeCompare(b.time, 'pt-BR'));
+}
+function timesHtml() {
+  const todos = dadosTimes();
+  if (!todos.length) return '';
+  const ligas = LIGAS.filter((l) => todos.some((t) => t.liga === l));
+  if (!ligaTimes || (ligaTimes !== 'top' && !ligas.includes(ligaTimes))) ligaTimes = 'top';
+  return `<section class="faixa times-s" id="timesS"><h2>Escolha seu time<a href="#comprar/camisa">Ver todas</a></h2>${timesCorpo(todos, ligas)}</section>`;
+}
+function timesCorpo(todos = dadosTimes(), ligas = LIGAS.filter((l) => todos.some((t) => t.liga === l))) {
+  const lista = ligaTimes === 'top' ? todos.slice(0, 8) : todos.filter((t) => t.liga === ligaTimes);
+  const aba = (v, rot, n) => `<button class="lg ${ligaTimes === v ? 'on' : ''}" data-ligat="${esc(v)}">${esc(rot)}${n ? `<small>${n}</small>` : ''}</button>`;
+  return `<nav class="lg-t" aria-label="Ligas">${aba('top', '🔥 Mais procurados')}${ligas.map((l) => aba(l, l, todos.filter((t) => t.liga === l).length)).join('')}</nav>
+    <div class="tm-g">${lista.map((t) => `<a class="tm" href="#comprar/time/${encodeURIComponent(t.time)}">
+      <span class="tm-f"><img src="${t.capa.thumb}" alt="" loading="lazy">${t.promo ? '<i class="tm-pr">Promo</i>' : ''}<span class="tm-e">${escudoDe(t.time)}</span></span>
+      <b>${esc(t.time)}</b><small>${t.n} ${t.n === 1 ? 'peça' : 'peças'} · a partir de <em>${brl(pixPct() ? noPix(t.min) : t.min)}</em>${pixPct() ? ' no Pix' : ''}</small></a>`).join('')}</div>
+    ${ligaTimes !== 'top' ? `<a class="btn sec tm-mais" href="#comprar/liga/${encodeURIComponent(ligaTimes)}">Ver todas as camisas ${ligaTimes === 'Seleções' ? 'de seleções' : `da ${esc(ligaTimes)}`}</a>` : ''}`;
+}
+
 // coleções (painel > Loja): atalhos por memória, ex.: Copa de 2002, Ídolos. Só as que têm produto.
 function colecoesHtml() {
   const cs = colecoes.filter((c) => produtos.some((p) => !esgotado(p) && c.termos.some((t) => norm(`${p.nome} ${p.time} ${p.descricao || ''}`).includes(norm(t)))));
@@ -734,6 +763,7 @@ $('#tela').addEventListener('click', (e) => {
   const d = b.dataset;
   if ('filtro' in d) return abrirFiltros();
   if (d.pf) return abrirFotoProva(d.pf);
+  if (d.ligat !== undefined) { ligaTimes = d.ligat; const el = $('#timesS'); if (!el) return; const x = el.querySelector('.lg-t').scrollLeft; el.innerHTML = el.querySelector('h2').outerHTML + timesCorpo(); const t = el.querySelector('.lg-t'); t.scrollLeft = x; const on = t.querySelector('.lg.on'); t.scrollTo({ left: on.offsetLeft - t.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' }); return; }
   if ('limpar' in d) { zerarFiltros(); f.q = ''; $('#q').value = ''; fecharBusca(); return render(); }
   if (d.cat !== undefined) { f.cat = d.cat; f.promo = false; f.tams.clear(); if (d.cat && d.cat !== 'camisa') f.ligas.clear(); return render(); }
   if (d.liga !== undefined) { if (!d.liga) f.ligas.clear(); else if (f.ligas.has(d.liga) && f.ligas.size === 1) f.ligas.clear(); else { f.ligas.clear(); f.ligas.add(d.liga); } return render(); }
