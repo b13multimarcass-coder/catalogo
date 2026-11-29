@@ -1251,7 +1251,7 @@ function rota() {
   }
   const m = h.match(/^p\/(.+)$/);
   if (m) {
-    if (!$('#tela').innerHTML) render();
+    if (!$('#tela').innerHTML || $('#tela > .esq')) render(); // ainda com o esqueleto do index.html: desenha a vitrine por baixo
     return abrirProduto(m[1]);
   }
   const voltando = fecharProduto();

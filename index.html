@@ -38,7 +38,20 @@
   </div>
 </header>
 
-<main class="wrap" id="tela"></main>
+<main class="wrap" id="tela">
+  <!-- esqueleto: aparece enquanto o Firebase carrega; o vitrine.js troca tudo isto pela vitrine quando os produtos chegam -->
+  <div class="esq" role="status">
+    <span class="sr">Carregando o catálogo…</span>
+    <img class="esq-logo" src="assets/marca/logo-azul.png" alt="" width="110" height="72">
+    <div class="esq-banner" aria-hidden="true"></div>
+    <div class="esq-grid" aria-hidden="true">
+      <div class="esq-card"><i></i><b></b><s></s></div>
+      <div class="esq-card"><i></i><b></b><s></s></div>
+      <div class="esq-card"><i></i><b></b><s></s></div>
+      <div class="esq-card"><i></i><b></b><s></s></div>
+    </div>
+  </div>
+</main>
 <footer class="rodape-site wrap"><a href="privacidade.html">Política de privacidade</a></footer>
 
 <nav class="abas" id="abas" aria-label="Seções"></nav>

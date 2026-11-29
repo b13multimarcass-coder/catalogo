@@ -132,6 +132,19 @@ test('"Meu tamanho" filtra por estoque no tamanho e fica só no sessionStorage',
   assert.match(c, /@media \(max-width: 1023px\) \{\s*\.vlogo \{ display: flex;/);
 });
 
+/* ---------- 8. esqueleto no HTML ---------- */
+test('index.html já vem com o esqueleto (logo, banner e 4 cards) dentro de #tela', () => {
+  const h = ler('index.html'), v = ler('assets/vitrine.js');
+  const tela = h.match(/<main class="wrap" id="tela">([\s\S]*?)<\/main>/)[1];
+  assert.match(tela, /class="esq" role="status"/);
+  assert.match(tela, /class="esq-logo"/);
+  assert.match(tela, /class="esq-banner"/);
+  assert.equal((tela.match(/class="esq-card"/g) || []).length, 4);
+  // some quando a vitrine é desenhada: render() troca o innerHTML de #tela; e o link direto de produto também troca
+  assert.match(v, /const tela = \$\('#tela'\);[\s\S]*?tela\.innerHTML = /);
+  assert.match(v, /\$\('#tela > \.esq'\)\) render\(\)/);
+});
+
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
 test('checkout tem a barra fixa com total e botão de pagar, e o cupom fica atrás de "Tenho um cupom"', () => {
   const v = ler('assets/vitrine.js'), c = ler('assets/vitrine.css');
