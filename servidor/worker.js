@@ -69,13 +69,47 @@ const soDigitos = (t) => String(t || '').replace(/\D/g, '');
 const precoAtual = (p) => (p.promo && p.promo < p.preco ? p.promo : p.preco);
 const falha = (m) => Object.assign(new Error(m), { publico: true });
 
+// CEPs da entrega própria. MESMA regra de assets/cep.js (lerCeps e cepNaLista): mude nos dois lugares.
+// Aceita, separados por vírgula, ponto e vírgula ou linha: começo do CEP (4582, 45820-001),
+// faixa de CEP completo (45820-001-45833-999, 45820001-45833999, 45820-001 a 45833-999)
+// faixa de começo de CEP com o mesmo tamanho dos dois lados (4582-4583) e dois CEPs completos
+// seguidos (45820-001;45833-999), que viram a faixa entre eles.
+function lerCeps(lista) {
+  const regras = [], erros = [];
+  String(lista || '').split(/[,;\n]/).forEach((bruto) => {
+    const t = bruto.replace(/\s+/g, '').toLowerCase();
+    if (!t) return;
+    const m = t.match(/^(\d{5}-?\d{3}|\d{1,8})(?:-|a|ate|até|\.\.|~)(\d{5}-?\d{3}|\d{1,8})$/);
+    if (m) {
+      const a = m[1].replace(/\D/g, ''), b = m[2].replace(/\D/g, '');
+      if (a.length === b.length) {
+        regras.push({ tipo: 'faixa', de: Math.min(+a, +b), ate: Math.max(+a, +b), n: a.length });
+        return;
+      }
+    }
+    if (!/^\d{1,5}$/.test(t) && !/^\d{5}-?\d{1,3}$/.test(t)) { erros.push(bruto.trim()); return; }
+    const p = t.replace(/\D/g, '');
+    const ant = regras[regras.length - 1];
+    if (p.length === 8 && ant?.tipo === 'prefixo' && ant.p.length === 8) {
+      regras[regras.length - 1] = { tipo: 'faixa', de: Math.min(+ant.p, +p), ate: Math.max(+ant.p, +p), n: 8, juntou: true };
+      return;
+    }
+    regras.push({ tipo: 'prefixo', p });
+  });
+  return { regras, erros };
+}
+function cepNaLista(lista, cep) {
+  const c = String(cep || '').replace(/\D/g, '');
+  if (c.length !== 8) return false;
+  return lerCeps(lista).regras.some((r) => (r.tipo === 'prefixo' ? c.startsWith(r.p) : +c.slice(0, r.n) >= r.de && +c.slice(0, r.n) <= r.ate));
+}
+
 // Mesma regra de assets/data.js (opcoesLocais): mude nos dois lugares.
 function opcoesLocais(cfg, cep, subtotal) {
   const ops = [];
   const gratis = Number(cfg.freteGratisAcima) > 0 && subtotal >= Number(cfg.freteGratisAcima);
   if (cfg.retirada) ops.push({ id: 'retirada', tipo: 'retirada', nome: 'Retirar na loja', preco: 0, detalhe: cfg.enderecoRetirada || 'Combine o horário pelo WhatsApp' });
-  const prefixos = String(cfg.cepsLocais || '').split(',').map(soDigitos).filter(Boolean);
-  if (cfg.entregaLocal && prefixos.some((p) => soDigitos(cep).startsWith(p)))
+  if (cfg.entregaLocal && cepNaLista(cfg.cepsLocais, cep))
     ops.push({ id: 'local', tipo: 'local', nome: `Entrega em ${cfg.cidade || 'sua cidade'}`, preco: gratis ? 0 : Number(cfg.valorEntregaLocal) || 0, detalhe: 'Entrega da própria loja' });
   return ops;
 }

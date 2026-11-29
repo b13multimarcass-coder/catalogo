@@ -1,6 +1,7 @@
 import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe } from './data.js';
 import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js';
 import { ORIGENS } from './rastreio.js';
+import { lerCeps, descreverCeps } from './cep.js';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -1403,6 +1404,14 @@ function telaLoja() {
   const bv = c.boasVindas || {};
   const r = S.rem || {};
   setTimeout(() => {
+    // CEPs da entrega própria: mostra na hora como o campo foi entendido
+    const cepsIn = $('#cCepsLocais'), cepsLido = $('#cCepsLido');
+    const lerCampoCeps = () => {
+      const { texto, erros } = descreverCeps(cepsIn.value);
+      cepsLido.textContent = erros.length ? `Não entendi: ${erros.join(', ')}` : texto ? `Entendi: ${texto}` : '';
+      cepsLido.style.color = erros.length ? 'var(--promo)' : '';
+    };
+    if (cepsIn && cepsLido) { cepsIn.addEventListener('input', lerCampoCeps); lerCampoCeps(); }
     $('#listaCupons').addEventListener('change', async (ev) => {
       const cod = ev.target.dataset.cupomliga;
       if (!cod) return;
@@ -1485,7 +1494,9 @@ function telaLoja() {
         if (nova.campanha.ativa && !nova.campanha.alvo) return toast('Escolha o time ou a liga da campanha');
         if (nova.whatsapp.length < 12) return toast('Coloque o WhatsApp com DDI e DDD, ex.: 5573999999999');
         if (nova.cepOrigem && nova.cepOrigem.length !== 8) return toast('O CEP de origem precisa ter 8 números');
-        if (nova.entregaLocal && !soDigitos(nova.cepsLocais)) return toast('Diga o começo dos CEPs da cidade para a entrega própria');
+        if (nova.entregaLocal && !soDigitos(nova.cepsLocais)) return toast('Diga os CEPs da cidade para a entrega própria (ex.: 45820-001-45833-999)');
+        const errosCep = lerCeps(nova.cepsLocais).erros;
+        if (errosCep.length) { $('#cCepsLocais').focus(); return toast(`CEP da entrega própria não entendido: "${errosCep[0]}". Use o começo do CEP (4582) ou uma faixa (45820-001-45833-999), separados por vírgula ou ponto e vírgula.`, 9000); }
         const rem = { nome: v('rNome'), documento: soDigitos(v('rDoc')), ie: v('rIE'), telefone: soDigitos(v('rTel')), email: v('rEmail'), cep: soDigitos(v('rCep')),
           rua: v('rRua'), numero: v('rNum'), complemento: v('rComp'), bairro: v('rBairro'), cidade: v('rCidade'), uf: v('rUf').toUpperCase() };
         const remMudou = Object.keys(rem).some((k) => rem[k] !== (S.rem?.[k] ?? ''));
@@ -1570,8 +1581,9 @@ function telaLoja() {
       <label class="sw"><span>Entrega própria na cidade<small>Valor fixo, sem transportadora</small></span><input type="checkbox" id="cLocal" ${c.entregaLocal ? 'checked' : ''}></label>
       <div class="dupla">
         <label class="campo"><span>Valor da entrega</span><input class="in" id="cValLocal" inputmode="decimal" value="${fmtNum(Number(c.valorEntregaLocal) || 0)}" placeholder="0,00"></label>
-        <label class="campo"><span>CEPs da cidade começam com</span><input class="in" id="cCepsLocais" value="${esc(c.cepsLocais || '')}" placeholder="Ex.: 45600, 45601"></label>
+        <label class="campo"><span>CEPs da cidade</span><input class="in" id="cCepsLocais" value="${esc(c.cepsLocais || '')}" placeholder="Ex.: 45820-001-45833-999" aria-describedby="cCepsAjuda"></label>
       </div>
+      <p class="muted" id="cCepsAjuda" style="font-size:13px;margin:-4px 0 12px">Começo do CEP (ex.: <b>4582, 4583</b>) ou faixa de CEP completo (ex.: <b>45820-001-45833-999</b>). Separe com vírgula ou ponto e vírgula. <b id="cCepsLido" style="display:block;margin-top:4px;font-weight:600"></b></p>
       <label class="campo"><span>Frete grátis em compras acima de</span><input class="in" id="cGratis" inputmode="decimal" value="${fmtNum(Number(c.freteGratisAcima) || 0)}" placeholder="Deixe vazio para não ter"></label>
       <h2 style="margin-top:28px">Etiquetas (remetente)</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Quem envia o pacote. Vai impresso na etiqueta do Melhor Envio. Só o painel vê esses dados.</p>

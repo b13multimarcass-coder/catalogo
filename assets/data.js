@@ -3,6 +3,7 @@
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
 import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js';
 import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js';
+import { cepNaLista } from './cep.js';
 
 export const modo = FB_CFG && FB_HOSTS.includes(location.hostname) ? 'firebase' : 'demo';
 
@@ -269,8 +270,8 @@ export function opcoesLocais(cfg, cep, subtotal) {
   const ops = [];
   const gratis = Number(cfg.freteGratisAcima) > 0 && subtotal >= Number(cfg.freteGratisAcima);
   if (cfg.retirada) ops.push({ id: 'retirada', tipo: 'retirada', nome: 'Retirar na loja', preco: 0, detalhe: cfg.enderecoRetirada || 'Combine o horário pelo WhatsApp' });
-  const prefixos = String(cfg.cepsLocais || '').split(',').map(soDigitos).filter(Boolean);
-  if (cfg.entregaLocal && prefixos.some((p) => soDigitos(cep).startsWith(p)))
+  // cepsLocais: começos de CEP e faixas, separados por vírgula ou ponto e vírgula (assets/cep.js)
+  if (cfg.entregaLocal && cepNaLista(cfg.cepsLocais, cep))
     ops.push({ id: 'local', tipo: 'local', nome: `Entrega em ${cfg.cidade || 'sua cidade'}`, preco: gratis ? 0 : Number(cfg.valorEntregaLocal) || 0, detalhe: 'Entrega da própria loja' });
   return ops;
 }
@@ -349,13 +350,14 @@ export const precoComPers = (base, pers, i) => Math.round((base + (i.pers?.nome 
 export const VERSOES = ['Torcedor', 'Jogador', 'Retrô', 'Feminina', 'Infantil'];
 export const codigoCupom = (t) => String(t || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
 export const STATUS_PEDIDO = {
-  aguardando: 'Aguardando pagamento', pago: 'Pago, a enviar', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado'
+  aguardando: 'Aguardando pagamento', pago: 'Pago, a enviar', pago_sem_estoque: 'Pago, sem estoque', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado'
 };
 
 /* ---------------- utilidades ---------------- */
 // dia no fuso do aparelho, ex.: 2026-11-23 (documento dias/{dia})
 export const diaDe = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-export const brl = (n) => (n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// Number(): valor que veio do banco como texto nunca vira HTML na tela
+export const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export const CATEGORIAS = [
   { id: 'camisa', nome: 'Camisas', um: 'Camisa' },

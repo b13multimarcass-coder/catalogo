@@ -38,7 +38,7 @@ export const LOJA_PADRAO = {
   enderecoRetirada: '',
   entregaLocal: false,      // entrega própria na cidade
   valorEntregaLocal: 10,
-  cepsLocais: '',           // início dos CEPs da cidade, separados por vírgula (ex.: 45600, 45601)
+  cepsLocais: '',           // CEPs da cidade: começo (4582) ou faixa (45820-001-45833-999), separados por vírgula ou ;
   freteGratisAcima: 0,      // 0 = sem frete grátis
   parcelasSemJuros: 0       // parcelas em que a loja paga a taxa (precisa da chave de API da InfinitePay)
 };
