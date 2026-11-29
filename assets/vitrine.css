@@ -322,3 +322,104 @@ table.guia td:first-child { font-weight: 700; }
 .confia p { margin-top: 6px; }
 .chip.col { background: #fff6e6; border-color: #f3dcb0; }
 .pers select { width: 100%; height: 46px; border: 1px solid var(--ln); border-radius: 10px; padding: 0 12px; font-size: 16px; background: #fff; }
+
+/* ===== visual da vitrine (painel > Loja > Visual da vitrine), cada um liga e desliga ===== */
+/* 1. cartão do produto: selo de % na foto, coração, preço antigo em vermelho, Pix em verde */
+.off { position: absolute; top: 8px; left: 8px; z-index: 2; background: var(--promo); color: #fff; font-weight: 700; font-size: 13px; line-height: 1; padding: 6px 8px; border-radius: 8px; letter-spacing: .2px; }
+.gal-w { position: relative; }
+.gal-w .off { top: 14px; left: 14px; font-size: 15px; padding: 8px 11px; }
+.fav-c { position: absolute; top: 6px; right: 6px; z-index: 2; width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.92); display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.08); color: var(--tx); }
+.fav-c.on svg { fill: var(--promo); stroke: var(--promo); }
+.fav-c:active { transform: scale(.9); }
+body.r-cartao .preco s { color: var(--promo); }
+body.r-cartao .preco .vpix, body.r-cartao .preco .nopix { color: #17803f; }
+body.r-cartao .card .preco .vpix { font-size: 16px; font-weight: 700; }
+
+/* 2. escudos dos times */
+.escudos { padding: 14px 0 0; }
+.esc-t { display: flex; gap: 14px; overflow-x: auto; padding: 0 24px; scroll-padding: 0 24px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.esc-t::-webkit-scrollbar { display: none; }
+.esc { flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; gap: 6px; scroll-snap-align: start; }
+.esc-c { width: 66px; height: 66px; border-radius: 50%; background: #fff; box-shadow: 0 3px 12px rgba(0,0,0,.08); display: grid; place-items: center; overflow: hidden; }
+.esc-c img { width: 74%; height: 74%; object-fit: contain; }
+.esc-c b { font-family: Anton, sans-serif; font-weight: 400; font-size: 20px; color: var(--brand); letter-spacing: .5px; }
+.esc small { font-size: 12px; color: var(--tx2); text-align: center; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 3. quadro do combo */
+.quadro { margin-top: 14px; border: 1px solid #f1d9ad; border-radius: 14px; overflow: hidden; background: #fffaf1; }
+.q-h { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 14px; font-weight: 600; color: #7a4b00; background: #fff1dc; }
+.q-l { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid #f6e6c8; }
+.q-q b { font-size: 15px; }
+.q-q small, .q-v small { display: block; font-size: 12px; color: var(--tx2); }
+.q-v { text-align: right; }
+.q-v b { font-size: 16px; }
+.q-l.melhor { background: #fff; }
+.q-l.melhor .q-v b { color: #17803f; }
+.q-l.melhor .q-q b::after { content: 'Melhor preço'; margin-left: 8px; font-size: 11px; font-weight: 700; color: #fff; background: #17803f; padding: 3px 7px; border-radius: 6px; vertical-align: 2px; }
+
+/* 4. títulos com cara de futebol */
+body.r-titulos .tit h1, body.r-titulos .faixa h2, body.r-titulos .pd h1, body.r-titulos .ok-pg h1 { font-family: Anton, sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: .4px; }
+body.r-titulos .faixa h2 a { font-family: 'Inter Tight', sans-serif; text-transform: none; letter-spacing: 0; }
+body.r-titulos .pd h1 { font-size: 30px; line-height: 1.08; }
+body.r-titulos .tit h1 { font-size: 34px; }
+
+/* 5. página do produto nova: miniaturas, tamanhos cheios, personalizar em botões, botão grande */
+.minis { display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px 0; scrollbar-width: none; }
+.minis::-webkit-scrollbar { display: none; }
+.minis button { flex: none; width: 62px; height: 62px; border-radius: 10px; overflow: hidden; background: var(--sf); border: 2px solid transparent; opacity: .7; }
+.minis button.on { border-color: var(--brand); opacity: 1; }
+.minis img { width: 100%; height: 100%; object-fit: cover; }
+body.r-pagina .pontos { display: none; }
+body.r-pagina .tam { height: 54px; border: 0; background: #f1f2f5; font-weight: 700; font-size: 16px; border-radius: 12px; }
+body.r-pagina .tam.on { background: var(--brand); color: #fff; box-shadow: none; }
+body.r-pagina .tam:disabled { background: #fafafa; color: #c4c4c4; }
+.seg-p { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.seg-p.wrap { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.seg-p button { min-height: 52px; border-radius: 12px; background: #f1f2f5; font-weight: 600; font-size: 15px; padding: 6px 10px; line-height: 1.2; }
+.seg-p button small { display: block; font-weight: 500; font-size: 12px; color: var(--tx2); }
+.seg-p button.on { background: var(--brand); color: #fff; }
+.seg-p button.on small { color: rgba(255,255,255,.85); }
+.pers-nota { font-size: 12.5px; color: var(--tx2); margin: 8px 0 4px; }
+body.r-pagina .pers { border: 0; padding: 0; }
+body.r-pagina .pers .sec-t small { font-weight: 500; color: var(--tx2); font-size: 13px; }
+body.r-pagina .pers-c { margin-top: 12px; }
+.cta.grande { display: flex; flex-direction: column; gap: 8px; }
+.whats-sec { height: 50px; font-size: 15px; margin-top: 4px; }
+.btn.grande { height: 62px; font-size: 18px; font-weight: 700; letter-spacing: .2px; box-shadow: 0 8px 22px rgba(64,85,162,.32); }
+@media (min-width: 1024px) { .minis { display: none; } }
+
+/* 6. faixa de benefícios */
+.ben { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; background: #14182b; color: #fff; border-radius: 20px; margin: 18px 24px 0; padding: 18px 16px; }
+.ben div { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.ben svg { flex: none; color: #8fa2ff; }
+.ben.dentro { margin: 16px 0 0; }
+@media (min-width: 1024px) { .ben:not(.dentro) { grid-template-columns: repeat(4, 1fr); padding: 22px 26px; } .ben div { font-size: 15px; } }
+
+/* 7. confiança e garantias */
+.gar-n { display: flex; align-items: baseline; gap: 8px; padding: 0 18px 12px; }
+.gar-n b { font-family: Anton, sans-serif; font-weight: 400; font-size: 34px; color: var(--brand); line-height: 1; }
+.gar-n span { color: var(--tx2); font-size: 15px; }
+.gar-n.mini { padding: 16px 0 0; }
+.gar-n.mini b { font-size: 24px; }
+.gar-l { list-style: none; padding: 0 18px; margin: 0 0 14px; display: grid; gap: 10px; }
+.gar-l li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.gar-l svg { color: #17803f; flex: none; }
+.gar-mini .info-l svg { color: #17803f; }
+@media (min-width: 1024px) { .gar-n, .gar-l { padding-left: 24px; padding-right: 24px; } .gar-l { grid-template-columns: repeat(2, 1fr); } }
+
+/* 8. cupom visível no produto */
+.cupom-p { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin-top: 14px; padding: 12px 14px; border: 1.5px dashed var(--brand); border-radius: 14px; background: #f4f6fd; color: var(--brand); font-size: 15px; }
+.cupom-p svg { flex: none; }
+.cupom-p span { color: var(--tx); }
+.cupom-p b { color: var(--brand); letter-spacing: .5px; }
+.cupom-p small { display: block; color: var(--tx2); font-size: 13px; margin-top: 2px; }
+
+/* 10. banner com foto */
+.slide.foto-s { background: #1b1b1b; color: #fff; }
+.slide.foto-s img { position: absolute; inset: 0; }
+.slide.foto-s .banner-img:not([src]), .slide.foto-s .banner-img[src=""] { visibility: hidden; }
+.foto-txt { position: absolute; left: 0; right: 0; bottom: 0; padding: 80px 22px 22px; background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+.foto-txt b { display: block; font-family: Anton, sans-serif; font-weight: 400; font-size: 36px; line-height: 1.02; text-transform: uppercase; }
+.foto-txt p { margin-top: 6px; font-size: 16px; opacity: .92; }
+.foto-txt i { display: inline-block; margin-top: 14px; font-style: normal; background: #fff; color: var(--tx); font-weight: 700; border-radius: 999px; padding: 11px 20px; font-size: 15px; }
+@media (min-width: 1024px) { .pg-in > * { min-width: 0; } }

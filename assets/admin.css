@@ -175,3 +175,12 @@ textarea.in { height: 96px; padding: 12px 14px; resize: vertical; }
 .rec.on .rec-c { display: block; }
 .rec-venceu { font-size: 13px; color: var(--warn); margin-top: 8px; }
 .alerta .ic.a { color: var(--warn); }
+/* escudos dos times */
+.escs { display: flex; flex-direction: column; gap: 8px; }
+.esc-it { display: flex; align-items: center; gap: 12px; }
+.esc-it .esc-n { flex: 1; min-width: 0; font-weight: 500; }
+.esc-it .esc-c { width: 44px; height: 44px; border-radius: 50%; background: #fff; border: 1px solid var(--ln); display: grid; place-items: center; overflow: hidden; flex: none; }
+.esc-it .esc-c img { width: 76%; height: 76%; object-fit: contain; }
+.esc-it .esc-c b { font-family: Anton, sans-serif; font-weight: 400; color: var(--brand); font-size: 14px; }
+.esc-it .btn.mini { height: 38px; padding: 0 14px; font-size: 14px; gap: 6px; cursor: pointer; }
+#bannerFoto { grid-template-columns: repeat(3, 1fr); }

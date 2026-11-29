@@ -1,6 +1,8 @@
 import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe } from './data.js';
 import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js';
 import { ORIGENS } from './rastreio.js';
+// sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
+const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s, r = document) => r.querySelector(s);
 const api = await abrir();
@@ -1217,7 +1219,82 @@ function recursosHtml(c) {
       ${rec('rcCol', 'Coleções (retrô por memória)', 'Atalhos no início do site, como "Copa de 2002" ou "Ídolos". Cada linha: nome da coleção, dois-pontos e as palavras que acham as camisas.', v.colecoes, `
         <label class="campo"><span>Coleções (uma por linha)</span><textarea class="in" id="rcColTxt" placeholder="Copa de 2002: 2002&#10;Anos 90: 1990, 1994, 1998&#10;Ídolos: Ronaldo, Romário, Zico">${esc(v.colecoes?.texto || '')}</textarea></label>`)}
 
-      ${rec('rcEsc', 'Avisos de estoque', '"Últimas unidades" e "restam só 2 nesse tamanho". Sempre com o estoque real.', { ativo: v.escassez?.ativo !== false }, '', false)}`;
+      ${rec('rcEsc', 'Avisos de estoque', '"Últimas unidades" e "restam só 2 nesse tamanho". Sempre com o estoque real.', { ativo: v.escassez?.ativo !== false }, '', false)}
+
+      <h2 style="margin-top:28px">Visual da vitrine</h2>
+      <p class="muted" style="font-size:14px;margin-bottom:10px">Melhorias de aparência escolhidas pela loja. Cada uma liga e desliga aqui.</p>
+
+      ${rec('rcCartao', 'Cartão do produto', 'Selo de desconto na foto (ex.: -15%), coração para favoritar, preço antigo riscado em vermelho e preço no Pix em verde.', v.cartao, '', false)}
+
+      ${rec('rcEscudos', 'Escudos dos times', 'Carrossel de escudos no início do site. O toque leva às camisas do time. Time sem escudo aparece com a sigla.', v.escudos, `
+        <div class="campo"><span>Escudos (PNG de fundo transparente ou branco fica melhor)</span><div class="escs" id="escList">${escListHtml()}</div></div>`, false)}
+
+      ${rec('rcQuadro', 'Quadro do combo', 'Na página do produto: 1 camisa, leve 3, leve 5, com o preço de cada camisa. Usa as faixas do combo (o combo precisa estar ligado).', v.quadroCombo, '', false)}
+
+      ${rec('rcTitulos', 'Títulos com cara de futebol', 'Fonte Anton em caixa alta nos títulos do site.', v.titulos, '', false)}
+
+      ${rec('rcPagina', 'Página do produto nova', 'Miniaturas das fotos, tamanhos em botões cheios, personalização e patch em botões e botão grande de adicionar à sacola.', v.pagina, '', false)}
+
+      ${rec('rcBen', 'Faixa de benefícios', 'Bloco escuro com ícones no início e no produto: prazo, troca, Pix e frete. Campo vazio usa o texto automático.', v.beneficios, `
+        <div class="dupla">
+          ${inp('rcBenPrazo', 'Prazo', v.beneficios?.itens?.prazo, v.prazo?.texto || 'Ex.: Enviamos em até 2 dias úteis', 'maxlength="50"')}
+          ${inp('rcBenTroca', 'Troca', v.beneficios?.itens?.troca, v.trocas?.texto || 'Ex.: 1ª troca de tamanho grátis', 'maxlength="50"')}
+        </div>
+        <div class="dupla">
+          ${inp('rcBenPix', 'Pix', v.beneficios?.itens?.pix, Number(c.pixDesconto) ? `${c.pixDesconto}% de desconto no Pix` : 'Pix com aprovação na hora', 'maxlength="50"')}
+          ${inp('rcBenFrete', 'Frete', v.beneficios?.itens?.frete, Number(c.freteGratisAcima) ? `Frete grátis acima de ${brl(Number(c.freteGratisAcima))}` : 'Enviamos para todo o Brasil', 'maxlength="50"')}
+        </div>`, false)}
+
+      ${rec('rcGar', 'Confiança e garantias', 'Pedidos enviados, lista de garantias e fotos de clientes (as mesmas da prova social). Aparece no início e no produto.', v.garantias, `
+        <div class="dupla">
+          ${inp('rcGarTit', 'Título', v.garantias?.titulo, 'Compra garantida', 'maxlength="40"')}
+          ${inp('rcGarPed', 'Pedidos enviados (só se for real)', v.garantias?.pedidos || v.prova?.pedidos, 'Ex.: +1.200', 'maxlength="20"')}
+        </div>
+        <label class="campo"><span>Garantias (uma por linha, só o que a loja cumpre)</span><textarea class="in" id="rcGarTxt" placeholder="Pagamento seguro pela InfinitePay&#10;Código de rastreio de todo pedido&#10;1ª troca de tamanho grátis em 7 dias">${esc((v.garantias?.itens || []).join('\n'))}</textarea></label>`, false)}
+
+      ${rec('rcCupomP', 'Cupom visível no produto', 'Mostra o cupom na página de cada produto, com o preço que sai com ele. O cliente toca e o cupom já vai para o pagamento.', v.cupomProduto, `
+        <label class="campo"><span>Cupom</span><select class="in" id="rcCupomPCod"><option value="">Escolha um cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${v.cupomProduto?.codigo === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}% off</option>`).join('')}</select></label>
+        ${S.cupons.length ? '' : '<p class="muted" style="font-size:13px">Crie o cupom em Cupons de desconto, mais acima.</p>'}`)}
+
+      ${rec('rcBanner', 'Banner com foto', 'Primeiro cartão do início do site com uma foto de alguém vestindo a camisa, título e botão.', v.banner, `
+        <div class="campo"><span>Foto (de preferência em pé, de alguém vestindo)</span><div class="fotos" id="bannerFoto">${bannerFotoHtml()}</div></div>
+        <div class="dupla">
+          ${inp('rcBanTit', 'Título', v.banner?.titulo, 'Ex.: Nova coleção 26', 'maxlength="40"')}
+          ${inp('rcBanBot', 'Texto do botão', v.banner?.botao, 'Ver as peças', 'maxlength="24"')}
+        </div>
+        ${inp('rcBanTxt', 'Frase (opcional)', v.banner?.texto, 'Ex.: Pronta entrega e 10% no Pix', 'maxlength="80"')}
+        <label class="campo"><span>O botão leva para</span><select class="in" id="rcBanLink">${linksBanner(v.banner?.link || '#comprar')}</select></label>`)}`;
+}
+// escudos dos times (um por time que tem produto)
+function escListHtml() {
+  const mapa = S.loja.vendas?.escudos?.fotos || {};
+  const times = [...new Set(S.produtos.map((p) => p.time).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if (!times.length) return '<p class="muted" style="font-size:13px">Cadastre produtos com o time preenchido para aparecerem aqui.</p>';
+  return times.map((t) => {
+    const f = S.provaFotos?.[mapa[t]];
+    return `<div class="esc-it"><span class="esc-c">${f ? `<img src="${f.thumb}" alt="">` : `<b>${esc(siglaTime(t))}</b>`}</span><span class="esc-n">${esc(t)}</span>
+      ${mapa[t] ? `<button class="btn sec mini" data-l="tirarEscudo" data-v="${esc(t)}">Tirar</button>` : `<label class="btn sec mini">${ico('camera', 16)} Escudo<input type="file" accept="image/*" hidden data-escudo="${esc(t)}"></label>`}</div>`;
+  }).join('');
+}
+function bannerFotoHtml() {
+  const id = S.loja.vendas?.banner?.fotoId;
+  const f = id && S.provaFotos?.[id];
+  if (f) return `<div class="foto" style="aspect-ratio:4/5"><img src="${f.thumb}" alt=""><button class="x" data-l="tirarBanner" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`;
+  return `<label class="foto add" style="aspect-ratio:4/5">${ico('camera', 22)}<span>${id ? 'Carregando…' : 'Adicionar'}</span><input type="file" accept="image/*" id="bannerInput"></label>`;
+}
+function linksBanner(atual) {
+  const times = [...new Set(S.produtos.map((p) => p.time).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const op = (v, rot) => `<option value="${esc(v)}" ${atual === v ? 'selected' : ''}>${esc(rot)}</option>`;
+  return op('#comprar', 'Todo o catálogo') + op('#comprar/promo', 'Promoções') + CATEGORIAS.map((c) => op('#comprar/' + c.id, c.nome)).join('') +
+    (times.length ? `<optgroup label="Time">${times.map((t) => op('#comprar/time/' + encodeURIComponent(t), t)).join('')}</optgroup>` : '');
+}
+async function salvarVendas(mudar) {
+  const vendas = { ...(S.loja.vendas || {}) };
+  mudar(vendas);
+  await api.salvarConfig({ vendas });
+  S.loja.vendas = vendas;
+  const a = $('#escList'); if (a) a.innerHTML = escListHtml();
+  const b = $('#bannerFoto'); if (b) b.innerHTML = bannerFotoHtml();
 }
 function provaFotosHtml() {
   const ids = S.loja.vendas?.prova?.fotoIds || [];
@@ -1249,7 +1326,16 @@ function lerRecursos(v) {
       duvida: { ativo: on('rcDuvida'), texto: v('rcDuvidaTxt').slice(0, 50) },
       guia: { ativo: on('rcGuia'), dica: v('rcGuiaTxt').slice(0, 120) },
       colecoes: { ativo: on('rcCol'), ate: ate('rcCol'), texto: v('rcColTxt').slice(0, 800), lista: colecoes },
-      escassez: { ativo: on('rcEsc') }
+      escassez: { ativo: on('rcEsc') },
+      cartao: { ativo: on('rcCartao') },
+      escudos: { ativo: on('rcEscudos'), fotos: vendas.escudos?.fotos || {} },
+      quadroCombo: { ativo: on('rcQuadro') },
+      titulos: { ativo: on('rcTitulos') },
+      pagina: { ativo: on('rcPagina') },
+      beneficios: { ativo: on('rcBen'), itens: { prazo: v('rcBenPrazo').slice(0, 50), troca: v('rcBenTroca').slice(0, 50), pix: v('rcBenPix').slice(0, 50), frete: v('rcBenFrete').slice(0, 50) } },
+      garantias: { ativo: on('rcGar'), titulo: v('rcGarTit').slice(0, 40), pedidos: v('rcGarPed').slice(0, 20), itens: v('rcGarTxt').split('\n').map((x) => x.trim().slice(0, 70)).filter(Boolean).slice(0, 6) },
+      cupomProduto: (() => { const k = S.cupons.find((x) => x.codigo === $('#rcCupomPCod').value); return { ativo: on('rcCupomP'), ate: ate('rcCupomP'), codigo: k?.codigo || '', pct: k?.pct || 0 }; })(),
+      banner: { ativo: on('rcBanner'), ate: ate('rcBanner'), fotoId: vendas.banner?.fotoId || '', titulo: v('rcBanTit').slice(0, 40), botao: v('rcBanBot').slice(0, 24), texto: v('rcBanTxt').slice(0, 80), link: $('#rcBanLink').value }
     }
   };
 }
@@ -1274,10 +1360,13 @@ function sugerirFaixa() {
 
 // fotos da prova social: salvam na hora (não esperam o botão Salvar)
 async function carregarFotosProva() {
-  const ids = (S.loja.vendas?.prova?.fotoIds || []).filter((id) => !S.provaFotos?.[id]);
+  const vd = S.loja.vendas || {};
+  const ids = [...(vd.prova?.fotoIds || []), ...Object.values(vd.escudos?.fotos || {}), vd.banner?.fotoId].filter((id) => id && !S.provaFotos?.[id]);
   if (!ids.length) return;
   (await api.fotosLoja(ids).catch(() => [])).forEach((f) => ((S.provaFotos ||= {})[f.id] = f));
   const el = $('#provaFotos'); if (el) el.innerHTML = provaFotosHtml();
+  const a = $('#escList'); if (a) a.innerHTML = escListHtml();
+  const b = $('#bannerFoto'); if (b) b.innerHTML = bannerFotoHtml();
 }
 async function salvarFotosProva(ids) {
   const vendas = { ...(S.loja.vendas || {}) };
@@ -1336,6 +1425,24 @@ function telaLoja() {
       await salvarFotosProva([...(S.loja.vendas?.prova?.fotoIds || []), ...novos].slice(0, 12));
       toast(novos.length ? `${novos.length} ${novos.length === 1 ? 'foto adicionada' : 'fotos adicionadas'}` : 'Não deu para enviar as fotos');
     });
+    // escudo de um time e foto do banner: salvam na hora
+    $('#app .adm').addEventListener('change', async (ev) => {
+      const time = ev.target.dataset.escudo, banner = ev.target.id === 'bannerInput';
+      if (!time && !banner) return;
+      const f = ev.target.files[0];
+      if (!f) return;
+      toast('Enviando foto…');
+      try {
+        const [full, thumb] = banner ? await Promise.all([comprimir(f, 1400, 0.78), comprimir(f, 500, 0.72)]) : await Promise.all([comprimir(f, 320, 0.86), comprimir(f, 200, 0.86)]);
+        const id = await api.salvarFotoLoja({ full, thumb });
+        (S.provaFotos ||= {})[id] = { id, full, thumb };
+        await salvarVendas((vd) => {
+          if (banner) { const velho = vd.banner?.fotoId; vd.banner = { ...(vd.banner || {}), fotoId: id }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
+          else { const velho = vd.escudos?.fotos?.[time]; vd.escudos = { ...(vd.escudos || {}), fotos: { ...(vd.escudos?.fotos || {}), [time]: id } }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
+        });
+        toast(banner ? 'Foto do banner salva' : `Escudo do ${time} salvo`);
+      } catch (e) { console.error(e); toast('Não deu para enviar a foto'); }
+    });
     $('#app .adm').addEventListener('change', (ev) => { const r = ev.target.closest('.rec'); if (r && ev.target.matches('.rec > .sw input')) r.classList.toggle('on', ev.target.checked); });
     $('#rCep').addEventListener('change', async () => {
       if (soDigitos($('#rCep').value).length !== 8) return;
@@ -1362,6 +1469,10 @@ function telaLoja() {
         if (nova.progressivo.ativo && !nova.progressivo.faixas.length) return toast('Preencha pelo menos uma faixa do combo (ex.: levando 3, paga 2)');
         if (nova.pers.patch.ativo && !patchesDe(nova.pers).length) return toast('Escreva os nomes dos patches, separados por vírgula');
         if (nova.vendas.faixa.ativo && !nova.vendas.faixa.msgs.length) return toast('Escreva pelo menos uma frase para a faixa do topo');
+        if (nova.vendas.quadroCombo.ativo && !nova.progressivo.ativo) return toast('O quadro do combo precisa do combo "leve mais, pague menos" ligado');
+        if (nova.vendas.garantias.ativo && !nova.vendas.garantias.itens.length && !nova.vendas.garantias.pedidos) return toast('Escreva pelo menos uma garantia ou o número de pedidos enviados');
+        if (nova.vendas.cupomProduto.ativo && !nova.vendas.cupomProduto.codigo) return toast('Escolha o cupom que aparece no produto');
+        if (nova.vendas.banner.ativo && !nova.vendas.banner.fotoId) return toast('Coloque a foto do banner');
         if (nova.vendas.colecoes.ativo && !nova.vendas.colecoes.lista.length) return toast('Escreva as coleções assim: Copa de 2002: 2002');
         nova.campanha = { ativa: $('#cpgAtiva').checked, alvo: $('#cpgAlvo').value, titulo: v('cpgTitulo'), texto: v('cpgTexto'), cupom: $('#cpgCupom').value };
         if (nova.campanha.ativa && !nova.campanha.alvo) return toast('Escolha o time ou a liga da campanha');
@@ -1412,6 +1523,18 @@ function telaLoja() {
         const ids = (S.loja.vendas?.prova?.fotoIds || []).filter((x) => x !== b.dataset.v);
         await salvarFotosProva(ids); api.excluirFotoLoja(b.dataset.v).catch(() => {});
         return toast('Foto tirada');
+      }
+      if (a === 'tirarEscudo') {
+        const t = b.dataset.v, id = S.loja.vendas?.escudos?.fotos?.[t];
+        await salvarVendas((vd) => { const fotos = { ...(vd.escudos?.fotos || {}) }; delete fotos[t]; vd.escudos = { ...(vd.escudos || {}), fotos }; });
+        if (id) api.excluirFotoLoja(id).catch(() => {});
+        return toast('Escudo tirado');
+      }
+      if (a === 'tirarBanner') {
+        const id = S.loja.vendas?.banner?.fotoId;
+        await salvarVendas((vd) => { vd.banner = { ...(vd.banner || {}), fotoId: '' }; });
+        if (id) api.excluirFotoLoja(id).catch(() => {});
+        return toast('Foto do banner tirada');
       }
       if (a === 'copiarLeads') return copiar(S.leads.map((l) => `${l.nome || 'Sem nome'}\t${l.whats}\t${new Date(l.criadoEm).toLocaleDateString('pt-BR')}`).join('\n'), `${S.leads.length} contatos copiados. Cole numa planilha.`);
       if (a === 'sair') api.sair();

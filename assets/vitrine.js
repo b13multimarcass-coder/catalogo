@@ -1,6 +1,8 @@
 import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers } from './data.js';
 import { criar as criarServidor, buscarEndereco } from './servidor.js';
 import { criarRastreio } from './rastreio.js';
+// sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
+const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s) => document.querySelector(s);
 const api = await abrir();
@@ -57,7 +59,7 @@ function precoHtml(p, base = precoAtual(p)) {
   const de = emPromo(p) && base === precoAtual(p) ? `<s>${brl(p.preco)}</s>` : '';
   const cls = emPromo(p) ? 'pr' : '';
   if (!pixPct()) return `<div class="preco"><span class="${cls}">${brl(base)}</span>${de}</div><div class="parc">${parcTxt(base)}</div>`;
-  return `<div class="preco"><span class="${cls}">${brl(noPix(base))}</span> <small class="nopix">no Pix</small>${de}</div><div class="parc">ou ${brl(base)} ${semJuros() > 1 ? 'em ' + parcTxt(base) : parcTxt(base)}</div>`;
+  return `<div class="preco"><span class="${cls} vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix</small>${de}</div><div class="parc">ou ${brl(base)} ${semJuros() > 1 ? 'em ' + parcTxt(base) : parcTxt(base)}</div>`;
 }
 const subDe = (p) => [CATEGORIAS.find((c) => c.id === p.categoria)?.um, p.time || p.marca, p.categoria === 'camisa' ? p.versao : ''].filter(Boolean).join(' · ');
 const SELO = `<div class="selo">${ico('cadeado', 18)}<span><b>Pagamento seguro</b> · Pix e cartão pela InfinitePay</span></div>`;
@@ -71,6 +73,16 @@ const prontaEntrega = tem('prazo') && V.prazo.pronta;
 const colecoes = tem('colecoes') ? (V.colecoes.lista || []) : [];
 const DICA_JOGADOR = tem('guia') && V.guia.dica ? V.guia.dica : 'A versão jogador é mais justa. Se gosta de folga, pegue um número acima.';
 const TXT_DUVIDA = V.duvida?.texto || 'Dúvida no tamanho? Chama no WhatsApp';
+// visual da vitrine (painel > Loja > Visual da vitrine): cada um liga e desliga
+const CARTAO = tem('cartao'), PAGINA = tem('pagina'), QUADRO = tem('quadroCombo') && faixasCombo.length > 0;
+const ESC = tem('escudos') ? V.escudos : null;
+const BEN = tem('beneficios') ? V.beneficios || {} : null;
+const GAR = tem('garantias') ? V.garantias || {} : null;
+const CUPOMP = tem('cupomProduto') && V.cupomProduto.codigo && V.cupomProduto.pct > 0 ? V.cupomProduto : null;
+const BANNER = tem('banner') && V.banner.fotoId ? V.banner : null;
+document.body.classList.toggle('r-cartao', CARTAO);
+document.body.classList.toggle('r-titulos', tem('titulos'));
+document.body.classList.toggle('r-pagina', PAGINA);
 // selinhos do card: combo, Pix, pronta entrega
 function selosCard(p) {
   if (esgotado(p)) return '';
@@ -89,11 +101,32 @@ if (PIXEL) {
 }
 const px = (ev, dados) => { try { if (PIXEL && window.fbq) fbq('track', ev, { currency: 'BRL', ...dados }); } catch {} };
 
+// cartão do produto: selo de % na foto e coração para favoritar (quando ligado no painel)
+function extrasCard(p) {
+  if (!CARTAO) return '';
+  const off = emPromo(p) && !esgotado(p) ? Math.round((1 - p.promo / p.preco) * 100) : 0;
+  const on = favs.includes(p.id);
+  return `${off > 0 ? `<span class="off">-${off}%</span>` : ''}<button class="fav-c ${on ? 'on' : ''}" data-favc="${p.id}" aria-label="Favoritar" aria-pressed="${on}">${ico('coracao', 19)}</button>`;
+}
 function card(p) {
   return `<a class="card ${esgotado(p) ? 'esg' : ''}" href="#p/${p.id}">
-    <div class="ph"><img src="${p.thumb}" alt="${esc(p.nome)}" loading="lazy"></div>
+    <div class="ph"><img src="${p.thumb}" alt="${esc(p.nome)}" loading="lazy">${extrasCard(p)}</div>
     <div class="info">${tagDe(p)}<div class="nome">${esc(p.nome)}</div><div class="sub">${esc(subDe(p))}</div>${precoHtml(p)}${selosCard(p)}</div></a>`;
 }
+
+// coração do cartão: favorita sem abrir o produto
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-favc]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = b.dataset.favc;
+  favs = favs.includes(id) ? favs.filter((x) => x !== id) : [id, ...favs];
+  salvarFavs();
+  const on = favs.includes(id);
+  document.querySelectorAll(`[data-favc="${id}"]`).forEach((x) => { x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  toast(on ? 'Salvo nos favoritos' : 'Removido dos favoritos');
+  if (aba === 'favoritos' && !$('#pagina').classList.contains('on')) render();
+}, true);
 
 const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function filtrar(ignorar) {
@@ -219,7 +252,14 @@ function telaInicio() {
       <div class="camp-fotos">${daCamp.slice(0, 3).map((p, i) => `<img src="${p.thumb}" alt="" style="--i:${i}">`).join('')}</div>
       <div class="camp-txt"><small>${camp.tipo === 'liga' ? esc(camp.valor) : 'Campanha'}</small><b>${esc(camp.titulo || (camp.tipo === 'time' ? `Semana ${camp.valor}` : camp.valor))}</b>${camp.texto ? `<p>${esc(camp.texto)}</p>` : ''}
         <div class="camp-acoes"><i>Ver as peças</i>${camp.cupom ? `<span class="camp-cupom">Cupom <b>${esc(camp.cupom)}</b></span>` : ''}</div></div></a>` : '';
+  const linkBanner = BANNER && /^#[\w/%.-]*$/.test(BANNER.link || '') ? BANNER.link : '#comprar';
+  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${fotoBanner || ''}" alt=""><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
+  if (BANNER && fotoBanner === null) {
+    fotoBanner = '';
+    api.fotosLoja([BANNER.fotoId]).then(([f]) => { fotoBanner = f?.full || ''; document.querySelectorAll('.banner-img').forEach((i) => (i.src = fotoBanner)); }).catch(() => {});
+  }
   const slides = [
+    ...(slideBanner ? [slideBanner] : []),
     ...(slideCamp ? [slideCamp] : []),
     `<a class="slide marca-s" href="#comprar"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}"><p>${esc(loja.slogan || '')}</p><i>Ver o catálogo</i></a>`,
     ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${p.id}"><img src="${p.thumb}" alt=""><div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
@@ -236,14 +276,17 @@ function telaInicio() {
   return `
     <div class="hero" id="hero">${slides.join('')}</div>
     <div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>
+    ${escudosHtml()}
     ${slideCamp ? faixa(esc(camp.titulo || camp.valor), daCamp.slice(0, 10), linkCamp) : ''}
     <div class="blocos">${blocos.join('')}</div>
+    ${beneficiosHtml()}
     ${colecoesHtml()}
     ${faixa('Em alta', altas, '#comprar')}
     ${faixa('Chegou agora', novos, '#comprar')}
     ${ligas.length > 1 ? `<section class="faixa"><h2>Por liga</h2><div class="times">${ligas.map((l) => `<a class="chip" href="#comprar/liga/${encodeURIComponent(l)}">${esc(l)}</a>`).join('')}</div></section>` : ''}
+    ${garantiasHtml()}
     ${provaHtml()}
-    ${times.length ? `<section class="faixa"><h2>Por time</h2><div class="times">${times.map((t) => `<a class="chip" href="#comprar/time/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></section>` : ''}
+    ${times.length && !ESC ? `<section class="faixa"><h2>Por time</h2><div class="times">${times.map((t) => `<a class="chip" href="#comprar/time/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></section>` : ''}
     <div style="height:8px"></div>`;
 }
 // coleções (painel > Loja): atalhos por memória, ex.: Copa de 2002, Ídolos. Só as que têm produto.
@@ -261,16 +304,88 @@ function provaNumeros(curto) {
   if (!curto && PROVA.reclame) l.push(`<a href="${esc(PROVA.reclame)}" target="_blank" rel="noopener">Ver no Reclame Aqui</a>`);
   return l.length ? `<div class="prova-n">${ico('check', 16)}<span>${l.join(' · ')}</span></div>` : '';
 }
+// fotos de clientes (cadastradas na prova social): servem à prova e às garantias
+const idsProva = () => V.prova?.fotoIds || [];
+function carregarFotosProva() {
+  if (!idsProva().length || fotosProva) return;
+  fotosProva = [];
+  api.fotosLoja(idsProva()).then((fs) => { fotosProva = fs; document.querySelectorAll('.prova-t').forEach((el) => (el.innerHTML = fotosProvaHtml())); }).catch(() => {});
+}
 function provaHtml() {
   if (!PROVA) return '';
-  const ids = PROVA.fotoIds || [];
-  if (ids.length && !fotosProva) {
-    fotosProva = [];
-    api.fotosLoja(ids).then((fs) => { fotosProva = fs; const el = $('#provaTrilho'); if (el) el.innerHTML = fotosProvaHtml(); }).catch(() => {});
-  }
+  carregarFotosProva();
   return `<section class="faixa prova"><h2>${esc(PROVA.titulo || `Clientes ${loja.nome}`)}</h2>
     ${provaNumeros()}
-    ${ids.length ? `<div class="trilho prova-t" id="provaTrilho">${fotosProvaHtml()}</div>` : ''}</section>`;
+    ${idsProva().length ? `<div class="trilho prova-t">${fotosProvaHtml()}</div>` : ''}</section>`;
+}
+// confiança e garantias: pedidos enviados, lista de garantias e fotos de clientes
+const garItens = () => (GAR?.itens || []).filter(Boolean);
+const garPedidos = () => GAR?.pedidos || PROVA?.pedidos || '';
+function garantiasHtml() {
+  if (!GAR || (!garItens().length && !garPedidos())) return '';
+  const fotos = !PROVA && idsProva().length;
+  if (fotos) carregarFotosProva();
+  return `<section class="faixa gar"><h2>${esc(GAR.titulo || 'Compra garantida')}</h2>
+    ${garPedidos() ? `<div class="gar-n"><b>${esc(garPedidos())}</b><span>pedidos enviados</span></div>` : ''}
+    ${garItens().length ? `<ul class="gar-l">${garItens().map((t) => `<li>${ico('escudo', 20)}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+    ${fotos ? `<div class="trilho prova-t">${fotosProvaHtml()}</div>` : ''}</section>`;
+}
+function garantiasMini() {
+  if (!GAR || (!garItens().length && !garPedidos())) return '';
+  return `<div class="gar-mini">${garPedidos() ? `<div class="gar-n mini"><b>${esc(garPedidos())}</b><span>pedidos enviados</span></div>` : ''}${garItens().map((t) => `<div class="info-l">${ico('escudo', 17)}<span>${esc(t)}</span></div>`).join('')}</div>`;
+}
+// faixa de benefícios: bloco escuro com prazo, troca, Pix e frete. Campo vazio no painel = texto automático.
+function beneficiosItens() {
+  const t = BEN?.itens || {};
+  const meta = Number(loja.freteGratisAcima) || 0;
+  return [
+    ['caixa', t.prazo || (tem('prazo') ? V.prazo.texto : '')],
+    ['setas', t.troca || (tem('trocas') ? V.trocas.texto : '')],
+    ['pix', t.pix || (pixPct() ? `${pixPct()}% de desconto no Pix` : 'Pix com aprovação na hora')],
+    ['caminhao', t.frete || (meta ? `Frete grátis acima de ${brl(meta)}` : 'Enviamos para todo o Brasil')]
+  ].filter(([, x]) => x);
+}
+function beneficiosHtml(dentro) {
+  if (!BEN) return '';
+  return `<div class="ben ${dentro ? 'dentro' : ''}">${beneficiosItens().map(([i, x]) => `<div>${ico(i, 22)}<span>${esc(x)}</span></div>`).join('')}</div>`;
+}
+// escudos dos times: carrossel no início. Sem escudo enviado, mostra a sigla.
+let fotosEsc = null;
+let fotoBanner = null;
+function escudoDe(time) {
+  const id = ESC?.fotos?.[time];
+  const src = id && fotosEsc?.[id];
+  return src ? `<img src="${src}" alt="">` : `<b>${esc(siglaTime(time))}</b>`;
+}
+function escudosHtml() {
+  if (!ESC) return '';
+  const n = {};
+  produtos.forEach((p) => { if (p.time) n[p.time] = (n[p.time] || 0) + (esgotado(p) ? 0.1 : 1); });
+  const times = Object.keys(n).sort((a, b) => !!ESC.fotos?.[b] - !!ESC.fotos?.[a] || n[b] - n[a] || a.localeCompare(b, 'pt-BR'));
+  if (!times.length) return '';
+  const ids = Object.values(ESC.fotos || {});
+  if (ids.length && !fotosEsc) {
+    fotosEsc = {};
+    api.fotosLoja(ids).then((fs) => { fs.forEach((f) => (fotosEsc[f.id] = f.thumb || f.full)); const el = $('#escudos'); if (el) el.innerHTML = itensEscudos(times); }).catch(() => {});
+  }
+  return `<section class="escudos"><div class="esc-t" id="escudos">${itensEscudos(times)}</div></section>`;
+}
+const itensEscudos = (times) => times.map((t) => `<a class="esc" href="#comprar/time/${encodeURIComponent(t)}"><span class="esc-c">${escudoDe(t)}</span><small>${esc(t)}</small></a>`).join('');
+// quadro do combo na página do produto: 1 camisa, leve 3, leve 5, com o preço de cada
+function quadroCombo(p) {
+  const un = p.categoria === 'camisa' ? 'camisa' : 'peça';
+  const base = precoAtual(p);
+  const linhas = [{ qtd: 1, pct: 0 }, ...faixasCombo.slice(0, 3)];
+  return `<div class="quadro"><div class="q-h">${ico('sacola', 16)} Quanto mais leva, menos paga</div>
+    ${linhas.map((fx, i) => { const cada = Math.round(base * (100 - fx.pct)) / 100; return `<div class="q-l ${i && i === linhas.length - 1 ? 'melhor' : ''}">
+      <span class="q-q"><b>${fx.qtd === 1 ? `1 ${un}` : `Leve ${fx.qtd}`}</b>${fx.pague ? `<small>pague ${fx.pague}</small>` : fx.pct ? `<small>${fx.pct}% off</small>` : ''}</span>
+      <span class="q-v"><b>${brl(cada)}</b><small>${fx.qtd > 1 ? `cada · total ${brl(cada * fx.qtd)}` : `por ${un}`}</small></span></div>`; }).join('')}</div>`;
+}
+// cupom visível na página do produto
+function cupomProdutoHtml(p) {
+  if (!CUPOMP) return '';
+  const com = Math.round(precoAtual(p) * (100 - CUPOMP.pct)) / 100;
+  return `<button class="cupom-p" data-cupomp>${ico('cupom', 20)}<span>Use o cupom <b>${esc(CUPOMP.codigo)}</b> e ganhe ${CUPOMP.pct}% OFF<small>Com ele sai por ${brl(com)}. Toque para copiar.</small></span></button>`;
 }
 const fotosProvaHtml = () => (fotosProva || []).map((f) => `<button class="pf" data-pf="${f.id}"><img src="${f.thumb}" alt="Foto de cliente" loading="lazy"></button>`).join('');
 function abrirFotoProva(id) {
@@ -758,13 +873,14 @@ async function abrirProduto(id) {
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
       <div class="dir"><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
     <div class="pg-in">
-      <div><div class="galeria" id="gal"><img src="${p.thumb}" alt="${esc(p.nome)}"></div><div class="pontos" id="pts"></div></div>
+      <div><div class="gal-w"><div class="galeria" id="gal"><img src="${p.thumb}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
         ${tagDe(p)}
         <h1>${esc(p.nome)}</h1>
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
         <div id="pPreco">${precoHtml(p)}</div>
-        ${fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b>${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
+        ${esg ? '' : cupomProdutoHtml(p)}
+        ${QUADRO && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b>${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
         <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
@@ -773,19 +889,26 @@ async function abrirProduto(id) {
         ${tem('duvida') && !esg ? `<button class="lnk-duvida" data-duvida>${icoWhats(16)} ${esc(TXT_DUVIDA)}</button>` : ''}
         ${podePers ? `
           <div class="pers" id="persBox">
-            <label class="sw"><span>Personalizar com nome e número<small>+ ${brl(Number(PERS.preco) || 0)} · peça personalizada não tem troca${Number(PERS.dias) ? ` · +${PERS.dias} ${Number(PERS.dias) === 1 ? 'dia útil' : 'dias úteis'} no prazo` : ''}</small></span><input type="checkbox" id="persOn"></label>
+            ${PAGINA ? `<div class="sec-t">Personalizar</div>
+            <div class="seg-p" data-segp="nome"><button type="button" class="on" data-v="">Sem nome</button><button type="button" data-v="1">Nome e número<small>+ ${brl(Number(PERS.preco) || 0)}</small></button></div>
+            <input type="checkbox" id="persOn" hidden>
+            <p class="pers-nota">Peça personalizada não tem troca${Number(PERS.dias) ? ` · +${PERS.dias} ${Number(PERS.dias) === 1 ? 'dia útil' : 'dias úteis'} no prazo` : ''}</p>`
+            : `<label class="sw"><span>Personalizar com nome e número<small>+ ${brl(Number(PERS.preco) || 0)} · peça personalizada não tem troca${Number(PERS.dias) ? ` · +${PERS.dias} ${Number(PERS.dias) === 1 ? 'dia útil' : 'dias úteis'} no prazo` : ''}</small></span><input type="checkbox" id="persOn"></label>`}
             <div class="pers-c" id="persC" hidden>
               <div class="pers-prev"><b id="persPN">NOME</b><span id="persPNum">10</span></div>
               <div class="dupla-ck"><label class="cmp"><span>Nome (até ${Number(PERS.maxNome) || 12} letras)</span><input id="persNome" maxlength="${Number(PERS.maxNome) || 12}" autocapitalize="characters"></label><label class="cmp"><span>Número</span><input id="persNum" inputmode="numeric" maxlength="2"></label></div>
             </div>
-            ${PATCHES.length ? `<label class="cmp" style="margin-top:6px"><span>Patch (+ ${brl(Number(PERS.patch.preco) || 0)})</span><select id="persPatch"><option value="">Sem patch</option>${PATCHES.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>` : ''}
+            ${PATCHES.length ? `<label class="cmp" style="margin-top:6px${PAGINA ? ';display:none' : ''}"><span>Patch (+ ${brl(Number(PERS.patch.preco) || 0)})</span><select id="persPatch"><option value="">Sem patch</option>${PATCHES.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
+              ${PAGINA ? `<div class="sec-t" style="margin-top:12px">Patch <small>+ ${brl(Number(PERS.patch.preco) || 0)}</small></div><div class="seg-p wrap" data-segp="patch"><button type="button" class="on" data-v="">Sem patch</button>${PATCHES.map((t) => `<button type="button" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}` : ''}
           </div>` : ''}
-        <div class="cta"><div class="acoes">
+        ${PAGINA && !esg ? `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('sacola', 22)} Adicionar à sacola</button></div><button class="btn sec whats-sec" id="btnWhats">${icoWhats()} Pedir no WhatsApp</button>`
+        : `<div class="cta"><div class="acoes">
           ${esg ? '' : `<button class="btn sec meia" id="btnSacola">${ico('sacola', 20)} Sacola</button>`}
           <button class="btn" id="btnWhats">${icoWhats()} ${esg ? 'Avise-me quando chegar' : 'Pedir no WhatsApp'}</button>
-        </div></div>
+        </div></div>`}
         ${esg ? '' : SELO}
-        ${esg ? '' : linhaPrazo() + linhaTrocas()}
+        ${esg ? '' : beneficiosHtml(true) || linhaPrazo() + linhaTrocas()}
+        ${esg ? '' : garantiasMini()}
         ${p.descricao ? `<p class="desc">${esc(p.descricao)}</p>` : ''}
         ${rel.length ? `<div class="sec-t" style="margin-top:40px">Você também pode gostar</div><div class="rel">${rel.map(card).join('')}</div>` : ''}
       </div>
@@ -798,6 +921,12 @@ async function abrirProduto(id) {
   rs.produto(p);
   px('ViewContent', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
   pg.querySelector('[data-guia]').onclick = () => abrirGuia(p);
+  const btnCupom = pg.querySelector('[data-cupomp]');
+  if (btnCupom) btnCupom.onclick = async () => {
+    ck.cupomTxt = CUPOMP.codigo; salvarCk();
+    try { await navigator.clipboard.writeText(CUPOMP.codigo); } catch {}
+    toast(`Cupom ${CUPOMP.codigo} copiado. Ele já vai preenchido no pagamento.`);
+  };
   const btnDuvida = pg.querySelector('[data-duvida]');
   if (btnDuvida) btnDuvida.onclick = () => { rs.whats(p); window.open(linkWhats(`Olá! Tenho uma dúvida sobre o tamanho desta peça:\n*${p.nome}*${tam ? `\nPensei no ${tam}` : ''}\n${location.href.split('#')[0]}#p/${p.id}`), '_blank', 'noopener'); };
   if (podePers) {
@@ -813,6 +942,16 @@ async function abrirProduto(id) {
       pg.querySelector('#pPreco').innerHTML = precoHtml(p, precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } }));
     };
     pg.querySelector('#persOn').onchange = (e) => { pg.querySelector('#persC').hidden = !e.target.checked; atual(); };
+    // página nova: personalização e patch em botões (mexem no checkbox e no select escondidos)
+    pg.querySelectorAll('[data-segp]').forEach((seg) => (seg.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      const alvo = seg.dataset.segp === 'nome' ? pg.querySelector('#persOn') : pg.querySelector('#persPatch');
+      if (seg.dataset.segp === 'nome') alvo.checked = !!b.dataset.v; else alvo.value = b.dataset.v;
+      alvo.dispatchEvent(new Event('change'));
+      if (seg.dataset.segp === 'nome' && b.dataset.v) pg.querySelector('#persNome')?.focus();
+    }));
     pg.querySelector('#persPatch')?.addEventListener('change', atual);
     pg.querySelector('#persC').oninput = atual;
   }
@@ -872,12 +1011,18 @@ async function abrirProduto(id) {
   if (fotos.length && location.hash === '#p/' + p.id) {
     const gal = pg.querySelector('#gal');
     gal.innerHTML = fotos.map((ft, i) => `<img src="${ft.full}" alt="${esc(p.nome)} foto ${i + 1}">`).join('');
-    const pts = pg.querySelector('#pts');
+    const pts = pg.querySelector('#pts'), minis = pg.querySelector('#minis');
     if (fotos.length > 1) {
       pts.innerHTML = fotos.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
+      // miniaturas (página nova): tocar leva à foto
+      if (minis) {
+        minis.innerHTML = fotos.map((ft, i) => `<button class="${i ? '' : 'on'}" data-i="${i}" aria-label="Foto ${i + 1}"><img src="${ft.thumb || ft.full}" alt=""></button>`).join('');
+        minis.onclick = (e) => { const b = e.target.closest('button'); if (b) gal.scrollTo({ left: +b.dataset.i * gal.clientWidth, behavior: 'smooth' }); };
+      }
       gal.onscroll = () => {
         const i = Math.round(gal.scrollLeft / gal.clientWidth);
         pts.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
+        minis?.querySelectorAll('button').forEach((d, k) => d.classList.toggle('on', k === i));
       };
     }
   }
