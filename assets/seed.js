@@ -88,7 +88,9 @@ const BASE = [
   { nome: 'Chuteira Futsal Touch', categoria: 'chuteira', marca: 'Puma', preco: 259.9, promo: 219.9, custo: 130, img: chuteira({ base: '#f4f4f4', sec: '#1e5bff', sola: '#c9a46a' }), estoque: [0, 1, 1, 2, 1, 0, 0, 0], vendas: 4 },
   { nome: 'Tênis Runner Leve', categoria: 'tenis', marca: 'Nike', preco: 449.9, custo: 250, img: tenis({ base: '#9aa3ad', sec: '#ff6a13' }), estoque: [1, 2, 2, 3, 2, 2, 1, 0], vendas: 6 },
   { nome: 'Tênis Street Branco', categoria: 'tenis', marca: 'Adidas', preco: 399.9, custo: 210, img: tenis({ base: '#fbfbfb', sec: '#1a1a1a' }), estoque: [2, 3, 3, 4, 4, 3, 2, 1], vendas: 12 },
-  { nome: 'Tênis Retrô Preto', categoria: 'tenis', marca: 'Puma', preco: 379.9, custo: 200, img: tenis({ base: '#1a1a1a', sec: '#c8102e', sola: '#efe6d6' }), estoque: [0, 0, 1, 0, 1, 0, 0, 0], vendas: 3 }
+  { nome: 'Tênis Retrô Preto', categoria: 'tenis', marca: 'Puma', preco: 379.9, custo: 200, img: tenis({ base: '#1a1a1a', sec: '#c8102e', sola: '#efe6d6' }), estoque: [0, 0, 1, 0, 1, 0, 0, 0], vendas: 3 },
+  // chuteira com versões (estoque por versão + tamanho). Fica no fim para não mudar os exemplos de cima.
+  { nome: 'Chuteira Pro Touch', categoria: 'chuteira', marca: 'Nike', preco: 389.9, custo: 210, img: chuteira({ base: '#1e5bff', sec: '#ffffff', sola: '#111' }), modelos: { Futsal: [0, 1, 2, 1, 0, 0, 0, 0], Society: [1, 2, 3, 3, 2, 1, 0, 0] }, vendas: 5 }
 ];
 
 const DESC = {
@@ -108,6 +110,10 @@ export function seedDemo(config) {
     const id = 'p' + (i + 1);
     const tams = b.categoria === 'camisa' ? TAM_CAMISA : TAM_PE;
     const fotoId = 'f' + (i + 1);
+    // variações: tamanho e quantidade; com versões, uma lista por versão (cada uma com modelo)
+    const vars = b.modelos
+      ? Object.entries(b.modelos).flatMap(([modelo, est]) => tams.map((t, k) => ({ tam: t, qtd: est[k], modelo })))
+      : tams.map((t, k) => ({ tam: t, qtd: b.estoque[k] }));
     fotos[fotoId] = { full: b.img, thumb: b.img };
     produtos[id] = {
       id,
@@ -118,7 +124,8 @@ export function seedDemo(config) {
       descricao: DESC[b.categoria],
       preco: b.preco,
       promo: b.promo || null,
-      variacoes: tams.map((t, k) => ({ tam: t, qtd: b.estoque[k] })),
+      ...(b.modelos ? { modelos: Object.keys(b.modelos) } : {}),
+      variacoes: vars.map((v) => ({ ...v })),
       fotoIds: [fotoId],
       thumb: b.img,
       visivel: true,
@@ -131,22 +138,23 @@ export function seedDemo(config) {
     stats[id].whats = Math.round(stats[id].views * (0.08 + r() * 0.12));
 
     // vendas espalhadas nos últimos 55 dias (ou mais antigas, se o produto está parado)
-    const vendidosPorTam = tams.map(() => 0);
+    const vendidosPorTam = vars.map(() => 0);
+    const comModelo = (v) => (v.modelo ? { modelo: v.modelo } : {});
     for (let v = 0; v < b.vendas; v++) {
-      const k = Math.floor(r() * tams.length);
+      const k = Math.floor(r() * vars.length);
       vendidosPorTam[k]++;
       const preco = b.promo && r() > 0.4 ? b.promo : b.preco;
       movimentos.push({
-        id: 'm' + ++n, produtoId: id, nome: b.nome, tam: tams[k], tipo: 'venda', qtd: 1,
+        id: 'm' + ++n, produtoId: id, nome: b.nome, tam: vars[k].tam, ...comModelo(vars[k]), tipo: 'venda', qtd: 1,
         preco, custo: b.custo, data: agora - Math.floor(r() * 55 * DIA) - 3600000, obs: ''
       });
     }
     // entrada inicial que fecha com o estoque atual
-    tams.forEach((t, k) => {
-      const q = b.estoque[k] + vendidosPorTam[k];
+    vars.forEach((v, k) => {
+      const q = v.qtd + vendidosPorTam[k];
       if (q > 0)
         movimentos.push({
-          id: 'm' + ++n, produtoId: id, nome: b.nome, tam: t, tipo: 'entrada', qtd: q,
+          id: 'm' + ++n, produtoId: id, nome: b.nome, tam: v.tam, ...comModelo(v), tipo: 'entrada', qtd: q,
           preco: 0, custo: b.custo, data: agora - (b.parado ? 75 : 62) * DIA, obs: 'Estoque inicial'
         });
     });
@@ -161,7 +169,7 @@ export function pedidosDemo(s) {
   const ps = Object.values(s.produtos).filter((p) => p.variacoes.some((v) => v.qtd > 0));
   const item = (p, qtd = 1) => {
     const v = p.variacoes.find((x) => x.qtd > 0);
-    return { id: p.id, nome: p.nome, tam: v.tam, qtd, preco: p.promo && p.promo < p.preco ? p.promo : p.preco };
+    return { id: p.id, nome: p.nome, tam: v.tam, ...(v.modelo ? { modelo: v.modelo } : {}), qtd, preco: p.promo && p.promo < p.preco ? p.promo : p.preco };
   };
   const montar = (id, horas, status, itens, frete, cliente, endereco, extra = {}) => {
     const subtotal = itens.reduce((t, i) => t + i.preco * i.qtd, 0);
@@ -210,7 +218,7 @@ export function rastreioDemo(s) {
     dias[dia(t)] = o;
   }
   const h = 3600000, agora = Date.now();
-  const it = (p, qtd = 1) => { const v = p.variacoes.find((x) => x.qtd > 0) || p.variacoes[0]; return { id: p.id, nome: p.nome, tam: v.tam, qtd, preco: p.promo && p.promo < p.preco ? p.promo : p.preco }; };
+  const it = (p, qtd = 1) => { const v = p.variacoes.find((x) => x.qtd > 0) || p.variacoes[0]; return { id: p.id, nome: p.nome, tam: v.tam, ...(v.modelo ? { modelo: v.modelo } : {}), qtd, preco: p.promo && p.promo < p.preco ? p.promo : p.preco }; };
   const ficha = (nome, whats, horas, etapa, itens, vistos, extra = {}) => ({
     criadoEm: agora - (horas + 30) * h, ultimo: agora - horas * h, visitas: 2, nome, whats, etapa, origem: 'instagram', aparelho: 'celular', pagina: 'Finalizar compra',
     sacola: itens, valor: itens.reduce((t, i) => t + i.preco * i.qtd, 0), vistos: vistos.map((p, i) => ({ id: p.id, n: 3 - Math.min(i, 2), t: agora - horas * h })),

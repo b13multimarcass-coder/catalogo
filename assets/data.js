@@ -1,14 +1,26 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js';
-import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129n';
+import { cepNaLista } from './cep.js?v=20261129n';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261129n';
 
-export const modo = FB_CFG && FB_HOSTS.includes(location.hostname) ? 'firebase' : 'demo';
+// Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
+// projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
+// Nunca fala com o banco de produção.
+export const EMULADOR = (() => {
+  try {
+    if (!['localhost', '127.0.0.1'].includes(location.hostname)) return false;
+    if (new URLSearchParams(location.search).has('emulador')) sessionStorage.setItem('b13-emulador', '1');
+    return sessionStorage.getItem('b13-emulador') === '1';
+  } catch { return false; }
+})();
+export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname)) ? 'firebase' : 'demo';
 
 let api;
 export async function abrir() {
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi();
+  // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261129n'));
   return api;
 }
 
@@ -17,23 +29,44 @@ export const totalEstoque = (p) => p.variacoes.reduce((s, v) => s + Math.max(0, 
 export const precoAtual = (p) => (p.promo && p.promo < p.preco ? p.promo : p.preco);
 const sinal = (t) => (t === 'entrada' ? 1 : -1);
 
+/* ---------------- versão da chuteira (Futsal, Society, Campo) ---------------- */
+// Produto: modelos = lista de versões na ordem que o lojista marcou, ex.: ['Futsal', 'Society'].
+// Cada variação pode ter modelo: { tam: '40', qtd: 2, modelo: 'Society' }. Sem modelos (ou lista vazia)
+// o produto é como sempre foi (variações sem modelo). Na tela o rótulo é "Versão".
+// NÃO confundir com o campo versao (Torcedor/Jogador das camisas), que continua igual.
+// Mesma regra em servidor/worker.js (mesmaVar): mude nos dois lugares.
+export const MODELOS_PADRAO = { chuteira: ['Futsal', 'Society', 'Campo'] };
+export const MAX_MODELO = 20; // letras do nome de uma versão
+export const mesmaVar = (v, tam, modelo) => !!v && v.tam === tam && (v.modelo || '') === (modelo || '');
+// versões do produto: só textos preenchidos, sem repetir, na ordem do cadastro
+export const modelosDe = (p) => [...new Set((Array.isArray(p?.modelos) ? p.modelos : []).map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean))];
+export const varDe = (p, tam, modelo) => (p?.variacoes || []).find((v) => mesmaVar(v, tam, modelo));
+export const estoqueDe = (p, tam, modelo) => (p.esgotadoManual ? 0 : Number(varDe(p, tam, modelo)?.qtd) || 0);
+// texto da linha: "Versão Society · Tamanho 40" (sem versão: "Tamanho 40")
+export const rotuloVar = (tam, modelo) => `${modelo ? `Versão ${modelo} · ` : ''}Tamanho ${tam}`;
+
 // Diferença de estoque entre o cadastro antigo e o novo vira movimentação
-function ajustesDoCadastro(antes, depois, produtoId, nome, custo) {
+export function ajustesDoCadastro(antes, depois, produtoId, nome, custo) {
   const movs = [];
-  depois.variacoes.forEach((v) => {
-    const old = antes?.variacoes.find((o) => o.tam === v.tam)?.qtd || 0;
-    const d = v.qtd - old;
-    if (d !== 0)
-      movs.push({
-        produtoId, nome, tam: v.tam, tipo: d > 0 ? 'entrada' : 'saida', qtd: Math.abs(d),
-        preco: 0, custo, data: Date.now(), obs: antes ? 'Ajuste no cadastro' : 'Estoque inicial'
-      });
+  const mov = (v, d) => movs.push({
+    produtoId, nome, tam: v.tam, ...(v.modelo ? { modelo: v.modelo } : {}), tipo: d > 0 ? 'entrada' : 'saida', qtd: Math.abs(d),
+    preco: 0, custo, data: Date.now(), obs: antes ? 'Ajuste no cadastro' : 'Estoque inicial'
   });
+  depois.variacoes.forEach((v) => {
+    const old = antes?.variacoes.find((o) => mesmaVar(o, v.tam, v.modelo))?.qtd || 0;
+    const d = v.qtd - old;
+    if (d !== 0) mov(v, d);
+  });
+  // com versões: tamanho que saiu (ou mudou de versão) com estoque vira saída, para o histórico fechar.
+  // Produto sem versão continua como sempre: tirar um tamanho não lança nada.
+  const comVersao = (x) => !!x?.variacoes?.some((v) => v.modelo);
+  if (antes && (comVersao(antes) || comVersao(depois)))
+    antes.variacoes.forEach((o) => { if (o.qtd > 0 && !depois.variacoes.some((v) => mesmaVar(v, o.tam, o.modelo))) mov(o, -o.qtd); });
   return movs;
 }
 
 /* ---------------- modo demonstração ---------------- */
-function demoApi() {
+function demoApi({ seedDemo, pedidosDemo, rastreioDemo }) {
   const KEY = 'b13-demo-v1';
   let s;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch { s = null; }
@@ -53,7 +86,7 @@ function demoApi() {
   function aplicarMov(m) {
     const p = s.produtos[m.produtoId];
     if (!p) return;
-    const v = p.variacoes.find((x) => x.tam === m.tam);
+    const v = p.variacoes.find((x) => mesmaVar(x, m.tam, m.modelo));
     if (v) v.qtd += sinal(m.tipo) * m.qtd;
     if (m.tipo === 'venda') p.vendidos = Math.max(0, (p.vendidos || 0) + m.qtd);
   }
@@ -63,6 +96,7 @@ function demoApi() {
     async config() { return s.config; },
     async produtos() { return Object.values(s.produtos); },
     async fotos(p) { return (p.fotoIds || []).map((id) => ({ id, ...s.fotos[id] })).filter((f) => f.full); },
+    async capa(id) { return s.produtos[id]?.thumb || ''; }, // demonstração não tem capaV: usa a miniatura
     async contar(id, campo) { s.stats[id] = s.stats[id] || { views: 0, whats: 0 }; s.stats[id][campo]++; salvar(); },
 
     onAuth(cb) { ouvintes.push(cb); cb(user); },
@@ -140,18 +174,35 @@ function demoApi() {
   };
 }
 
+/* ---------------- capa da vitrine ---------------- */
+// Decide a capa de um cadastro. Devolve { v, img } (capa nova), { v } (mantém a capa que já existe),
+// { thumb } (não deu para gerar a capa: guarda a miniatura, como antes) ou {} (produto sem foto).
+export async function capaDoCadastro(antes, fotos, gerar = capaDe, agora = Date.now) {
+  const f0 = fotos[0];
+  if (!f0) return {};
+  const mesma = !!f0.id && f0.id === antes?.fotoIds?.[0];
+  if (mesma && antes?.capaV) return { v: antes.capaV };
+  const src = f0.thumb || f0.full;
+  if (src) { try { const img = await gerar(src); if (img) return { v: agora(), img }; } catch {} }
+  return { thumb: (mesma && antes?.thumb) || f0.thumb || '' };
+}
+
 /* ---------------- Firebase ---------------- */
 async function firebaseApi() {
   const V = '10.12.2';
   const base = `https://www.gstatic.com/firebasejs/${V}/`;
-  const [A, U, F] = await Promise.all([
-    import(base + 'firebase-app.js'),
-    import(base + 'firebase-auth.js'),
-    import(base + 'firebase-firestore.js')
-  ]);
-  const app = A.initializeApp(FB_CFG);
-  const auth = U.getAuth(app);
+  // a vitrine só precisa do app e do Firestore. O login (firebase-auth.js, ~100 KB) desce só quando alguém
+  // chama onAuth/entrar/entrarGoogle/sair/token (painel e etiqueta). O Firestore passa a usar o login
+  // assim que o Auth é registrado no mesmo app.
+  const [A, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js')]);
+  const app = A.initializeApp(EMULADOR ? { ...FB_CFG, projectId: 'demo-b13' } : FB_CFG);
   const db = F.getFirestore(app);
+  if (EMULADOR) F.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  let U, auth, carregandoAuth;
+  const comAuth = () => (carregandoAuth ||= import(base + 'firebase-auth.js').then((m) => {
+    U = m; auth = U.getAuth(app);
+    if (EMULADOR) U.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  }));
   const { doc, collection, getDoc, getDocs, setDoc, deleteDoc, writeBatch, runTransaction, increment, query, where } = F;
 
   const lista = async (nome) => (await getDocs(collection(db, nome))).docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -159,23 +210,45 @@ async function firebaseApi() {
 
   return {
     modo: 'firebase',
-    async config() {
-      const d = await getDoc(doc(db, 'config', 'loja'));
-      return { ...LOJA_PADRAO, ...(d.exists() ? d.data() : {}) };
+    // op.cache (só a vitrine): devolve a cópia do aparelho na hora e chama op.aoMudar(fresco) se mudar
+    // (assets/cache.js). O painel sempre lê do banco.
+    async config(op = {}) {
+      const ler = async () => { const d = await getDoc(doc(db, 'config', 'loja')); return d.exists() ? d.data() : {}; };
+      const junta = (c) => ({ ...LOJA_PADRAO, ...c });
+      if (!op.cache) return junta(await ler());
+      return junta(await comCache({ chave: 'b13-cfg-v1', buscar: ler, aoMudar: op.aoMudar && ((c) => op.aoMudar(junta(c))) }));
     },
-    async produtos() { return lista('produtos'); },
+    async produtos(op = {}) {
+      if (!op.cache) return lista('produtos');
+      return comCache({ chave: 'b13-cat-v1', buscar: () => lista('produtos'), limpar: catalogoSemFotos, precisaRede: temSemCapa, aoMudar: op.aoMudar });
+    },
     async fotos(p) {
       const ds = await Promise.all((p.fotoIds || []).map((id) => getDoc(doc(db, 'fotos', id))));
       return ds.filter((d) => d.exists()).map((d) => ({ id: d.id, ...d.data() }));
+    },
+    // capa leve da vitrine (capas/{produtoId}); assets/capas.js chama só quando o card chega perto da tela
+    async capa(id) { const d = await getDoc(doc(db, 'capas', id)); return d.exists() ? d.data().img || '' : ''; },
+    // migração (painel > Loja > Otimizar fotos da vitrine). lote: até 20 [{ id, img }].
+    // 1º grava as capas; só depois de confirmada essa gravação o produto ganha capaV e perde o thumb antigo.
+    async gravarCapas(lote) {
+      if (!lote.length) return;
+      if (lote.length > 20) throw new Error('No máximo 20 capas por lote');
+      const v = Date.now();
+      const bc = writeBatch(db);
+      lote.forEach(({ id, img }) => bc.set(doc(db, 'capas', id), { img, v }));
+      await bc.commit();
+      const bp = writeBatch(db);
+      lote.forEach(({ id }) => bp.update(doc(db, 'produtos', id), { capaV: v, thumb: F.deleteField() }));
+      await bp.commit();
     },
     async contar(id, campo) {
       try { await setDoc(doc(db, 'stats', id), { [campo]: increment(1) }, { merge: true }); } catch {}
     },
 
-    onAuth(cb) { U.onAuthStateChanged(auth, cb); },
-    entrar(email, senha) { return U.signInWithEmailAndPassword(auth, email, senha); },
-    entrarGoogle() { return U.signInWithPopup(auth, new U.GoogleAuthProvider()); },
-    sair() { return U.signOut(auth); },
+    onAuth(cb) { comAuth().then(() => U.onAuthStateChanged(auth, cb)); },
+    async entrar(email, senha) { await comAuth(); return U.signInWithEmailAndPassword(auth, email, senha); },
+    async entrarGoogle() { await comAuth(); return U.signInWithPopup(auth, new U.GoogleAuthProvider()); },
+    async sair() { await comAuth(); return U.signOut(auth); },
 
     async privados() { return mapa('priv'); },
     async stats() { return mapa('stats'); },
@@ -193,8 +266,12 @@ async function firebaseApi() {
         return fr.id;
       });
       (antes?.fotoIds || []).filter((f) => !fotoIds.includes(f)).forEach((f) => b.delete(doc(db, 'fotos', f)));
-      const prod = { ...dados, fotoIds, thumb: fotos[0]?.thumb || '', criadoEm: antes?.criadoEm || Date.now() };
+      // capa leve em capas/{id}, no mesmo lote. O produto guarda só capaV (quando a capa foi salva) e não leva mais thumb.
+      const capa = await capaDoCadastro(antes, fotos);
+      const prod = { ...dados, fotoIds, criadoEm: antes?.criadoEm || Date.now(), ...(capa.v ? { capaV: capa.v } : {}), ...(capa.thumb ? { thumb: capa.thumb } : {}) };
       delete prod.id;
+      if (capa.img) b.set(doc(db, 'capas', ref.id), { img: capa.img, v: capa.v });
+      else if (!capa.v) b.delete(doc(db, 'capas', ref.id));
       b.set(ref, prod);
       b.set(doc(db, 'priv', ref.id), { custo });
       ajustesDoCadastro(antes, prod, ref.id, prod.nome, custo).forEach((m) => b.set(doc(collection(db, 'movimentos')), m));
@@ -205,7 +282,7 @@ async function firebaseApi() {
       const snap = await getDoc(doc(db, 'produtos', id));
       const b = writeBatch(db);
       (snap.data()?.fotoIds || []).forEach((f) => b.delete(doc(db, 'fotos', f)));
-      ['produtos', 'priv', 'stats'].forEach((c) => b.delete(doc(db, c, id)));
+      ['produtos', 'priv', 'stats', 'capas'].forEach((c) => b.delete(doc(db, c, id)));
       await b.commit();
     },
     async registrar(m, inverter = false) {
@@ -214,7 +291,7 @@ async function firebaseApi() {
         const snap = await t.get(ref);
         if (snap.exists()) {
           const variacoes = snap.data().variacoes.map((v) =>
-            v.tam === m.tam ? { ...v, qtd: v.qtd + sinal(m.tipo) * m.qtd * (inverter ? -1 : 1) } : v);
+            mesmaVar(v, m.tam, m.modelo) ? { ...v, qtd: v.qtd + sinal(m.tipo) * m.qtd * (inverter ? -1 : 1) } : v);
           const extra = m.tipo === 'venda' ? { vendidos: Math.max(0, (snap.data().vendidos || 0) + m.qtd * (inverter ? -1 : 1)) } : {};
           t.update(ref, { variacoes, ...extra });
         }
@@ -240,7 +317,7 @@ async function firebaseApi() {
     async salvarCupom(c) { await setDoc(doc(db, 'cupons', c.codigo), { pct: c.pct, ativo: c.ativo !== false, criadoEm: c.criadoEm || Date.now() }); },
     async excluirCupom(codigo) { await deleteDoc(doc(db, 'cupons', codigo)); },
     async salvarRemetente(r) { await setDoc(doc(db, 'interno', 'remetente'), r); },
-    async token() { return auth.currentUser?.getIdToken(); },
+    async token() { await comAuth(); await auth.authStateReady(); return auth.currentUser?.getIdToken(); },
     // rastreio do site (regras: só soma +1, no máximo 4 contadores por vez)
     async somar(chaves) {
       try { await setDoc(doc(db, 'dias', diaDe()), Object.fromEntries(chaves.slice(0, 4).map((k) => [k, increment(1)])), { merge: true }); } catch {}
@@ -269,10 +346,20 @@ export function opcoesLocais(cfg, cep, subtotal) {
   const ops = [];
   const gratis = Number(cfg.freteGratisAcima) > 0 && subtotal >= Number(cfg.freteGratisAcima);
   if (cfg.retirada) ops.push({ id: 'retirada', tipo: 'retirada', nome: 'Retirar na loja', preco: 0, detalhe: cfg.enderecoRetirada || 'Combine o horário pelo WhatsApp' });
-  const prefixos = String(cfg.cepsLocais || '').split(',').map(soDigitos).filter(Boolean);
-  if (cfg.entregaLocal && prefixos.some((p) => soDigitos(cep).startsWith(p)))
+  // cepsLocais: começos de CEP e faixas, separados por vírgula ou ponto e vírgula (assets/cep.js)
+  if (cfg.entregaLocal && cepNaLista(cfg.cepsLocais, cep))
     ops.push({ id: 'local', tipo: 'local', nome: `Entrega em ${cfg.cidade || 'sua cidade'}`, preco: gratis ? 0 : Number(cfg.valorEntregaLocal) || 0, detalhe: 'Entrega da própria loja' });
   return ops;
+}
+// Opção de entrega que já vem marcada no checkout. CEP com entrega local: a entrega da loja
+// (se ela não existir, a retirada). Fora da cidade: a transportadora mais barata. Nunca a mais cara.
+export function freteInicial(opcoes) {
+  const l = Array.isArray(opcoes) ? opcoes : [];
+  if (!l.length) return '';
+  const local = l.find((o) => o.tipo === 'local');
+  if (local) return local.id;
+  const transp = l.filter((o) => o.tipo === 'transportadora').sort((a, b) => (Number(a.preco) || 0) - (Number(b.preco) || 0));
+  return (transp[0] || l.find((o) => o.tipo === 'retirada') || l[0]).id;
 }
 // CPF do cliente vai na etiqueta. Mesma regra em servidor/worker.js.
 export function cpfValido(c) {
@@ -349,13 +436,30 @@ export const precoComPers = (base, pers, i) => Math.round((base + (i.pers?.nome 
 export const VERSOES = ['Torcedor', 'Jogador', 'Retrô', 'Feminina', 'Infantil'];
 export const codigoCupom = (t) => String(t || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
 export const STATUS_PEDIDO = {
-  aguardando: 'Aguardando pagamento', pago: 'Pago, a enviar', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado'
+  aguardando: 'Aguardando pagamento', pago: 'Pago, a enviar', pago_sem_estoque: 'Pago, sem estoque', pago_meio_divergente: 'Pago no cartão com preço de Pix', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado'
 };
+// status que contam como pago (mesma lista em servidor/worker.js)
+export const STATUS_PAGOS = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado', 'entregue'];
+// status travados que o lojista resolve com o cliente e libera no painel ("Resolvido: liberar para envio"):
+// o status volta para "pago" e a etiqueta do Melhor Envio fica liberada
+export const STATUS_LIBERAR = ['pago_sem_estoque', 'pago_meio_divergente'];
+
+// Parcelamento (decisão da loja): até 3x sem juros (a loja paga a taxa) e de 4x a 12x com juros
+// (o cliente paga a taxa da InfinitePay a partir da 4ª parcela). O servidor manda o mesmo 3 para a
+// InfinitePay (assured_installments). O valor dos juros vem da InfinitePay: o site não inventa número.
+export const PARC_SEM_JUROS = 3;
+export const PARC_MAX = 12;
+export const TXT_PARC = `até ${PARC_SEM_JUROS}x sem juros ou até ${PARC_MAX}x com juros`;
+// Frases escritas no painel (faixa do topo, benefícios): "12x sem juros" vira a regra certa,
+// para o site nunca prometer "sem juros" acima de 3x.
+export const ajustarJuros = (t) => String(t || '')
+  .replace(/(?:até\s+)?(\d{1,2})\s*x\s*sem\s*juros/gi, (m, n) => (Number(n) > PARC_SEM_JUROS ? TXT_PARC : m));
 
 /* ---------------- utilidades ---------------- */
 // dia no fuso do aparelho, ex.: 2026-11-23 (documento dias/{dia})
 export const diaDe = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-export const brl = (n) => (n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// Number(): valor que veio do banco como texto nunca vira HTML na tela
+export const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export const CATEGORIAS = [
   { id: 'camisa', nome: 'Camisas', um: 'Camisa' },
@@ -392,10 +496,12 @@ export const TAMANHOS = {
   tenis: ['33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45']
 };
 
-// Comprime a foto no próprio aparelho antes de salvar
-export function comprimir(file, max, q) {
+// Comprime a foto no próprio aparelho antes de salvar. file: arquivo (File/Blob) ou endereço da imagem (data:...).
+// tipo: 'image/jpeg' (padrão) ou 'image/webp'. O Safari devolve PNG quando pede WebP: aí sai JPEG com a mesma qualidade.
+export function comprimir(file, max, q, tipo = 'image/jpeg') {
   return new Promise((ok, erro) => {
     const img = new Image();
+    const src = typeof file === 'string' ? file : URL.createObjectURL(file);
     img.onload = () => {
       const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
@@ -405,13 +511,19 @@ export function comprimir(file, max, q) {
       g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height);
       g.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      ok(c.toDataURL('image/jpeg', q));
+      if (src !== file) URL.revokeObjectURL(src);
+      let url = c.toDataURL(tipo, q);
+      if (!url.startsWith('data:' + tipo)) url = c.toDataURL('image/jpeg', q);
+      ok(url);
     };
     img.onerror = erro;
-    img.src = URL.createObjectURL(file);
+    img.src = src;
   });
 }
+// Capa da vitrine (coleção capas/{produtoId}): 1ª foto com 400 px no lado maior, WebP qualidade 0,7
+// (cerca de 11 KB; uns 15 KB em base64). No Safari sai JPEG 0,7 com 400 px.
+export const CAPA_MAX = 400, CAPA_Q = 0.7;
+export const capaDe = (src) => comprimir(src, CAPA_MAX, CAPA_Q, 'image/webp');
 
 // Pílula que desliza até a aba ativa. A barra é redesenhada a cada troca, então a pílula
 // nasce na posição antiga (guardada por chave) e anima até a nova.

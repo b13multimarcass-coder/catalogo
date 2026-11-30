@@ -1,15 +1,32 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers } from './data.js';
-import { criar as criarServidor, buscarEndereco } from './servidor.js';
-import { criarRastreio } from './rastreio.js';
-import { ESCUDOS, BRASOES } from './escudos.js';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar } from './data.js?v=20261129n';
+import { prepararTurnstile } from './turnstile.js?v=20261129n';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129n';
+import { criarRastreio } from './rastreio.js?v=20261129n';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261129n';
+import { rodapeHtml } from './rodape.js?v=20261129n';
+// capaImg(p, attrs): capa leve (capas/{id}) que só carrega perto da tela; produto antigo usa o thumb
+import { capaImg, ligarCapas } from './capas.js?v=20261129n';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s) => document.querySelector(s);
+// dados frescos que chegarem antes de a vitrine terminar de montar esperam o fim deste arquivo
+let iniciado = false;
+const pendentes = [];
+const quandoPronto = (fn) => (...a) => (iniciado ? fn(...a) : pendentes.push(() => fn(...a)));
 const api = await abrir();
-const loja = await api.config();
-let produtos = (await api.produtos()).filter((p) => p.visivel !== false);
-const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), promo: false, q: '', ordem: '', col: null };
+ligarCapas((id) => api.capa(id));
+// segunda visita abre na hora: config e catálogo vêm da cópia do aparelho e o fresco chega por trás
+// (assets/cache.js). As duas buscas saem juntas na primeira visita.
+const [loja, catalogo] = await Promise.all([
+  api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) }),
+  api.produtos({ cache: true, aoMudar: quandoPronto(trocarProdutos) })
+]);
+let produtos = catalogo.filter((p) => p.visivel !== false);
+const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), modelos: new Set(), promo: false, q: '', ordem: '', col: null, meuTam: '' };
+// "Meu tamanho": só o tamanho, guardado na sessão do navegador (some ao fechar a aba). Nenhum dado pessoal.
+try { f.meuTam = String(sessionStorage.getItem('b13-meutam') || '').slice(0, 8); } catch {}
+const guardarMeuTam = (t) => { f.meuTam = t; try { t ? sessionStorage.setItem('b13-meutam', t) : sessionStorage.removeItem('b13-meutam'); } catch {} };
 let aba = 'inicio';
 const srv = criarServidor(api, loja, produtos);
 
@@ -17,8 +34,41 @@ const srv = criarServidor(api, loja, produtos);
 const camp = loja.campanha?.ativa && loja.campanha.alvo ? (() => { const [tipo, ...v] = loja.campanha.alvo.split(':'); return { ...loja.campanha, tipo, valor: v.join(':') }; })() : null;
 const naCampanha = (p) => !!camp && (camp.tipo === 'time' ? p.time === camp.valor : ligaDe(p) === camp.valor);
 // ordem: campanha, destaques, depois mais novos; esgotados no fim
-produtos.sort((a, b) => esgotado(a) - esgotado(b) || naCampanha(b) - naCampanha(a) || !!b.destaque - !!a.destaque || b.criadoEm - a.criadoEm);
+const ordenarProdutos = () => produtos.sort((a, b) => esgotado(a) - esgotado(b) || naCampanha(b) - naCampanha(a) || !!b.destaque - !!a.destaque || b.criadoEm - a.criadoEm);
+ordenarProdutos();
 const porId = (id) => produtos.find((p) => p.id === id);
+// Catálogo fresco chegou diferente da cópia do aparelho. Troca os dados no lugar (o mesmo array e os mesmos
+// objetos: servidor.js, sacola e a página aberta passam a ver o preço e o estoque novos) e redesenha.
+// No pagamento (finalizar/pedido) só atualiza os dados, sem mexer na tela.
+function trocarProdutos(novos) {
+  const velhos = new Map(produtos.map((p) => [p.id, p]));
+  const mudou = new Set();
+  const lista = novos.filter((p) => p.visivel !== false).map((n) => {
+    const o = velhos.get(n.id);
+    if (!o) { mudou.add(n.id); return n; }
+    if (JSON.stringify(o) !== JSON.stringify(n)) mudou.add(n.id);
+    Object.keys(o).forEach((k) => { if (!(k in n)) delete o[k]; });
+    return Object.assign(o, n);
+  });
+  produtos.splice(0, produtos.length, ...lista);
+  ordenarProdutos();
+  topVendidos = calcularTop();
+  favs = ler('b13-fav').filter(porId);
+  sacola = ler('b13-sacola').filter((i) => porId(i.id)); // peça nova que a cópia velha não tinha volta para a sacola
+  if (aba === 'finalizar' || aba === 'pedido') return;
+  const m = location.hash.match(/^#p\/(.+)$/);
+  if (m && $('#pagina').classList.contains('on') && mudou.has(decodeURIComponent(m[1]))) abrirProduto(decodeURIComponent(m[1]), true);
+  render();
+}
+// config fresca da loja: textos, Pix, WhatsApp e frete valem na hora; os recursos ligados no painel
+// (banner, campanha, selos...) entram na próxima abertura do site
+function trocarLoja(nova) {
+  Object.keys(loja).forEach((k) => { if (!(k in nova)) delete loja[k]; });
+  Object.assign(loja, nova);
+  if (aba === 'finalizar' || aba === 'pedido') return;
+  $('#rodape').innerHTML = rodapeHtml(loja);
+  render();
+}
 const rs = criarRastreio(api, porId);
 const emPromo = (p) => p.promo && p.promo < p.preco;
 
@@ -33,9 +83,9 @@ const salvarSacola = (novo) => {
   gravar('b13-sacola', sacola); desenharAbas(); rs.sacola(sacola, novo);
   const b = document.getElementById('pgSacN'); if (b) { b.textContent = nSacola(); b.hidden = !nSacola(); }
 };
-const estoqueDe = (p, tam) => (p.esgotadoManual ? 0 : p.variacoes.find((v) => v.tam === tam)?.qtd || 0);
 
 document.title = `${loja.nome} | Catálogo`;
+$('#rodape').innerHTML = rodapeHtml(loja); // links, endereço, horário e CNPJ do painel (vazio não aparece)
 $('#btnBusca').innerHTML = ico('busca');
 $('#qx').innerHTML = ico('fechar', 18);
 
@@ -49,22 +99,23 @@ function toast(t) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove('on'), 1800);
 }
-// Pix e parcelas (painel > Loja > Pagamento)
+// Pix (painel > Loja > Pagamento) e parcelas (regra fixa da loja em data.js: até 3x sem juros, até 12x com juros)
 const pixPct = () => Math.min(30, Math.max(0, Number(loja.pixDesconto) || 0));
-const nParc = () => Math.min(12, Math.max(1, Number(loja.parcelasMax) || 12));
-const semJuros = () => Math.min(nParc(), Number(loja.parcelasSemJuros) || 0);
 const noPix = (v) => Math.round(v * (100 - pixPct())) / 100;
-const parcTxt = (v) => (semJuros() > 1 ? `${semJuros()}x de ${brl(v / semJuros())} sem juros` : `em até ${nParc()}x no cartão`);
-const totalEst = (p) => (p.esgotadoManual ? 0 : p.variacoes.reduce((t, v) => t + Math.max(0, v.qtd), 0));
-const ultimas = (p) => escassez && !esgotado(p) && totalEst(p) <= 3;
+// só a parcela sem juros mostra valor; o valor com juros depende da taxa da InfinitePay
+const parcTxt = (v, longo) => (longo
+  ? `${PARC_SEM_JUROS}x de ${brl(v / PARC_SEM_JUROS)} sem juros<br>ou até ${PARC_MAX}x com juros`
+  : `até ${PARC_SEM_JUROS}x sem juros ou ${PARC_MAX}x com juros`); // precoHtml põe o 'em' na frente
 // mais vendidos: os 6 primeiros com 2 ou mais vendas
-const topVendidos = new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
-const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : ultimas(p) ? '<span class="tag">Últimas unidades</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
-function precoHtml(p, base = precoAtual(p)) {
+const calcularTop = () => new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
+let topVendidos = calcularTop();
+const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
+// longo: página do produto (mostra o valor da parcela sem juros); curto: cards, carrinho e folha
+function precoHtml(p, base = precoAtual(p), longo = false) {
   const de = emPromo(p) && base === precoAtual(p) ? `<s>${brl(p.preco)}</s>` : '';
   const cls = emPromo(p) ? 'pr' : '';
-  if (!pixPct()) return `<div class="preco"><span class="${cls}">${brl(base)}</span>${de}</div><div class="parc">${parcTxt(base)}</div>`;
-  return `<div class="preco"><span class="${cls} vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix</small>${de}</div><div class="parc">ou ${brl(base)} ${semJuros() > 1 ? 'em ' + parcTxt(base) : parcTxt(base)}</div>`;
+  if (!pixPct()) return `<div class="preco"><span class="${cls}">${brl(base)}</span>${de}</div><div class="parc">em ${parcTxt(base, longo)}</div>`;
+  return `<div class="preco"><span class="${cls} vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix</small>${de}</div><div class="parc">ou ${brl(base)} em ${parcTxt(base, longo)}</div>`;
 }
 const subDe = (p) => [CATEGORIAS.find((c) => c.id === p.categoria)?.um, p.time || p.marca, p.categoria === 'camisa' ? p.versao : ''].filter(Boolean).join(' · ');
 const SELO = `<div class="selo">${ico('cadeado', 18)}<span><b>Pagamento seguro</b> · Pix e cartão pela InfinitePay</span></div>`;
@@ -96,7 +147,6 @@ function selosCard(p) {
   if (esgotado(p)) return '';
   const l = [];
   if (comboSelo && comboVale(p)) l.push(`<span class="sl combo">${esc(rotuloFaixa(comboSelo))}</span>`);
-  if (tem('pixSelo') && pixPct()) l.push(`<span class="sl pix">${pixPct()}% OFF no Pix</span>`);
   if (prontaEntrega) l.push('<span class="sl">Pronta entrega</span>');
   return l.length ? `<div class="selos">${l.join('')}</div>` : '';
 }
@@ -114,12 +164,27 @@ function extrasCard(p) {
   if (!CARTAO) return '';
   const off = emPromo(p) && !esgotado(p) ? Math.round((1 - p.promo / p.preco) * 100) : 0;
   const on = favs.includes(p.id);
-  return `${off > 0 ? `<span class="off">-${off}%</span>` : ''}<button class="fav-c ${on ? 'on' : ''}" data-favc="${p.id}" aria-label="Favoritar" aria-pressed="${on}">${ico('coracao', 19)}</button>`;
+  return `${off > 0 ? `<span class="off">-${off}%</span>` : ''}<button class="fav-c ${on ? 'on' : ''}" data-favc="${esc(p.id)}" aria-label="Favoritar" aria-pressed="${on}">${ico('coracao', 19)}</button>`;
 }
+// preço do card: o do Pix aparece uma vez só (preço grande + "no Pix"); embaixo, uma linha curta de parcelas
+function precoCard(p) {
+  const base = precoAtual(p);
+  const de = emPromo(p) ? `<s>${brl(p.preco)}</s>` : '';
+  const parc = `${PARC_SEM_JUROS}x de ${brl(base / PARC_SEM_JUROS)} sem juros`;
+  if (!pixPct()) return `<div class="preco"><span class="${emPromo(p) ? 'pr' : ''}">${brl(base)}</span>${de}</div><div class="parc">${parc}</div>`;
+  // selo do Pix ligado no painel: entra junto do "no Pix", sem repetir o Pix em outra linha
+  const selo = tem('pixSelo') ? ` <b class="pix-off">${pixPct()}% off</b>` : '';
+  return `<div class="preco"><span class="vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix${selo}</small>${de}</div><div class="parc">ou ${parc}</div>`;
+}
+// produto com versões (chuteira Futsal, Society, Campo): linha pequena só com as versões que têm estoque
+const versoesCard = (p) => {
+  const l = (Array.isArray(p.modelos) ? p.modelos : []).filter((m) => m && !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0));
+  return l.length ? `<div class="vers-c">${l.map(esc).join(' · ')}</div>` : '';
+};
 function card(p) {
-  return `<a class="card ${esgotado(p) ? 'esg' : ''}" href="#p/${p.id}">
-    <div class="ph"><img src="${p.thumb}" alt="${esc(p.nome)}" loading="lazy">${extrasCard(p)}</div>
-    <div class="info">${tagDe(p)}<div class="nome">${esc(p.nome)}</div><div class="sub">${esc(subDe(p))}</div>${precoHtml(p)}${selosCard(p)}</div></a>`;
+  return `<a class="card ${esgotado(p) ? 'esg' : ''}" href="#p/${esc(p.id)}">
+    <div class="ph">${capaImg(p, 'alt="" loading="lazy"')}${extrasCard(p)}</div>
+    <div class="info"><div class="nome">${esc(p.nome)}</div>${versoesCard(p)}${precoCard(p)}${tagDe(p) ? `<div class="tag-l">${tagDe(p)}</div>` : ''}${selosCard(p)}</div></a>`;
 }
 
 // coração do cartão: favorita sem abrir o produto
@@ -136,6 +201,7 @@ document.addEventListener('click', (e) => {
   if (aba === 'favoritos' && !$('#pagina').classList.contains('on')) render();
 }, true);
 
+const temNoTamanho = (p, t) => !p.esgotadoManual && p.variacoes.some((v) => v.tam === t && v.qtd > 0);
 const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function filtrar(ignorar) {
   const q = norm(f.q);
@@ -144,11 +210,14 @@ function filtrar(ignorar) {
     if (q && !norm(`${p.nome} ${p.time} ${p.marca}`).includes(q)) return false;
     if (f.col && !f.col.termos.some((t) => norm(`${p.nome} ${p.time} ${p.descricao || ''}`).includes(norm(t)))) return false;
     if (ignorar === 'tudo') return true;
+    if (f.meuTam && !temNoTamanho(p, f.meuTam)) return false;
     if (f.promo && !emPromo(p)) return false;
     if (ignorar !== 'tam' && f.tams.size && !p.variacoes.some((v) => f.tams.has(v.tam) && v.qtd > 0 && !p.esgotadoManual)) return false;
     if (ignorar !== 'time' && f.times.size && !f.times.has(p.time)) return false;
     if (ignorar !== 'liga' && f.ligas.size && !f.ligas.has(ligaDe(p))) return false;
     if (ignorar !== 'versao' && f.versoes.size && !f.versoes.has(p.versao)) return false;
+    // versão da chuteira (modelo): precisa ter estoque na versão (e no tamanho marcado, se tiver filtro de tamanho)
+    if (f.modelos.size && !p.variacoes.some((v) => f.modelos.has(v.modelo) && v.qtd > 0 && !p.esgotadoManual && (ignorar === 'tam' || !f.tams.size || f.tams.has(v.tam)))) return false;
     return true;
   });
 }
@@ -161,8 +230,8 @@ function ordenar(l) {
   if (o === 'novos') return [...l].sort((a, b) => fim(a) - fim(b) || b.criadoEm - a.criadoEm);
   return l;
 }
-const nFiltros = () => f.tams.size + f.times.size + f.ligas.size + f.versoes.size + (f.promo ? 1 : 0) + (f.col ? 1 : 0);
-const zerarFiltros = () => { f.col = null; f.cat = ''; f.promo = false; f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); };
+const nFiltros = () => f.tams.size + f.times.size + f.ligas.size + f.versoes.size + f.modelos.size + (f.promo ? 1 : 0) + (f.col ? 1 : 0) + (f.meuTam ? 1 : 0);
+const zerarFiltros = () => { f.col = null; f.cat = ''; f.promo = false; f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.modelos.clear(); };
 // ligas que têm produto, na ordem da lista (Brasileirão primeiro)
 const ligasDe = (lista) => { const tem = new Set(lista.map(ligaDe).filter(Boolean)); return LIGAS.filter((l) => tem.has(l)); };
 
@@ -210,7 +279,7 @@ const TELAS = {
 };
 function desenharAbas() {
   const n = sacola.reduce((s, i) => s + i.qtd, 0);
-  const vis = aba === 'finalizar' || aba === 'pedido' ? 'sacola' : aba;
+  const vis = aba === 'finalizar' || aba === 'pedido' ? 'sacola' : aba === 'trocas' ? 'loja' : aba;
   $('#abas').innerHTML = Object.entries(TELAS)
     .map(([id, t]) => `<button data-aba="${id}" class="${vis === id ? 'on' : ''}" ${vis === id ? 'aria-current="page"' : ''}>${ico(t.ico, 25)}${t.nome}${id === 'sacola' && n ? `<span class="badge-n">${n}</span>` : ''}</button>`)
     .join('');
@@ -235,10 +304,12 @@ function irPara(t) {
 // anima a entrada só quando muda a tela ou o filtro (não a cada letra digitada na busca)
 let chaveTela = '';
 function render() {
-  const chave = [aba, f.cat, f.promo, f.ordem, [...f.tams], [...f.times], [...f.ligas], [...f.versoes], pd.carregando].join('|');
+  const chave = [aba, f.cat, f.promo, f.ordem, f.meuTam, [...f.tams], [...f.times], [...f.ligas], [...f.versoes], [...f.modelos], pd.carregando].join('|');
   $('#tela').classList.toggle('anima', chave !== chaveTela);
   chaveTela = chave;
   document.body.classList.toggle('fundo', aba === 'inicio');
+  // checkout no celular: some a barra de abas e entra a barra fixa com o total e o botão de pagar
+  document.body.classList.toggle('no-ck', aba === 'finalizar' && sacola.length > 0);
   desenharMenu();
   desenharAbas();
   const tela = $('#tela');
@@ -248,6 +319,7 @@ function render() {
   else if (aba === 'sacola') tela.innerHTML = telaSacola();
   else if (aba === 'finalizar') tela.innerHTML = telaFinalizar();
   else if (aba === 'pedido') tela.innerHTML = telaPedido();
+  else if (aba === 'trocas') tela.innerHTML = telaTrocas();
   else tela.innerHTML = telaLoja();
   if (aba === 'inicio') ligarHero();
 }
@@ -257,11 +329,11 @@ function telaInicio() {
   const daCamp = produtos.filter((p) => naCampanha(p) && !esgotado(p));
   const linkCamp = camp ? `#comprar/${camp.tipo}/${encodeURIComponent(camp.valor)}` : '';
   const slideCamp = camp && daCamp.length ? `<a class="slide camp" href="${linkCamp}">
-      <div class="camp-fotos">${daCamp.slice(0, 3).map((p, i) => `<img src="${p.thumb}" alt="" style="--i:${i}">`).join('')}</div>
+      <div class="camp-fotos">${daCamp.slice(0, 3).map((p, i) => capaImg(p, `alt="" style="--i:${i}"`)).join('')}</div>
       <div class="camp-txt"><small>${camp.tipo === 'liga' ? esc(camp.valor) : 'Campanha'}</small><b>${esc(camp.titulo || (camp.tipo === 'time' ? `Semana ${camp.valor}` : camp.valor))}</b>${camp.texto ? `<p>${esc(camp.texto)}</p>` : ''}
         <div class="camp-acoes"><i>Ver as peças</i>${camp.cupom ? `<span class="camp-cupom">Cupom <b>${esc(camp.cupom)}</b></span>` : ''}</div></div></a>` : '';
   const linkBanner = BANNER && /^#[\w/%.-]*$/.test(BANNER.link || '') ? BANNER.link : '#comprar';
-  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${fotoBanner || ''}" alt=""><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
+  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || '')}" alt=""><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
   if (BANNER && fotoBanner === null) {
     fotoBanner = '';
     api.fotosLoja([BANNER.fotoId]).then(([f]) => { fotoBanner = f?.full || ''; document.querySelectorAll('.banner-img').forEach((i) => (i.src = fotoBanner)); }).catch(() => {});
@@ -270,18 +342,19 @@ function telaInicio() {
     ...(slideBanner ? [slideBanner] : []),
     ...(slideCamp ? [slideCamp] : []),
     `<a class="slide marca-s" href="#comprar"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}"><p>${esc(loja.slogan || '')}</p><i>Ver o catálogo</i></a>`,
-    ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${p.id}"><img src="${p.thumb}" alt=""><div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
+    ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${esc(p.id)}">${capaImg(p)}<div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
   ];
   const capa = (cat) => produtos.find((p) => p.categoria === cat && p.destaque && !esgotado(p)) || produtos.find((p) => p.categoria === cat);
   const promo = produtos.find((p) => emPromo(p) && !esgotado(p));
-  const blocos = catsComProduto().map((c) => `<a class="bloco" href="#comprar/${c.id}"><img src="${capa(c.id).thumb}" alt=""><b>${c.nome}</b></a>`);
-  if (promo) blocos.push(`<a class="bloco promo" href="#comprar/promo"><img src="${promo.thumb}" alt=""><b>Promoções</b></a>`);
+  const blocos = catsComProduto().map((c) => `<a class="bloco" href="#comprar/${c.id}">${capaImg(capa(c.id))}<b>${c.nome}</b></a>`);
+  if (promo) blocos.push(`<a class="bloco promo" href="#comprar/promo">${capaImg(promo)}<b>Promoções</b></a>`);
   const novos = produtos.filter((p) => !esgotado(p)).sort((a, b) => b.criadoEm - a.criadoEm).slice(0, 8);
   const altas = produtos.filter((p) => !esgotado(p) && p.destaque && !(slideCamp && naCampanha(p))).slice(0, 8);
   const times = [...new Set(produtos.map((p) => p.time).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const ligas = ligasDe(produtos);
   const faixa = (t, lista, link) => (lista.length ? `<section class="faixa"><h2>${t}<a href="${link}">Ver tudo</a></h2><div class="trilho">${lista.map(card).join('')}</div></section>` : '');
   return `
+    <h1 class="sr">${esc(loja.nome)}</h1>
     <div class="hero" id="hero">${slides.join('')}</div>
     <div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>
     ${escudosHtml()}
@@ -323,7 +396,7 @@ function timesCorpo(todos = dadosTimes(), ligas = LIGAS.filter((l) => todos.some
   const aba = (v, rot, n) => `<button class="lg ${ligaTimes === v ? 'on' : ''}" data-ligat="${esc(v)}">${brasaoDe(v)}${esc(rot)}${n ? `<small>${n}</small>` : ''}</button>`;
   return `<nav class="lg-t" aria-label="Ligas">${aba('top', 'Mais procurados')}${ligas.map((l) => aba(l, l, todos.filter((t) => t.liga === l).length)).join('')}</nav>
     <div class="tm-g">${lista.map((t) => `<a class="tm" href="#comprar/time/${encodeURIComponent(t.time)}">
-      <span class="tm-f"><img src="${t.capa.thumb}" alt="" loading="lazy">${t.promo ? '<i class="tm-pr">Promo</i>' : ''}</span>
+      <span class="tm-f">${capaImg(t.capa, 'alt="" loading="lazy"')}${t.promo ? '<i class="tm-pr">Promo</i>' : ''}</span>
       <span class="tm-n"><span class="tm-e">${escudoDe(t.time)}</span><b>${esc(t.time)}</b></span><small>${t.n} ${t.n === 1 ? 'peça' : 'peças'} · a partir de <em>${brl(pixPct() ? noPix(t.min) : t.min)}</em>${pixPct() ? ' no Pix' : ''}</small></a>`).join('')}</div>
     ${ligaTimes !== 'top' ? `<a class="btn sec tm-mais" href="#comprar/liga/${encodeURIComponent(ligaTimes)}">Ver todas as camisas ${ligaTimes === 'Seleções' ? 'de seleções' : `da ${esc(ligaTimes)}`}</a>` : ''}`;
 }
@@ -382,7 +455,7 @@ function beneficiosItens() {
     ['setas', t.troca || (tem('trocas') ? V.trocas.texto : '')],
     ['pix', t.pix || (pixPct() ? `${pixPct()}% de desconto no Pix` : 'Pix com aprovação na hora')],
     ['caminhao', t.frete || (meta ? `Frete grátis acima de ${brl(meta)}` : 'Enviamos para todo o Brasil')]
-  ].filter(([, x]) => x);
+  ].filter(([, x]) => x).map(([i, x]) => [i, ajustarJuros(x)]);
 }
 function beneficiosHtml(dentro) {
   if (!BEN) return '';
@@ -394,7 +467,7 @@ let fotoBanner = null;
 function escudoDe(time) {
   const id = ESC?.fotos?.[time];
   const src = (id && fotosEsc?.[id]) || (ESCUDOS[time] && 'assets/escudos/' + ESCUDOS[time]);
-  return src ? `<img src="${src}" alt="" loading="lazy">` : `<b>${esc(siglaTime(time))}</b>`;
+  return src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<b>${esc(siglaTime(time))}</b>`;
 }
 function escudosHtml() {
   if (!ESC) return '';
@@ -426,17 +499,17 @@ function cupomProdutoHtml(p) {
   const com = Math.round(precoAtual(p) * (100 - CUPOMP.pct)) / 100;
   return `<button class="cupom-p" data-cupomp>${ico('cupom', 20)}<span>Use o cupom <b>${esc(CUPOMP.codigo)}</b> e ganhe ${CUPOMP.pct}% OFF<small>Com ele sai por ${brl(com)}. Toque para copiar.</small></span></button>`;
 }
-const fotosProvaHtml = () => (fotosProva || []).map((f) => `<button class="pf" data-pf="${f.id}"><img src="${f.thumb}" alt="Foto de cliente" loading="lazy"></button>`).join('');
+const fotosProvaHtml = () => (fotosProva || []).map((f) => `<button class="pf" data-pf="${esc(f.id)}"><img src="${esc(f.thumb)}" alt="Foto de cliente" loading="lazy"></button>`).join('');
 function abrirFotoProva(id) {
   const f = (fotosProva || []).find((x) => x.id === id);
   if (!f) return;
-  $('#folha').innerHTML = `<div class="folha-h"><span></span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div><div class="folha-c"><img src="${f.full}" alt="" style="width:100%;border-radius:12px"></div>`;
+  $('#folha').innerHTML = `<div class="folha-h"><span></span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div><div class="folha-c"><img src="${esc(f.full)}" alt="" style="width:100%;border-radius:12px"></div>`;
   $('#folha').onclick = (e) => { if (e.target.closest('[data-fechar]')) fecharFiltros(); };
   $('#veu').classList.add('on'); $('#folha').classList.add('on');
 }
 // faixa de avisos no topo: as frases se alternam
 function ligarAvisos() {
-  const msgs = tem('faixa') ? (V.faixa.msgs || []).filter(Boolean) : [];
+  const msgs = tem('faixa') ? (V.faixa.msgs || []).filter(Boolean).map(ajustarJuros) : [];
   const el = $('#avisos');
   if (!el || !msgs.length) return;
   el.hidden = false;
@@ -467,7 +540,7 @@ function telaComprar() {
   const cats = [{ id: '', nome: 'Tudo' }, ...catsComProduto()];
   return `
     <div class="tit"><h1>${f.q ? 'Busca' : esc(rotuloSel())}</h1><p>${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}${n || f.q ? ` · <button data-limpar style="text-decoration:underline;color:var(--tx)">Limpar filtros</button>` : ''}</p></div>
-    <nav class="chips">${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
+    <nav class="chips"><button class="chip meu-tam ${f.meuTam ? 'on' : ''}" data-meutam aria-haspopup="dialog">${ico('regua', 16)} ${f.meuTam ? `Meu tamanho: <b>${esc(f.meuTam)}</b>` : 'Meu tamanho'}</button>${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
     ${ligasHtml()}
     <section class="grid">${lista.length ? lista.map(card).join('') : `<div class="vazio" style="grid-column:1/-1">Nada encontrado com esses filtros.</div>`}</section>`;
 }
@@ -508,6 +581,17 @@ function avisoProgressivo(conta, catFoco) {
 }
 // nome do desconto aplicado: "Cupom X (10%)", "Leve 3, pague 2" ou "Desconto por quantidade (10%)"
 const rotuloDesc = (conta) => { if (conta.regra === 'cupom') return `Cupom ${conta.cupom.codigo} (${conta.pct}%)`; const gs = (conta.grupos || []).filter((g) => g.faixa); const onde = gs.length ? ` em ${gs.map((g) => nomeCat(g.categoria, 2)).join(' e ')}` : ''; return (conta.faixa?.pague ? rotuloFaixa(conta.faixa) : `Desconto por quantidade (${conta.pct}%)`) + onde; };
+// aviso de entrega na cidade e retirada, montado só com o que está no painel (Loja > Entrega): sem valor fixo no código
+const brlCurto = (v) => brl(v).replace(/,00$/, '');
+function avisoLocal() {
+  const l = [];
+  if (loja.entregaLocal && String(loja.cepsLocais || '').trim()) {
+    const v = Number(loja.valorEntregaLocal) || 0;
+    l.push(`${loja.cidade ? `Entrega em ${esc(loja.cidade)}` : 'Entrega na cidade'} <b>${v ? brlCurto(v) : 'grátis'}</b>`);
+  }
+  if (loja.retirada) l.push(l.length ? 'retirada <b>grátis</b>' : 'Retirada <b>grátis</b> na loja');
+  return l.length ? `<div class="aviso-local">${ico('caminhao', 18)}<span>${l.join(' ou ')}</span></div>` : '';
+}
 const linhaTrocas = () => (tem('trocas') && V.trocas.texto ? `<div class="info-l">${ico('setas', 17)}<span>${esc(V.trocas.texto)}</span></div>` : '');
 const linhaPrazo = () => (tem('prazo') && V.prazo.texto ? `<div class="info-l">${ico('caixa', 17)}<span>${esc(V.prazo.texto)}</span></div>` : '');
 // sugestões: mesmo time, mesma liga, depois destaques
@@ -528,9 +612,9 @@ function telaSacola() {
     <div class="sac">
     <div class="itens">${sacola.map((i, k) => {
       const p = porId(i.id);
-      const max = estoqueDe(p, i.tam);
-      return `<div class="item"><a class="ph" href="#p/${p.id}"><img src="${p.thumb}" alt=""></a><div>
-        <div class="nm">${esc(p.nome)}</div><div class="sb">Tamanho ${esc(i.tam)}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
+      const max = estoqueDe(p, i.tam, i.modelo);
+      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}">${capaImg(p)}</a><div>
+        <div class="nm">${esc(p.nome)}</div><div class="sb">${esc(rotuloVar(i.tam, i.modelo))}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
         ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
         ${precoHtml(p, precoLinha(i))}
         <div class="rod"><div class="qtd"><button data-menos="${k}" aria-label="${i.qtd > 1 ? 'Diminuir' : 'Remover'}">${ico(i.qtd > 1 ? 'menos' : 'lixo', 18)}</button><span>${i.qtd}</span><button data-mais="${k}" aria-label="Aumentar" ${i.qtd >= max ? 'disabled' : ''}>${ico('mais', 18)}</button></div></div>
@@ -542,7 +626,8 @@ function telaSacola() {
       ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
       <div class="l t"><span>Total</span><span>${brl(total)}</span></div>
       ${pixPct() ? `<div class="l pixl"><span>No Pix</span><span>${brl(contaSacola('pix').total)}</span></div>` : ''}
-      <small>Calcule o frete e pague com Pix ou cartão em até ${nParc()}x. Se preferir, combine tudo pelo WhatsApp.</small>
+      <small>Calcule o frete e pague com Pix${pixPct() ? ` (${pixPct()}% off)` : ''} ou cartão: ${TXT_PARC}.</small>
+      ${avisoLocal()}
       <a class="btn" href="#finalizar">Finalizar compra</a>
       <button class="btn sec" data-pedir style="margin-top:10px">${icoWhats()} Pedir pelo WhatsApp</button>
       <button class="lnk" data-esvaziar>Esvaziar carrinho</button>
@@ -554,6 +639,7 @@ function telaSacola() {
 }
 function telaLoja() {
   return `
+    <h1 class="sr">${esc(loja.nome)}</h1>
     <div class="lojab">
       <div class="cab"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}">${loja.slogan ? `<p>${esc(loja.slogan)}</p>` : ''}</div>
       <a class="btn" href="${linkWhats('Olá! Vim pelo catálogo.')}" target="_blank" rel="noopener">${icoWhats()} Falar no WhatsApp</a>
@@ -567,6 +653,17 @@ function telaLoja() {
         <div><b>2</b><span>Peça direto pelo WhatsApp ou junte tudo no carrinho.</span></div>
         <div><b>3</b><span>Combine entrega e pagamento com a loja.</span></div>
       </div>
+      <a class="lnk-p" href="privacidade.html" style="text-align:center">Política de privacidade</a>
+    </div>`;
+}
+
+// trocas e devoluções (link do rodapé): o texto vem do painel (Recursos de venda > Trocas)
+function telaTrocas() {
+  const txt = tem('trocas') ? String(V.trocas.texto || '').trim() : '';
+  return `<div class="tit"><h1>Trocas e devoluções</h1></div>
+    <div class="lojab">
+      ${txt ? `<p style="white-space:pre-line;line-height:1.6">${esc(txt)}</p>` : '<p class="muted">Fale com a loja para combinar a troca.</p>'}
+      <a class="btn" href="${linkWhats('Olá! Quero falar sobre uma troca.')}" target="_blank" rel="noopener">${icoWhats()} Falar no WhatsApp</a>
     </div>`;
 }
 
@@ -574,8 +671,10 @@ function telaLoja() {
 const CK_KEY = 'b13-cliente';
 const ck = { cep: '', opcoes: null, freteId: '', carregando: false, erro: '', simulado: false, metodo: 'pix', cupom: null, cupomTxt: '', cupomErro: '', nome: '', telefone: '', cpf: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' };
 try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '', erroPag: '' }); } catch {}
-const CAMPOS_CK = ['cep', 'freteId', 'metodo', 'cupomTxt', 'nome', 'telefone', 'cpf', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+// o CPF não entra: fica só na memória enquanto a página está aberta (LGPD)
+const CAMPOS_CK = ['cep', 'freteId', 'freteCep', 'metodo', 'pixNoCheckout', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
 const salvarCk = () => gravar(CK_KEY, Object.fromEntries(CAMPOS_CK.map((k) => [k, ck[k]])));
+if (ck.cpf) { ck.cpf = ''; salvarCk(); } // apaga o CPF guardado por versões antigas do site
 const freteEscolhido = () => ck.opcoes?.find((o) => o.id === ck.freteId);
 const fmtCep = (c) => { const d = soDigitos(c); return d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5, 8) : d; };
 // preço de uma linha da sacola: produto (com promoção) + personalização
@@ -587,21 +686,27 @@ const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i, 
 const subtotalSacola = () => contaSacola().bruto;
 const detalheFrete = (o) => (o.tipo === 'transportadora' ? `${o.empresa ? o.empresa + ' · ' : ''}${o.prazo ? `até ${o.prazo} ${o.prazo === 1 ? 'dia útil' : 'dias úteis'}` : ''}` : o.detalhe || '');
 
+// % do Pix no checkout: 0 quando o Worker avisa que a InfinitePay não pode dar o desconto só no Pix
+// (sem a chave de API ele cobra o preço de cartão). Sem resposta do Worker (demonstração) vale o do painel.
+const pixCk = () => (ck.pixNoCheckout === false ? 0 : pixPct());
 function telaFinalizar() {
   if (!sacola.length) return telaSacola();
-  if (!pixPct()) ck.metodo = 'cartao';
+  if (!pixCk()) ck.metodo = 'cartao';
   const conta = contaSacola();
   const sub = conta.bruto;
   const pecas = conta.pecas;
   const op = freteEscolhido();
   const entrega = op && op.tipo !== 'retirada';
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
+  const totalFinal = conta.total + (op?.preco || 0);
+  const noPixTxt = ck.metodo === 'pix' && pixCk() ? ' no Pix' : '';
+  const cupomSugerido = camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : '';
   return `
     <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Carrinho</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
     <div class="fin">
       <section class="passo"><h2><b>1</b> Entrega</h2>
         ${barraFrete(sub)}
-        <div class="cep-l"><input data-ck="cep" id="ckCep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="Seu CEP" value="${esc(fmtCep(ck.cep))}"><button class="btn mini" data-cotar>Calcular</button></div>
+        <div class="cep-l"><input data-ck="cep" id="ckCep" aria-label="CEP de entrega" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="Seu CEP" value="${esc(fmtCep(ck.cep))}"><button class="btn mini" data-cotar>Calcular</button></div>
         <a class="lnk-p" href="https://buscacepinter.correios.com.br/app/endereco/index.php" target="_blank" rel="noopener">Não sei meu CEP</a>
         ${ck.carregando ? '<p class="muted" style="padding:14px 0">Calculando o frete…</p>' : ''}
         ${ck.erro ? `<p class="erro-ck">${esc(ck.erro)}</p>` : ''}
@@ -611,6 +716,7 @@ function telaFinalizar() {
           ${ck.simulado ? '<p class="muted" style="font-size:13px;margin-top:8px">Valores simulados (modo demonstração).</p>' : ''}` : ''}
       </section>
       <section class="passo"><h2><b>2</b> Seus dados</h2>
+        <p class="aviso-lgpd">Usamos seus dados só para entregar e falar sobre o pedido. Eles só são enviados quando você toca em Pagar ou em WhatsApp. <a href="privacidade.html">Política de privacidade</a></p>
         ${campo('nome', 'Nome completo', 'autocomplete="name"')}
         ${campo('telefone', 'WhatsApp com DDD', 'inputmode="tel" autocomplete="tel" placeholder="(73) 99999-9999"')}
         ${op?.tipo === 'transportadora' ? campo('cpf', 'CPF (vai na etiqueta de envio)', 'inputmode="numeric" maxlength="14" placeholder="000.000.000-00"') : ''}
@@ -623,30 +729,39 @@ function telaFinalizar() {
       <section class="passo"><h2><b>3</b> Pagamento</h2>
         ${ck.cupom
           ? `<div class="cupom-ok">${ico('check', 18)}<span>Cupom <b>${esc(ck.cupom.codigo)}</b> · ${ck.cupom.pct}% de desconto</span><button data-tirarcupom>Tirar</button></div>`
-          : `<div class="cep-l cupom-l"><input data-ck="cupomTxt" placeholder="Cupom de desconto" autocapitalize="characters" autocomplete="off" value="${esc(ck.cupomTxt || (camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : ''))}"><button class="btn sec mini" data-cupom>Aplicar</button></div>`}
+          : cupomAberto(cupomSugerido)
+          ? `<div class="cep-l cupom-l" id="cupomBox"><input data-ck="cupomTxt" aria-label="Cupom de desconto" placeholder="Cupom de desconto" autocapitalize="characters" autocomplete="off" value="${esc(ck.cupomTxt || cupomSugerido)}"><button class="btn sec mini" data-cupom>Aplicar</button></div>`
+          : `<button class="lnk-cupom" data-abrircupom aria-expanded="false" aria-controls="cupomBox">${ico('cupom', 18)} Tenho um cupom</button>`}
         ${ck.cupomErro ? `<p class="erro-ck" style="margin:6px 0 4px">${esc(ck.cupomErro)}</p>` : ''}
         ${ck.cupom && conta.regra === 'progressivo' ? `<p class="muted" style="font-size:13px;margin-top:6px">O combo (${esc(rotuloDesc(conta))}) dá mais desconto que o cupom, então vale ele. Os dois não somam.</p>` : ''}
-        ${pixPct() ? `<div class="opcoes metodos">
-          <label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixPct()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>
-          <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>Cartão de crédito</b><small>${semJuros() > 1 ? `até ${semJuros()}x sem juros` : `em até ${nParc()}x`}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
+        ${pixCk() ? `<div class="opcoes metodos">
+          <label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixCk()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>
+          <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>Cartão de crédito</b><small>${TXT_PARC}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
         </div>` : ''}
         <div class="l" style="margin-top:12px"><span>Produtos</span><span>${brl(sub)}</span></div>
         ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
         ${conta.descontoPix ? `<div class="l desc"><span>Desconto no Pix (${conta.pix}%)</span><span>− ${brl(conta.descontoPix)}</span></div>` : ''}
         <div class="l"><span>Frete</span><span>${op ? (op.preco ? brl(op.preco) : 'Grátis') : '—'}</span></div>
         <div class="l t"><span>Total</span><span>${brl(conta.total + (op?.preco || 0))}</span></div>
+        ${ck.metodo === 'pix' && pixCk() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto do Pix é aplicado na próxima tela, ao pagar no Pix. No cartão vale o preço de cartão.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
-        <button class="btn" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(conta.total + (op?.preco || 0))}${ck.metodo === 'pix' && pixPct() ? ' no Pix' : ''}</button>
+        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(totalFinal)}${noPixTxt}</button>
         ${SELO}
         <button class="btn sec" data-whatsfin style="margin-top:14px">${icoWhats()} Prefiro combinar pelo WhatsApp</button>
       </section>
+    </div>
+    <div class="ck-barra" role="region" aria-label="Total e pagamento">
+      <div class="ck-tot"><small>Total${noPixTxt}${op ? '' : ' sem frete'}</small><b>${brl(totalFinal)}</b></div>
+      <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>Pagar</button>
     </div>`;
 }
+// cupom recolhido atrás de "Tenho um cupom": abre sozinho quando já tem código digitado, sugerido ou com erro
+const cupomAberto = (sugerido) => !!(ck.cupomAberto || ck.cupomTxt || sugerido || ck.cupomErro);
 // frete: a cotação fica guardada por CEP + sacola (voltar à tela não espera de novo)
 // e o endereço (ViaCEP) é buscado ao mesmo tempo, sem atrasar as opções de entrega
 const cacheFrete = new Map();
-const chaveFrete = (cep) => cep + '|' + sacola.map((i) => `${i.id}~${i.tam}~${i.qtd}~${i.pers ? 1 : 0}`).join(',');
+const chaveFrete = (cep) => cep + '|' + sacola.map((i) => `${i.id}~${i.tam}~${i.qtd}~${i.pers ? 1 : 0}~${i.modelo || ''}`).join(',');
 function cotarCedo() { const cep = soDigitos(ck.cep); if (cep.length === 8 && sacola.length && !cacheFrete.has(chaveFrete(cep))) cacheFrete.set(chaveFrete(cep), srv.cotar(cep, sacola)); }
 async function cotarFrete() {
   const cep = soDigitos(ck.cep);
@@ -658,7 +773,11 @@ async function cotarFrete() {
   try {
     const r = await cacheFrete.get(chave);
     ck.opcoes = r.opcoes; ck.simulado = !!r.simulado;
-    if (!freteEscolhido()) ck.freteId = r.opcoes.length === 1 ? r.opcoes[0].id : (r.opcoes.find((o) => o.tipo === 'transportadora') || r.opcoes[0]).id;
+    // Worker sem a chave da InfinitePay: não oferece Pix com desconto (o link sai a preço de cartão)
+    ck.pixNoCheckout = r.pixNoCheckout === false ? false : undefined;
+    // CEP novo (ou escolha que não existe mais): marca a entrega local, ou a transportadora mais barata (assets/data.js)
+    if (!freteEscolhido() || ck.freteCep !== cep) ck.freteId = freteInicial(r.opcoes);
+    ck.freteCep = cep;
   } catch (e) { cacheFrete.delete(chave); ck.erro = e.message; ck.opcoes = null; }
   ck.carregando = false; salvarCk(); render();
 }
@@ -674,6 +793,8 @@ async function pagarAgora(b) {
     toast(msg); $(`[data-ck="${k}"]`)?.focus(); return;
   }
   ck.erroPag = '';
+  // LGPD: nome e WhatsApp só vão para a ficha do visitante depois desta ação explícita
+  rs.contato(ck.nome, ck.telefone);
   b.disabled = true; b.textContent = 'Abrindo o pagamento…';
   try {
     const r = await srv.pagar({
@@ -692,7 +813,6 @@ $('#tela').addEventListener('input', (e) => {
   const k = e.target.dataset.ck;
   if (!k) return;
   ck[k] = e.target.value;
-  if (k === 'nome' || k === 'telefone') { clearTimeout(rs.tc); rs.tc = setTimeout(() => rs.contato(ck.nome, ck.telefone), 1200); }
   if (k === 'cep') {
     const d = soDigitos(ck.cep);
     if (d.length === 8 && d !== ck.cepCotado) { ck.cepCotado = d; ck.cep = d; cotarFrete(); }
@@ -713,7 +833,7 @@ function telaPedido() {
   if (q.demo === 'pagar') {
     return `<div class="tit"><h1>Pagamento</h1><p>Pedido ${esc(q.pedido)}</p></div>
       <div class="fin"><section class="passo">
-        <p class="aviso-demo">Modo demonstração. Com tudo ligado, aqui abre a página segura da InfinitePay, com Pix e cartão em até 12x.</p>
+        <p class="aviso-demo">Modo demonstração. Com tudo ligado, aqui abre a página segura da InfinitePay, com Pix e cartão (${TXT_PARC}).</p>
         <button class="btn" data-sim="pix" style="margin-top:16px">Simular pagamento com Pix</button>
         <button class="btn sec" data-sim="credit_card" style="margin-top:10px">Simular pagamento com cartão</button>
       </section></div>`;
@@ -722,7 +842,7 @@ function telaPedido() {
   const r = pd.res;
   if (!r) return `<div class="vazio2"><b>Não deu para confirmar agora</b>${esc(pd.erro)}<button class="btn mini" data-reconfirmar style="margin-top:6px">Tentar de novo</button></div>`;
   const avisar = linkWhats(`Olá! ${r.pago ? 'Acabei de pagar' : 'Tentei pagar'} o pedido *${r.pedido}* pelo site (${brl(r.total)}).`);
-  const itens = `<div class="itens">${(r.itens || []).map((i) => `<div class="mini-i"><span>${i.qtd}x ${esc(i.nome)} <small>${esc(i.tam)}</small></span><span>${brl(i.preco * i.qtd)}</span></div>`).join('')}
+  const itens = `<div class="itens">${(r.itens || []).map((i) => `<div class="mini-i"><span>${i.qtd}x ${esc(i.nome)} <small>${esc(i.modelo ? rotuloVar(i.tam, i.modelo) : i.tam)}</small></span><span>${brl(i.preco * i.qtd)}</span></div>`).join('')}
     ${r.desconto ? `<div class="mini-i"><span>${r.cupom ? 'Cupom ' + esc(r.cupom.codigo) : 'Combo'}</span><span>− ${brl(r.desconto)}</span></div>` : ''}
     ${r.descontoPix ? `<div class="mini-i"><span>Desconto no Pix</span><span>− ${brl(r.descontoPix)}</span></div>` : ''}
     <div class="mini-i"><span>${esc(r.frete?.nome || 'Entrega')}</span><span>${r.frete?.preco ? brl(r.frete.preco) : 'Grátis'}</span></div>
@@ -747,8 +867,9 @@ async function confirmarPedido() {
   try {
     pd.res = await srv.confirmar(pd.q);
     if (pd.res.pago) {
-      const vendidos = new Set((pd.res.itens || []).map((i) => i.id + '|' + i.tam));
-      sacola = sacola.filter((i) => !vendidos.has(i.id + '|' + i.tam)); gravar('b13-sacola', sacola); desenharAbas();
+      // sai da sacola o que foi pago: produto + tamanho + versão
+      const vendidos = new Set((pd.res.itens || []).map((i) => i.id + '|' + i.tam + '|' + (i.modelo || '')));
+      sacola = sacola.filter((i) => !vendidos.has(i.id + '|' + i.tam + '|' + (i.modelo || ''))); gravar('b13-sacola', sacola); desenharAbas();
       rs.comprou(pd.res.pedido, sacola);
       ck.opcoes = null; ck.freteId = ''; ck.cupom = null; ck.cupomTxt = '';
       // Purchase no Pixel, uma vez por pedido
@@ -770,9 +891,10 @@ $('#tela').addEventListener('click', (e) => {
   if (!b) return;
   const d = b.dataset;
   if ('filtro' in d) return abrirFiltros();
+  if ('meutam' in d) return abrirMeuTam();
   if (d.pf) return abrirFotoProva(d.pf);
   if (d.ligat !== undefined) { ligaTimes = d.ligat; const el = $('#timesS'); if (!el) return; const x = el.querySelector('.lg-t').scrollLeft; el.innerHTML = el.querySelector('h2').outerHTML + timesCorpo(); const t = el.querySelector('.lg-t'); t.scrollLeft = x; const on = t.querySelector('.lg.on'); t.scrollTo({ left: on.offsetLeft - t.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' }); return; }
-  if ('limpar' in d) { zerarFiltros(); f.q = ''; $('#q').value = ''; fecharBusca(); return render(); }
+  if ('limpar' in d) { zerarFiltros(); guardarMeuTam(''); f.q = ''; $('#q').value = ''; fecharBusca(); return render(); }
   if (d.cat !== undefined) { f.cat = d.cat; f.promo = false; f.tams.clear(); if (d.cat && d.cat !== 'camisa') f.ligas.clear(); return render(); }
   if (d.liga !== undefined) { if (!d.liga) f.ligas.clear(); else if (f.ligas.has(d.liga) && f.ligas.size === 1) f.ligas.clear(); else { f.ligas.clear(); f.ligas.add(d.liga); } return render(); }
   if (d.menos !== undefined) {
@@ -787,6 +909,7 @@ $('#tela').addEventListener('click', (e) => {
   if ('pagar' in d) return pagarAgora(b);
   if ('whatsfin' in d) return pedirSacola(true);
   if ('cupom' in d) return aplicarCupom(b);
+  if ('abrircupom' in d) { ck.cupomAberto = true; render(); return $('#cupomBox input')?.focus(); }
   if ('tirarcupom' in d) { ck.cupom = null; ck.cupomTxt = ''; ck.cupomErro = ''; return render(); }
   if (d.sim) return simularPagamento(d.sim);
   if ('reconfirmar' in d) return confirmarPedido();
@@ -805,7 +928,7 @@ function pedirSacola(comEntrega) {
   const linhas = sacola.map((i) => {
     const p = porId(i.id);
     api.contar(p.id, 'whats');
-    return `${i.qtd}x *${p.nome}*\nTamanho: ${i.tam}${i.pers ? `\nPersonalizar: ${persTxt(i.pers)}` : ''} · ${brl(precoLinha(i) * i.qtd)}\n${base}#p/${p.id}`;
+    return `${i.qtd}x *${p.nome}*\n${i.modelo ? `Versão: ${i.modelo}\n` : ''}Tamanho: ${i.tam}${i.pers ? `\nPersonalizar: ${persTxt(i.pers)}` : ''} · ${brl(precoLinha(i) * i.qtd)}\n${base}#p/${p.id}`;
   });
   let txt = `Olá! Quero fazer este pedido pelo catálogo:\n\n${linhas.join('\n\n')}`;
   const op = comEntrega && ck.opcoes?.find((o) => o.id === ck.freteId);
@@ -847,6 +970,8 @@ function abrirFiltros() {
   const times = [...new Set(base.map((p) => p.time).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const ligas = ligasDe(base);
   const versoes = VERSOES.filter((v) => base.some((p) => p.versao === v));
+  // versões da chuteira (Futsal, Society, Campo...) que têm estoque, na ordem do cadastro
+  const modelos = [...new Set(base.flatMap((p) => modelosDe(p).filter((m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0))))];
   const temPromo = base.some(emPromo);
   const grupo = (titulo, itens, set, chave) =>
     itens.length ? `<div class="sec-t">${titulo}</div><div class="chips">${itens.map((t) => `<button class="chip ${set.has(t) ? 'on' : ''}" data-${chave}="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '';
@@ -858,6 +983,7 @@ function abrirFiltros() {
         ${grupo('Tamanho', tams, f.tams, 'tam')}
         ${grupo('Liga', ligas, f.ligas, 'liga')}
         ${grupo('Versão', versoes, f.versoes, 'versao')}
+        ${grupo(versoes.length ? 'Versão da chuteira' : 'Versão', modelos, f.modelos, 'mod')}
         ${grupo('Time', times, f.times, 'time')}
         ${temPromo ? `<label class="sw" style="margin-top:12px"><span>Só promoções</span><input type="checkbox" id="fPromo" ${f.promo ? 'checked' : ''}></label>` : ''}
       </div>
@@ -871,13 +997,36 @@ function abrirFiltros() {
     else if (b.dataset.time) toggle(f.times, b.dataset.time);
     else if (b.dataset.liga) toggle(f.ligas, b.dataset.liga);
     else if (b.dataset.versao) toggle(f.versoes, b.dataset.versao);
-    else if ('zerar' in b.dataset) { f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.promo = false; }
+    else if (b.dataset.mod) toggle(f.modelos, b.dataset.mod);
+    else if ('zerar' in b.dataset) { f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.modelos.clear(); f.promo = false; guardarMeuTam(''); }
     else if ('fechar' in b.dataset) return fecharFiltros();
     desenhar(); render();
   };
   $('#folha').onchange = (e) => { if (e.target.id === 'fPromo') { f.promo = e.target.checked; desenhar(); render(); } };
   $('#veu').classList.add('on');
   $('#folha').classList.add('on');
+}
+// "Meu tamanho": escolhe um tamanho e a vitrine mostra só o que tem estoque nele
+function abrirMeuTam() {
+  const tams = [...new Set(produtos.flatMap((p) => (p.esgotadoManual ? [] : p.variacoes.filter((v) => v.qtd > 0).map((v) => v.tam))))].sort(ordTam);
+  $('#folha').innerHTML = `
+    <div class="folha-h">Meu tamanho<button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
+    <div class="folha-c">
+      <p class="muted" style="font-size:14px;margin:4px 0 14px">Mostramos só as peças que têm estoque no seu tamanho. Fica guardado só nesta aba do navegador.</p>
+      <div class="chips meu-tams" role="group" aria-label="Tamanhos">${tams.map((t) => `<button class="chip ${f.meuTam === t ? 'on' : ''}" data-mt="${esc(t)}" aria-pressed="${f.meuTam === t}">${esc(t)}</button>`).join('')}</div>
+    </div>
+    <div class="folha-f"><button class="btn sec" data-mt="">Ver todos os tamanhos</button></div>`;
+  $('#folha').onchange = null;
+  $('#folha').onclick = (e) => {
+    if (e.target.closest('[data-fechar]')) return fecharFiltros();
+    const b = e.target.closest('[data-mt]');
+    if (!b) return;
+    guardarMeuTam(b.dataset.mt);
+    fecharFiltros();
+    if (aba !== 'comprar') irPara('comprar'); else render();
+  };
+  $('#veu').classList.add('on'); $('#folha').classList.add('on');
+  ($('#folha [data-mt].on') || $('#folha [data-mt]'))?.focus();
 }
 // Guia de tamanhos: medidas aproximadas, em cm. Camisa: largura (axila a axila) x altura.
 const GUIA = {
@@ -912,13 +1061,28 @@ $('#veu').onclick = fecharFiltros;
 
 /* página do produto */
 let scrollAntes = 0;
-async function abrirProduto(id) {
+// estoque do tamanho escolhido: "Só 2 no tamanho M" com 2 ou menos; acima disso não mostra nada (não há mais aviso genérico no card)
+const avisoEstoque = (tam, q) => (escassez && tam && q > 0 && q <= 2 ? `Só ${q} no tamanho ${tam}` : '');
+// preço da barra fixa do celular: o do Pix quando tem desconto, senão o cheio
+const precoBarra = (v) => (pixPct() ? `${brl(noPix(v))} <small>no Pix</small>` : brl(v));
+async function abrirProduto(id, soAtualizar = false) {
   const p = porId(id);
   if (!p) { location.hash = ''; return; }
   const pg = $('#pagina');
   if (!pg.classList.contains('on')) scrollAntes = scrollY;
   let tam = '';
   const esg = esgotado(p);
+  // versão da chuteira (Futsal, Society, Campo): escolhe a versão antes do tamanho. Sem versão: como sempre.
+  const mods = modelosDe(p);
+  const comMod = mods.length > 0;
+  const temEstMod = (m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0);
+  const comEst = mods.filter(temEstMod);
+  let modelo = comEst.length === 1 ? comEst[0] : ''; // só uma versão com estoque: já vem escolhida
+  const botaoTam = (v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`;
+  // tamanhos da versão escolhida (sem versão escolhida: o aviso para escolher)
+  const tamsHtml = () => (!comMod ? p.variacoes.map(botaoTam).join('')
+    : !modelo ? '<p class="sem-mod">Escolha a versão para ver os tamanhos</p>'
+    : p.variacoes.filter((v) => v.modelo === modelo).map(botaoTam).join(''));
   const fav = () => favs.includes(p.id);
   const rel = sugestoes([p], new Set([p.id]));
   const podePers = ligado(PERS) && p.categoria === 'camisa' && !esg;
@@ -928,19 +1092,22 @@ async function abrirProduto(id) {
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
       <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver carrinho">${ico('carrinho')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
-    <div class="pg-in">
-      <div><div class="gal-w"><div class="galeria" id="gal"><img src="${p.thumb}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
+    <main class="pg-in" id="pgMain">
+      <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar.">${capaImg(p, `alt="${esc(p.nome)}"`)}</div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
         ${tagDe(p)}
         <h1>${esc(p.nome)}</h1>
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
-        <div id="pPreco">${precoHtml(p)}</div>
+        <div id="pPreco">${precoHtml(p, precoAtual(p), true)}</div>
+        ${esg ? '' : avisoLocal()}
         ${esg ? '' : cupomProdutoHtml(p)}
         ${QUADRO && fx && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
+        ${comMod ? `<div class="sec-t"><span>${esg ? 'Versões' : 'Escolha a versão'}</span></div>
+        <div class="tams mods" id="mods" role="group" aria-label="Versões">${mods.map((m) => `<button class="tam mod ${m === modelo ? 'on' : ''}" data-m="${esc(m)}" aria-pressed="${m === modelo}" ${temEstMod(m) ? '' : 'disabled'}>${esc(m)}${temEstMod(m) ? '' : '<small>Esgotado</small>'}</button>`).join('')}</div>` : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
-        <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
-        <p class="restam" id="restam"></p>
+        <div class="tams" id="tams">${tamsHtml()}</div>
+        <p class="restam" id="restam" aria-live="polite"></p>
         ${tem('guia') && p.categoria === 'camisa' && p.versao === 'Jogador' ? `<p class="dica-tam">${ico('regua', 15)} ${esc(DICA_JOGADOR)}</p>` : ''}
         ${tem('duvida') && !esg ? `<button class="lnk-duvida" data-duvida>${icoWhats(16)} ${esc(TXT_DUVIDA)}</button>` : ''}
         ${podePers ? `
@@ -957,25 +1124,31 @@ async function abrirProduto(id) {
             ${PATCHES.length ? `<label class="cmp" style="margin-top:6px${PAGINA ? ';display:none' : ''}"><span>Patch (+ ${brl(Number(PERS.patch.preco) || 0)})</span><select id="persPatch"><option value="">Sem patch</option>${PATCHES.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
               ${PAGINA ? `<div class="sec-t" style="margin-top:12px">Patch <small>+ ${brl(Number(PERS.patch.preco) || 0)}</small></div><div class="seg-p wrap" data-segp="patch"><button type="button" class="on" data-v="">Sem patch</button>${PATCHES.map((t) => `<button type="button" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}` : ''}
           </div>` : ''}
-        ${PAGINA && !esg ? `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('carrinho', 22)} Adicionar ao carrinho</button></div><button class="btn sec whats-sec" id="btnWhats">${icoWhats()} Pedir no WhatsApp</button>`
-        : `<div class="cta"><div class="acoes">
-          ${esg ? '' : `<button class="btn sec meia" id="btnSacola">${ico('carrinho', 20)} Carrinho</button>`}
-          <button class="btn" id="btnWhats">${icoWhats()} ${esg ? 'Avise-me quando chegar' : 'Pedir no WhatsApp'}</button>
-        </div></div>`}
+        ${esg ? `<div class="cta"><button class="btn" id="btnWhats">${icoWhats()} Avise-me quando chegar</button></div>`
+        : `<div class="cta grande"><button class="btn grande" id="btnSacola">${ico('carrinho', 22)} Adicionar ao carrinho</button></div>
+          <button class="btn-contorno" id="btnComprar">Comprar agora</button>
+          <button class="lnk-whats" id="btnWhats">${icoWhats(18)} Prefere pedir no WhatsApp?</button>`}
         ${esg ? '' : SELO}
         ${esg ? '' : beneficiosHtml(true) || linhaPrazo() + linhaTrocas()}
         ${esg ? '' : garantiasMini()}
         ${p.descricao ? `<p class="desc">${esc(p.descricao)}</p>` : ''}
         ${rel.length ? `<div class="sec-t" style="margin-top:40px">Você também pode gostar</div><div class="rel">${rel.map(card).join('')}</div>` : ''}
       </div>
-    </div>`;
+    </main>
+    ${esg ? '' : `<div class="pd-barra" role="region" aria-label="Comprar ${esc(p.nome)}">
+      <div class="pdb-i"><b id="pdbPreco">${precoBarra(precoAtual(p))}</b><small id="pdbTam" aria-live="polite">${comMod ? (modelo ? `${esc(modelo)} · Escolha o tamanho` : 'Escolha a versão') : 'Escolha o tamanho'}</small></div>
+      <button class="btn" id="btnComprarB">Comprar</button></div>`}`;
   pg.classList.remove('sai'); pg.classList.add('on');
-  pg.scrollTop = 0;
+  $('#tela').inert = true; // um <main> ativo por vez: a vitrine atrás da página do produto fica fora do alcance
+  if (!soAtualizar) pg.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   document.title = `${p.nome} | ${loja.nome}`;
-  api.contar(p.id, 'views');
-  rs.produto(p);
-  px('ViewContent', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
+  // soAtualizar: chegou preço/estoque fresco com a página aberta. Redesenha sem contar outra visita.
+  if (!soAtualizar) {
+    api.contar(p.id, 'views');
+    rs.produto(p);
+    px('ViewContent', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
+  }
   pg.querySelector('[data-guia]').onclick = () => abrirGuia(p);
   const btnCupom = pg.querySelector('[data-cupomp]');
   if (btnCupom) btnCupom.onclick = async () => {
@@ -984,7 +1157,7 @@ async function abrirProduto(id) {
     toast(`Cupom ${CUPOMP.codigo} copiado. Ele já vai preenchido no pagamento.`);
   };
   const btnDuvida = pg.querySelector('[data-duvida]');
-  if (btnDuvida) btnDuvida.onclick = () => { rs.whats(p); window.open(linkWhats(`Olá! Tenho uma dúvida sobre o tamanho desta peça:\n*${p.nome}*${tam ? `\nPensei no ${tam}` : ''}\n${location.href.split('#')[0]}#p/${p.id}`), '_blank', 'noopener'); };
+  if (btnDuvida) btnDuvida.onclick = () => { rs.whats(p); window.open(linkWhats(`Olá! Tenho uma dúvida sobre o tamanho desta peça:\n*${p.nome}*${comMod && modelo ? `\nVersão: ${modelo}` : ''}${tam ? `\nPensei no ${tam}` : ''}\n${location.href.split('#')[0]}#p/${p.id}`), '_blank', 'noopener'); };
   if (podePers) {
     const atual = () => {
       const nome = pg.querySelector('#persNome').value.toUpperCase().replace(/[^A-ZÀ-Ú .'-]/g, '');
@@ -995,7 +1168,9 @@ async function abrirProduto(id) {
       const ligadoNome = pg.querySelector('#persOn').checked;
       pers = ligadoNome || patch ? { nome: ligadoNome ? nome.trim() : '', numero: ligadoNome ? numero : '', ...(patch ? { patch } : {}) } : null;
       if (pers && ligadoNome) pers.querNome = true;
-      pg.querySelector('#pPreco').innerHTML = precoHtml(p, precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } }));
+      const comPers = precoComPers(precoAtual(p), PERS, { pers: pers && { ...pers, nome: pers.nome || (ligadoNome ? ' ' : '') } });
+      pg.querySelector('#pPreco').innerHTML = precoHtml(p, comPers, true);
+      const pb = pg.querySelector('#pdbPreco'); if (pb) pb.innerHTML = precoBarra(comPers);
     };
     pg.querySelector('#persOn').onchange = (e) => { pg.querySelector('#persC').hidden = !e.target.checked; atual(); };
     // página nova: personalização e patch em botões (mexem no checkbox e no select escondidos)
@@ -1012,43 +1187,96 @@ async function abrirProduto(id) {
     pg.querySelector('#persC').oninput = atual;
   }
 
+  // galeria pelo teclado: setas e Home/End passam as fotos (no computador as fotos ficam em coluna e a página rola normal)
+  const galEl = pg.querySelector('#gal');
+  galEl.onkeydown = (e) => {
+    if (galEl.scrollWidth <= galEl.clientWidth + 1) return;
+    const w = galEl.clientWidth, i = Math.round(galEl.scrollLeft / w), n = galEl.children.length;
+    const alvo = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: n - 1 }[e.key];
+    if (alvo === undefined) return;
+    e.preventDefault();
+    galEl.scrollTo({ left: Math.max(0, Math.min(n - 1, alvo)) * w, behavior: 'smooth' });
+  };
   const tamsEl = pg.querySelector('#tams');
+  const modsEl = pg.querySelector('#mods');
+  // barra fixa e "Só N no tamanho X" (estoque da versão + tamanho escolhidos)
+  const marcarEscolha = () => {
+    const pt = pg.querySelector('#pdbTam');
+    if (pt) {
+      pt.textContent = tam ? `Tamanho ${tam}` : 'Escolha o tamanho';
+      // com versões: "Escolha a versão" → "Society · Tamanho 40"
+      if (comMod) pt.textContent = !modelo ? 'Escolha a versão' : tam ? `${modelo} · Tamanho ${tam}` : `${modelo} · Escolha o tamanho`;
+    }
+    const q = tam ? estoqueDe(p, tam, modelo) : 0;
+    pg.querySelector('#restam').textContent = avisoEstoque(tam, q);
+  };
   tamsEl.onclick = (e) => {
     const b = e.target.closest('.tam');
     if (!b || b.disabled) return;
     tam = tam === b.dataset.t ? '' : b.dataset.t;
-    pg.querySelectorAll('.tam').forEach((x) => x.classList.toggle('on', x.dataset.t === tam));
-    const q = tam ? estoqueDe(p, tam) : 0;
-    pg.querySelector('#restam').textContent = escassez && tam && q <= 2 ? (q === 1 ? 'Última peça nesse tamanho' : `Restam só ${q} nesse tamanho`) : '';
+    tamsEl.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
+    marcarEscolha();
+  };
+  // trocar de versão: mostra só os tamanhos dela; o tamanho escolhido sai se não existe ou acabou na nova
+  if (modsEl) modsEl.onclick = (e) => {
+    const b = e.target.closest('.mod');
+    if (!b || b.disabled || b.dataset.m === modelo) return;
+    modelo = b.dataset.m;
+    modsEl.querySelectorAll('.mod').forEach((x) => { x.classList.toggle('on', x.dataset.m === modelo); x.setAttribute('aria-pressed', x.dataset.m === modelo); });
+    if (tam && estoqueDe(p, tam, modelo) <= 0) tam = '';
+    tamsEl.innerHTML = tamsHtml();
+    tamsEl.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
+    marcarEscolha();
   };
   pg.querySelector('#btnWhats').onclick = () => {
     const url = location.href.split('#')[0] + '#p/' + p.id;
     const txt = esg
       ? `Olá! Vi no catálogo e quero ser avisado quando chegar:\n*${p.nome}*\n${url}`
-      : `Olá! Vi no catálogo e tenho interesse:\n*${p.nome}*${tam ? `\nTamanho: ${tam}` : ''}\nValor: ${brl(precoAtual(p))}\n${url}`;
+      : `Olá! Vi no catálogo e tenho interesse:\n*${p.nome}*${comMod && modelo ? `\nVersão: ${modelo}` : ''}${tam ? `\nTamanho: ${tam}` : ''}\nValor: ${brl(precoAtual(p))}\n${url}`;
     api.contar(p.id, 'whats');
     rs.whats(p);
     window.open(linkWhats(txt), '_blank', 'noopener');
   };
-  const btnSacola = pg.querySelector('#btnSacola');
-  if (btnSacola) btnSacola.onclick = () => {
+  // põe na sacola; devolve a linha ou null (sem tamanho, sem estoque...)
+  const adicionar = (daBarra = false) => {
+    // produto com versões: primeiro a versão (mesmo jeito de chamar a atenção que o tamanho)
+    if (comMod && !modelo) {
+      toast('Escolha a versão');
+      modsEl.classList.remove('pisca', 'realce'); void modsEl.offsetWidth; modsEl.classList.add(daBarra ? 'realce' : 'pisca');
+      if (daBarra) modsEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      modsEl.querySelector('.mod:not([disabled])')?.focus({ preventScroll: daBarra });
+      return null;
+    }
     if (!tam) {
       toast('Escolha o tamanho');
-      tamsEl.classList.remove('pisca'); void tamsEl.offsetWidth; tamsEl.classList.add('pisca');
-      return;
+      const efeito = daBarra ? 'realce' : 'pisca';
+      tamsEl.classList.remove('pisca', 'realce'); void tamsEl.offsetWidth; tamsEl.classList.add(efeito);
+      // pela barra do celular: rola suave até os tamanhos (o foco não pode pular a rolagem)
+      if (daBarra) tamsEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      tamsEl.querySelector('.tam:not([disabled])')?.focus({ preventScroll: daBarra });
+      return null;
     }
-    if (pers?.querNome && !pers.nome && !pers.numero) return toast('Escreva o nome ou o número da personalização');
+    if (pers?.querNome && !pers.nome && !pers.numero) { toast('Escreva o nome ou o número da personalização'); return null; }
     if (pers) delete pers.querNome;
-    const mesmo = (i) => i.id === p.id && i.tam === tam && JSON.stringify(i.pers || null) === JSON.stringify(pers);
+    // mesma linha = mesmo produto + tamanho + versão + personalização; o limite é o estoque da versão + tamanho
+    const mod = comMod ? modelo : '';
+    const mesmo = (i) => i.id === p.id && mesmaVar(i, tam, mod) && JSON.stringify(i.pers || null) === JSON.stringify(pers);
     const ja = sacola.find(mesmo);
-    const noCarrinho = sacola.filter((i) => i.id === p.id && i.tam === tam).reduce((t, i) => t + i.qtd, 0);
-    if (noCarrinho >= estoqueDe(p, tam)) return toast('Esse é todo o estoque desse tamanho');
-    if (ja) ja.qtd++; else sacola.push({ id: p.id, tam, qtd: 1, ...(pers ? { pers } : {}) });
-    const linha = ja || sacola[sacola.length - 1];
+    const noCarrinho = sacola.filter((i) => i.id === p.id && mesmaVar(i, tam, mod)).reduce((t, i) => t + i.qtd, 0);
+    if (noCarrinho >= estoqueDe(p, tam, mod)) { toast(mod ? 'Esse é todo o estoque dessa versão nesse tamanho' : 'Esse é todo o estoque desse tamanho'); return null; }
+    if (ja) ja.qtd++; else sacola.push({ id: p.id, tam, ...(mod ? { modelo: mod } : {}), qtd: 1, ...(pers ? { pers } : {}) });
     salvarSacola(p);
     px('AddToCart', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
-    abrirAdicionado(p, linha);
+    return ja || sacola[sacola.length - 1];
   };
+  const btnSacola = pg.querySelector('#btnSacola');
+  if (btnSacola) btnSacola.onclick = () => { const linha = adicionar(); if (linha) abrirAdicionado(p, linha); };
+  // Comprar agora: põe na sacola e vai direto para o checkout
+  const btnComprar = pg.querySelector('#btnComprar');
+  if (btnComprar) btnComprar.onclick = () => { if (adicionar()) location.hash = '#finalizar'; };
+  // barra fixa do celular: sem tamanho, leva a pessoa até os tamanhos; com tamanho, compra direto
+  const btnComprarB = pg.querySelector('#btnComprarB');
+  if (btnComprarB) btnComprarB.onclick = () => { if (adicionar(true)) location.hash = '#finalizar'; };
   pg.querySelector('[data-fav]').onclick = (e) => {
     favs = fav() ? favs.filter((x) => x !== p.id) : [p.id, ...favs];
     salvarFavs();
@@ -1063,25 +1291,30 @@ async function abrirProduto(id) {
   };
   pg.querySelector('[data-voltar]').onclick = () => (voltarPossivel ? history.back() : (location.hash = '#inicio'));
 
-  // fotos em alta só na página do produto
-  const fotos = await api.fotos(p);
-  if (fotos.length && location.hash === '#p/' + p.id) {
+  // fotos em alta só na página do produto: primeiro a 1ª (a que aparece na tela), depois as outras
+  // (cada documento de foto tem uns 300 KB; antes vinham todas juntas antes de mostrar qualquer uma)
+  const ids = p.fotoIds || [];
+  const aberto = () => location.hash === '#p/' + p.id;
+  const fotoHtml = (ft, i) => `<img src="${esc(ft.full)}" alt="${esc(p.nome)} foto ${i + 1}">`;
+  const [f0] = ids.length ? await api.fotos({ fotoIds: ids.slice(0, 1) }) : [];
+  if (!aberto()) return;
+  if (f0) pg.querySelector('#gal').innerHTML = fotoHtml(f0, 0);
+  const fotos = ids.length > 1 ? [...(f0 ? [f0] : []), ...await api.fotos({ fotoIds: ids.slice(1) })] : [];
+  if (fotos.length > 1 && aberto()) {
     const gal = pg.querySelector('#gal');
-    gal.innerHTML = fotos.map((ft, i) => `<img src="${ft.full}" alt="${esc(p.nome)} foto ${i + 1}">`).join('');
+    gal.innerHTML = fotos.map(fotoHtml).join('');
     const pts = pg.querySelector('#pts'), minis = pg.querySelector('#minis');
-    if (fotos.length > 1) {
-      pts.innerHTML = fotos.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
-      // miniaturas (página nova): tocar leva à foto
-      if (minis) {
-        minis.innerHTML = fotos.map((ft, i) => `<button class="${i ? '' : 'on'}" data-i="${i}" aria-label="Foto ${i + 1}"><img src="${ft.thumb || ft.full}" alt=""></button>`).join('');
-        minis.onclick = (e) => { const b = e.target.closest('button'); if (b) gal.scrollTo({ left: +b.dataset.i * gal.clientWidth, behavior: 'smooth' }); };
-      }
-      gal.onscroll = () => {
-        const i = Math.round(gal.scrollLeft / gal.clientWidth);
-        pts.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
-        minis?.querySelectorAll('button').forEach((d, k) => d.classList.toggle('on', k === i));
-      };
+    pts.innerHTML = fotos.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
+    // miniaturas (página nova): tocar leva à foto
+    if (minis) {
+      minis.innerHTML = fotos.map((ft, i) => `<button class="${i ? '' : 'on'}" data-i="${i}" aria-label="Foto ${i + 1}"><img src="${esc(ft.thumb || ft.full)}" alt=""></button>`).join('');
+      minis.onclick = (e) => { const b = e.target.closest('button'); if (b) gal.scrollTo({ left: +b.dataset.i * gal.clientWidth, behavior: 'smooth' }); };
     }
+    gal.onscroll = () => {
+      const i = Math.round(gal.scrollLeft / gal.clientWidth);
+      pts.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
+      minis?.querySelectorAll('button').forEach((d, k) => d.classList.toggle('on', k === i));
+    };
   }
 }
 // depois de pôr na sacola: ir para a sacola ou continuar comprando, com o empurrão do combo e sugestões
@@ -1091,10 +1324,11 @@ function abrirAdicionado(p, i) {
   $('#folha').innerHTML = `
     <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado ao carrinho</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
     <div class="folha-c add-ok">
-      <div class="add-it"><img src="${p.thumb}" alt=""><div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
+      <div class="add-it">${capaImg(p)}<div><b>${esc(p.nome)}</b><small>${esc(rotuloVar(i.tam, i.modelo))}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
-      <a class="btn" href="#sacola" data-ir>${ico('carrinho', 20)} Ver carrinho e finalizar · ${brl(conta.total)}</a>
+      <a class="btn" href="#finalizar" data-ir>${ico('carrinho', 20)} Finalizar compra · ${brl(conta.total)}</a>
+      <a class="lnk-p" href="#sacola" data-ir style="text-align:center;display:block;margin-top:8px">Ver ou editar o carrinho</a>
       <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
       ${sug.length ? `<div class="sec-t" style="margin-top:22px">Combine com</div><div class="add-sug">${sug.map(card).join('')}</div>` : ''}
     </div>`;
@@ -1115,6 +1349,7 @@ function fecharProduto() {
   const pg = $('#pagina');
   if (!pg.classList.contains('on')) return false;
   fecharAnimado(pg);
+  $('#tela').inert = false;
   document.body.style.overflow = '';
   document.title = `${loja.nome} | Catálogo`;
   return true;
@@ -1125,17 +1360,20 @@ let voltarPossivel = false;
 function rota() {
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   let h = decodeURIComponent(location.hash.replace(/^#/, ''));
-  // link de recuperação mandado pela loja no WhatsApp: #volta/<id~tam~qtd,...>/<CUPOM>
+  // link de recuperação mandado pela loja no WhatsApp: #volta/<id~tam~qtd~versão,...>/<CUPOM>
+  // (a versão é o 4º campo, opcional: link antigo sem ela continua valendo para produto sem versão)
   const vm = h.match(/^volta\/([^/]*)\/?(.*)$/);
   if (vm) {
     let n = 0;
     vm[1].split(',').forEach((x) => {
-      const [id, tam, q] = x.split('~');
-      const p = porId(id), tem = p && tam ? estoqueDe(p, tam) : 0;
+      const [id, tam, q, mod = ''] = x.split('~');
+      const p = porId(id);
+      const modelo = p && modelosDe(p).includes(mod) ? mod : '';
+      const tem = p && tam && (!modelosDe(p).length || modelo) ? estoqueDe(p, tam, modelo) : 0;
       if (tem <= 0) return;
       const qtd = Math.min(Math.max(1, Number(q) || 1), tem);
-      const ja = sacola.find((i) => i.id === id && i.tam === tam && !i.pers);
-      if (ja) ja.qtd = Math.max(ja.qtd, qtd); else sacola.push({ id, tam, qtd });
+      const ja = sacola.find((i) => i.id === id && mesmaVar(i, tam, modelo) && !i.pers);
+      if (ja) ja.qtd = Math.max(ja.qtd, qtd); else sacola.push({ id, tam, ...(modelo ? { modelo } : {}), qtd });
       n++;
     });
     if (n) salvarSacola();
@@ -1147,7 +1385,7 @@ function rota() {
   }
   const m = h.match(/^p\/(.+)$/);
   if (m) {
-    if (!$('#tela').innerHTML) render();
+    if (!$('#tela').innerHTML || $('#tela > .esq')) render(); // ainda com o esqueleto do index.html: desenha a vitrine por baixo
     return abrirProduto(m[1]);
   }
   const voltando = fecharProduto();
@@ -1160,14 +1398,14 @@ function rota() {
     else if (a === 'col' && b) f.col = colecoes.find((c) => c.nome === b) || null;
     else f.cat = a;
   }
-  const nova = TELAS[t] || t === 'finalizar' ? t : 'inicio';
+  const nova = TELAS[t] || t === 'finalizar' || t === 'trocas' ? t : 'inicio';
   const mudou = nova !== aba || (!!a && !voltando);
   aba = nova;
   render();
   scrollTo(0, voltando && !mudou ? scrollAntes : 0);
   if (aba === 'finalizar' && soDigitos(ck.cep).length === 8 && (!ck.opcoes || !cacheFrete.has(chaveFrete(soDigitos(ck.cep))))) cotarFrete();
   if (aba === 'sacola') cotarCedo();
-  if (aba === 'finalizar' && sacola.length) { rs.checkout(); if (ck.telefone) rs.contato(ck.nome, ck.telefone); }
+  if (aba === 'finalizar' && sacola.length) { rs.checkout(); if (srv.real) prepararTurnstile(); }
   else rs.pagina({ inicio: 'Início', comprar: 'Produtos', favoritos: 'Favoritos', sacola: 'Carrinho', loja: 'A loja' }[aba] || 'Início');
   if (aba === 'finalizar' && !rota.iniciou && sacola.length) { rota.iniciou = true; const c = contaSacola(); px('InitiateCheckout', { value: c.total, num_items: c.pecas, content_ids: sacola.map((i) => i.id), content_type: 'product' }); }
 }
@@ -1188,7 +1426,7 @@ function abrirBoasVindas() {
           <label class="cmp"><span>Seu nome</span><input id="bvNome" autocomplete="name"></label>
           <label class="cmp"><span>WhatsApp com DDD</span><input id="bvWhats" inputmode="tel" autocomplete="tel" placeholder="(73) 99999-9999"></label>
           <button class="btn" data-bvok style="margin-top:14px">Quero meu cupom</button>
-          <p class="muted" style="font-size:12px;margin-top:10px;text-align:center">A loja pode te chamar no WhatsApp com novidades.</p>`}
+          <p class="muted" style="font-size:12px;margin-top:10px;text-align:center">Ao tocar em "Quero meu cupom", a loja guarda seu nome e WhatsApp e pode te chamar com novidades. <a href="privacidade.html" style="text-decoration:underline">Política de privacidade</a></p>`}
       </div>`;
   };
   desenhar(false);
@@ -1227,3 +1465,6 @@ if (params.get('pedido') || params.get('order_nsu')) {
   aba = 'pedido';
   if (pd.q.demo === 'pagar') render(); else confirmarPedido();
 } else rota();
+// vitrine montada: aplica o que já chegou fresco da rede (config e catálogo)
+iniciado = true;
+pendentes.splice(0).forEach((fn) => fn());

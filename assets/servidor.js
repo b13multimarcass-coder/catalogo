@@ -1,6 +1,7 @@
 // Frete e pagamento: fala com o servidor (servidor/worker.js) ou simula tudo no modo demonstração.
-import { SERVIDOR_URL } from './config.js';
-import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe } from './data.js';
+import { SERVIDOR_URL } from './config.js?v=20261129n';
+import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS, varDe } from './data.js?v=20261129n';
+import { tokenTurnstile } from './turnstile.js?v=20261129n';
 
 export const real = !!SERVIDOR_URL && modo === 'firebase';
 
@@ -20,7 +21,7 @@ export function criar(api, loja, produtos) {
   const linhas = (itens) => itens.map((i) => {
     const p = porId(i.id);
     const extra = i.pers ? Number(persDe(loja).preco) || 0 : 0;
-    return { id: p.id, nome: p.nome, categoria: p.categoria, tam: i.tam, qtd: i.qtd, preco: Math.round((precoAtual(p) + extra) * 100) / 100, ...(i.pers ? { pers: i.pers } : {}) };
+    return { id: p.id, nome: p.nome, categoria: p.categoria, tam: i.tam, ...(i.modelo ? { modelo: i.modelo } : {}), qtd: i.qtd, preco: Math.round((precoAtual(p) + extra) * 100) / 100, ...(i.pers ? { pers: i.pers } : {}) };
   });
 
   // ---------- simulação ----------
@@ -54,7 +55,7 @@ export function criar(api, loja, produtos) {
     async cupom(codigo) {
       codigo = codigoCupom(codigo);
       if (!codigo) throw new Error('Digite o cupom');
-      if (real) return chamar('/cupom', { codigo });
+      if (real) return chamar('/cupom', { codigo, turnstile: await tokenTurnstile('cupom') });
       await espera(300);
       const c = (await api.cupons()).find((x) => x.codigo === codigo);
       if (!c || c.ativo === false) throw new Error('Cupom inválido ou encerrado');
@@ -63,7 +64,7 @@ export function criar(api, loja, produtos) {
 
     // devolve { pedido, url }: url é a página de pagamento da InfinitePay (ou a simulação)
     async pagar(dados) {
-      if (real) return chamar('/pagar', dados);
+      if (real) return chamar('/pagar', { ...dados, turnstile: await tokenTurnstile('pagar') });
       await espera(500);
       const { opcoes, subtotal } = cotarDemo(soDigitos(dados.cep), dados.itens);
       const frete = opcoes.find((o) => o.id === dados.freteId);
@@ -71,7 +72,7 @@ export function criar(api, loja, produtos) {
       const cupom = dados.cupom ? await this.cupom(dados.cupom) : null;
       const metodo = dados.metodo === 'pix' ? 'pix' : 'cartao';
       const conta = calcularPedido(loja, linhas(dados.itens), cupom, metodo);
-      const itens = conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
+      const itens = conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
       const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6);
       const tel = soDigitos(dados.cliente.telefone);
       await api.salvarPedido({
@@ -93,13 +94,23 @@ export function criar(api, loja, produtos) {
       const p = (await api.pedidos()).find((x) => x.id === q.pedido);
       if (!p) throw new Error('Pedido não encontrado');
       if (p.status === 'aguardando' && q.transaction_nsu) {
+        // mesma regra do servidor: reconfere o estoque, nunca deixa negativo e marca o que faltou
         const priv = await api.privados();
-        for (const i of p.itens)
-          await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: i.qtd, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
-        Object.assign(p, { status: 'pago', pagoEm: Date.now(), pagamento: { metodo: q.capture_method || 'pix', parcelas: 1, recibo: '' } });
-        await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento });
+        const faltas = [];
+        for (const i of p.itens) {
+          const v = varDe((await api.produtos()).find((x) => x.id === i.id), i.tam, i.modelo);
+          const baixa = Math.min(i.qtd, Math.max(0, v?.qtd || 0));
+          if (baixa < i.qtd) faltas.push(`${i.nome} (${i.modelo ? `${i.modelo}, ` : ''}${i.tam}): faltou ${i.qtd - baixa} de ${i.qtd}`);
+          if (baixa) await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, ...(i.modelo ? { modelo: i.modelo } : {}), tipo: 'venda', qtd: baixa, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
+        }
+        // mesma regra do servidor: Pix com desconto pago no cartão vira "pago_meio_divergente"
+        const meio = q.capture_method || 'pix';
+        const divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
+        const obs = [divergente && `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas pagou com cartão. Confira antes de enviar.`, faltas.length && `Pago, mas sem estoque: ${faltas.join('; ')}.`].filter(Boolean).join(' · ');
+        Object.assign(p, { status: faltas.length ? 'pago_sem_estoque' : divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(), pagamento: { metodo: meio, parcelas: 1, recibo: '' } }, divergente ? { meioDivergente: true } : {}, obs ? { obs } : {});
+        await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento, ...(divergente ? { meioDivergente: true } : {}), ...(obs ? { obs } : {}) });
       }
-      return { pedido: p.id, status: p.status, pago: ['pago', 'enviado', 'entregue'].includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
+      return { pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
     }
   };
 }
@@ -110,6 +121,20 @@ export async function gerarEtiqueta(api, pedido) {
   await espera(900);
   const et = { status: 'gerada', meId: 'demo', demo: true, url: '', rastreio: 'ME' + Math.random().toString().slice(2, 11) + 'BR', em: Date.now() };
   await api.atualizarPedido(pedido, { etiqueta: et });
+  return et;
+}
+
+// Cancela a etiqueta do Melhor Envio (painel). O servidor só cancela se ainda não foi postada; o valor
+// volta para a carteira do Melhor Envio em até 12 h. Em erro, a mensagem do servidor vem no throw.
+export async function cancelarEnvio(api, pedido) {
+  if (real) return chamar('/cancelar-envio', { pedido }, { Authorization: `Bearer ${await api.token()}` });
+  // demonstração (sem Worker): só marca a etiqueta como cancelada aqui, sem falar com o Melhor Envio
+  await espera(600);
+  const p = (await api.pedidos()).find((x) => x.id === pedido);
+  if (!p?.etiqueta?.meId) throw new Error('Esse pedido não tem etiqueta');
+  if (p.etiqueta.status === 'cancelada') return p.etiqueta;
+  const et = { ...p.etiqueta, status: 'cancelada', canceladaEm: Date.now() };
+  await api.atualizarPedido(pedido, { etiqueta: et, envioCancelado: true });
   return et;
 }
 

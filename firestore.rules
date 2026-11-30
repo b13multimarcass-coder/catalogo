@@ -1,6 +1,6 @@
 rules_version = '2';
 // Regras do catálogo B13.
-// Público: lê produtos, fotos e dados da loja; só pode somar +1 em visitas e cliques
+// Público: lê produtos, capas, fotos e dados da loja; só pode somar +1 em visitas e cliques
 // e escrever a própria ficha de visitante (sem ler nada).
 // Lojista: quem tiver um documento em admins/{uid} (criado à mão no console).
 service cloud.firestore {
@@ -12,6 +12,8 @@ service cloud.firestore {
     match /config/{doc}   { allow read: if true; allow write: if admin(); }
     match /produtos/{id}  { allow read: if true; allow write: if admin(); }
     match /fotos/{id}     { allow read: if true; allow write: if admin(); }
+    // capa leve da vitrine (1ª foto, 400 px WebP), uma por produto: capas/{produtoId} = { img, v }
+    match /capas/{id}     { allow read: if true; allow write: if admin(); }
 
     // custo fica separado do produto para o cliente nunca ver
     match /priv/{id}       { allow read, write: if admin(); }
@@ -57,15 +59,25 @@ service cloud.firestore {
     // ficha de cada visitante (id aleatório guardado no aparelho): o que viu, a sacola e, se ele
     // informou, nome e WhatsApp. Serve para recuperar carrinho. O visitante escreve a própria
     // ficha, mas não lê nada; só o lojista lê e marca "contatado".
+    // Tudo que o visitante grava tem tipo e tamanho fixos: números são números e textos são curtos.
+    // Sacola e vistos só têm o tamanho da lista conferido: o Firestore limita 1000 expressões por
+    // avaliação e conferir item a item estourava esse limite. O painel escapa esses dados ao mostrar.
+    function txt(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
+    function numero(d, k) { return !(k in d) || d[k] is number; }
+    function sacolaOk(l) { return l is list && l.size() <= 20; }
+    function vistosOk(l) { return l is list && l.size() <= 15; }
     function fichaOk() {
       let d = request.resource.data;
       return d.keys().hasOnly(['criadoEm', 'ultimo', 'visitas', 'nome', 'whats', 'sacola', 'valor', 'vistos', 'etapa', 'origem', 'aparelho', 'pagina', 'sacolaEm', 'checkoutEm', 'comprouEm', 'pedido', 'contatadoEm', 'contatos'])
         && d.ultimo is number
-        && (!('sacola' in d) || (d.sacola is list && d.sacola.size() <= 30))
-        && (!('vistos' in d) || (d.vistos is list && d.vistos.size() <= 15))
+        && (!('valor' in d) || (d.valor is number && d.valor >= 0 && d.valor <= 1000000))
+        && (!('sacola' in d) || sacolaOk(d.sacola))
+        && (!('vistos' in d) || vistosOk(d.vistos))
         && (!('nome' in d) || (d.nome is string && d.nome.size() <= 60))
-        && (!('whats' in d) || (d.whats is string && d.whats.size() <= 13))
-        && (!('pagina' in d) || (d.pagina is string && d.pagina.size() <= 80))
+        && (!('whats' in d) || (d.whats is string && d.whats.matches('^[0-9]{0,13}$')))
+        && txt(d, 'pagina', 80) && txt(d, 'origem', 15) && txt(d, 'aparelho', 15) && txt(d, 'pedido', 40)
+        && numero(d, 'criadoEm') && numero(d, 'visitas') && numero(d, 'sacolaEm') && numero(d, 'checkoutEm')
+        && numero(d, 'comprouEm') && numero(d, 'contatadoEm') && numero(d, 'contatos')
         && (!('etapa' in d) || d.etapa in ['navegando', 'sacola', 'checkout', 'whats', 'comprou']);
     }
     match /visitantes/{vid} {

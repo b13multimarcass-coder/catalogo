@@ -5,11 +5,12 @@
 // - dias/{AAAA-MM-DD}: contadores do dia (visitantes, sessões, origem e, por produto, vistos,
 //   sacola e WhatsApp). Leve: o painel lê um documento por dia.
 // - visitantes/{id}: a ficha de quem está navegando (id aleatório guardado no aparelho).
-//   Nome e WhatsApp só entram se a própria pessoa digitou (cupom de primeira compra ou checkout).
+//   Nome e WhatsApp só entram depois de uma ação explícita da pessoa (LGPD): tocar em "Quero meu cupom",
+//   em Pagar ou em pedir pelo WhatsApp. Digitar no campo não grava nada. Ver privacidade.html.
 //
 // Escritas são agrupadas (uma a cada poucos segundos) para caber no plano gratuito.
 // Quem abriu o painel neste aparelho (o lojista) não é contado.
-import { diaDe, soDigitos, precoAtual } from './data.js';
+import { diaDe, soDigitos, precoAtual } from './data.js?v=20261129n';
 
 const ler = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -76,9 +77,10 @@ export function criarRastreio(api, porId) {
   setInterval(() => { if (document.visibilityState === 'visible' && sinais++ < 20) marcar({}, true); }, 90000);
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') enviar(); });
 
-  const itensSacola = (sacola) => sacola.map((i) => {
+  // formato fixo, conferido em firestore.rules (itemSacola): até 20 peças, textos curtos, qtd inteira
+  const itensSacola = (sacola) => sacola.slice(0, 20).map((i) => {
     const p = porId(i.id);
-    return { id: i.id, nome: p?.nome || '', tam: i.tam, qtd: i.qtd, preco: p ? precoAtual(p) : 0, ...(i.pers ? { pers: [i.pers.nome, i.pers.numero, i.pers.patch && 'patch ' + i.pers.patch].filter(Boolean).join(' ') } : {}) };
+    return { id: String(i.id).slice(0, 40), nome: String(p?.nome || '').slice(0, 80), tam: String(i.tam).slice(0, 20), ...(i.modelo ? { modelo: String(i.modelo).slice(0, 20) } : {}), qtd: Math.min(99, Math.max(1, Math.floor(Number(i.qtd)) || 1)), preco: p ? Number(precoAtual(p)) || 0 : 0, ...(i.pers ? { pers: [i.pers.nome, i.pers.numero, i.pers.patch && 'patch ' + i.pers.patch].filter(Boolean).join(' ').slice(0, 60) } : {}) };
   });
   const contou = new Set(ler('b13-contou-' + hoje, []));
   const umaVezNoDia = (k) => { if (contou.has(k)) return false; contou.add(k); gravar('b13-contou-' + hoje, [...contou]); return true; };
@@ -96,7 +98,7 @@ export function criarRastreio(api, porId) {
     // chamada a cada mudança da sacola; novo = produto que acabou de entrar
     sacola(sacola, novo) {
       if (novo) api.somar(['s_' + novo.id]);
-      const itens = itensSacola(sacola).slice(0, 30);
+      const itens = itensSacola(sacola);
       const valor = Math.round(itens.reduce((t, i) => t + i.preco * i.qtd, 0) * 100) / 100;
       if (ficha.etapa !== 'comprou' || itens.length) ficha.etapa = itens.length ? (ficha.etapa === 'checkout' ? 'checkout' : 'sacola') : 'navegando';
       salvarFicha();
@@ -125,7 +127,7 @@ export function criarRastreio(api, porId) {
       if (umaVezNoDia('compra-' + pedido)) api.somar(['compras']);
       ficha.etapa = 'comprou'; salvarFicha();
       const itens = itensSacola(sacolaRestante);
-      marcar({ etapa: 'comprou', comprouEm: Date.now(), pedido: String(pedido).slice(0, 40), sacola: itens, valor: itens.reduce((t, i) => t + i.preco * i.qtd, 0), pagina: 'Compra aprovada' }, true);
+      marcar({ etapa: 'comprou', comprouEm: Date.now(), pedido: String(pedido).slice(0, 40), sacola: itens, valor: Math.round(itens.reduce((t, i) => t + i.preco * i.qtd, 0) * 100) / 100, pagina: 'Compra aprovada' }, true);
     }
   };
 }

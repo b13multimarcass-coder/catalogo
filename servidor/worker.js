@@ -1,29 +1,87 @@
-// Servidor de frete e pagamento do catálogo B13 (Cloudflare Worker, plano grátis).
+// Servidor de frete e pagamento do catalogo B13 (Cloudflare Worker, plano gratis).
 //
-// Faz três coisas que não podem ficar no site, porque usam chaves secretas:
+// Faz tres coisas que nao podem ficar no site, porque usam chaves secretas:
 //   POST /frete      cota o frete no Melhor Envio (e soma retirada / entrega na cidade)
-//   POST /cupom      confere um cupom de desconto (coleção cupons, criada no painel)
-//   POST /pagar      confere preços, cupom e estoque, grava o pedido e cria o link de pagamento da InfinitePay
+//   POST /cupom      confere um cupom de desconto (colecao cupons, criada no painel)
+//   POST /pagar      confere precos, cupom e estoque, grava o pedido e cria o link de pagamento da InfinitePay
 //   POST /confirmar  o site chama quando o cliente volta do pagamento
-//   POST /webhook    a InfinitePay chama quando o pagamento é aprovado
-//   POST /etiqueta   o painel chama (só lojista): compra e gera a etiqueta no Melhor Envio
-// Pagamento aprovado: o pedido vira "pago", o estoque baixa e a venda entra no painel.
+//   POST /webhook    a InfinitePay chama quando o pagamento e aprovado
+//   POST /etiqueta   o painel chama (so lojista): compra e gera a etiqueta no Melhor Envio
+//   POST /cancelar-envio  o painel chama (so lojista): cancela a etiqueta no Melhor Envio (carrinho ou ja paga,
+//                    se ainda nao foi postada; o valor volta para a carteira do Melhor Envio em ate 12 h)
+// Pagamento aprovado: o pedido vira "pago", o estoque baixa (reconferido com escrita condicional, nunca
+// fica negativo) e a venda entra no painel. Se a peca acabou antes, o pedido vira "pago_sem_estoque".
 //
-// Variáveis (Cloudflare > Worker > Settings > Variables and Secrets). Passo a passo em servidor/LEIA-ME.md.
-//   SITE_URL               endereço do catálogo, ex.: https://b13multimarcas.com.br/
+// Variaveis (Cloudflare > Worker > Settings > Variables and Secrets). Passo a passo em servidor/LEIA-ME.md.
+//   SITE_URL               endereco do catalogo, ex.: https://b13multimarcas.com.br/
 //   FIREBASE_PROJECT_ID    id do projeto Firebase
-//   FIREBASE_CLIENT_EMAIL  da chave da conta de serviço (secreto)
-//   FIREBASE_PRIVATE_KEY   da chave da conta de serviço (secreto)
+//   FIREBASE_CLIENT_EMAIL  da chave da conta de servico (secreto)
+//   FIREBASE_PRIVATE_KEY   da chave da conta de servico (secreto)
 //   FIREBASE_API_KEY       apiKey do app Web (a mesma de assets/config.js); confere o login do painel
 //   INFINITEPAY_HANDLE     InfiniteTag da loja, sem o $
-//   INFINITEPAY_API_KEY    opcional (secreto); libera "parcelas sem juros"
+//   INFINITEPAY_API_KEY    secreto; necessario para ter desconto no Pix (a InfinitePay da o desconto so no Pix)
+//                          e "ate 3x sem juros". Sem ela o site vende so a preco de cartao.
 //   MELHOR_ENVIO_TOKEN     token do Melhor Envio (secreto)
 //   MELHOR_ENVIO_EMAIL     e-mail de contato exigido pelo Melhor Envio
 //   MELHOR_ENVIO_URL       opcional; https://sandbox.melhorenvio.com.br para testes
+//   TURNSTILE_SECRET       secret do widget Cloudflare Turnstile (secreto). Sem ele, /pagar e /cupom
+//                          funcionam sem a checagem anti-robo e o log avisa (a loja nao para).
 
 const IP_API = 'https://api.checkout.infinitepay.io';
 
-// Embalagem padrão por categoria (cm e kg). Pode ser trocada em config/loja.embalagens.
+// Parcelamento (decisao da loja): ate 3x sem juros, de 4x a 12x com juros. Mesmo numero de
+// PARC_SEM_JUROS em assets/data.js. A InfinitePay nao deixa limitar o maximo (ela mostra ate 12x).
+const PARC_SEM_JUROS = 3;
+
+// Status que contam como pago. Mesma lista de STATUS_PAGOS em assets/data.js.
+const STATUS_PAGOS = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado', 'entregue'];
+// etiqueta so para pedido liberado: "pago_sem_estoque" e "pago_meio_divergente" precisam ser resolvidos antes
+const STATUS_ETIQUETA = ['pago', 'enviado'];
+
+// Limite simples por IP (memoria do Worker: vale por instancia, sem custo). Nao substitui o
+// Turnstile; so segura rajadas. Janela de 1 minuto.
+const LIMITES = { '/pagar': 6, '/cupom': 10, '/frete': 30, '/confirmar': 30, '/cancelar-envio': 10 };
+const JANELA_MS = 60000;
+const contagem = new Map(); // "caminho|ip" -> { n, ate }
+function passouLimite(caminho, ip, agora = Date.now()) {
+  const max = LIMITES[caminho];
+  if (!max || !ip) return false;
+  if (contagem.size > 5000) for (const [k, v] of contagem) if (v.ate <= agora) contagem.delete(k);
+  const k = `${caminho}|${ip}`;
+  const c = contagem.get(k);
+  if (!c || c.ate <= agora) { contagem.set(k, { n: 1, ate: agora + JANELA_MS }); return false; }
+  c.n++;
+  return c.n > max;
+}
+
+// Cloudflare Turnstile: confere o token no siteverify. Sem TURNSTILE_SECRET, avisa no log e deixa passar.
+let avisouSemTurnstile = false;
+async function conferirTurnstile(env, token, ip) {
+  if (!env.TURNSTILE_SECRET) {
+    if (!avisouSemTurnstile) { console.warn('TURNSTILE_SECRET n\u00e3o configurado: /pagar e /cupom sem checagem anti-rob\u00f4'); avisouSemTurnstile = true; }
+    return;
+  }
+  const t = String(token || '');
+  if (!t || t.length > 2048) throw falha('Confirme que voc\u00ea n\u00e3o \u00e9 um rob\u00f4 e tente de novo.');
+  let d = {};
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: t, ...(ip ? { remoteip: ip } : {}) })
+    });
+    d = await r.json();
+  } catch (e) {
+    // se o proprio Turnstile cair, a loja nao para de vender
+    console.error('turnstile siteverify fora do ar', e.message);
+    return;
+  }
+  if (!d.success) {
+    console.warn('turnstile recusou', JSON.stringify(d['error-codes'] || []));
+    throw falha('N\u00e3o deu para confirmar que voc\u00ea n\u00e3o \u00e9 um rob\u00f4. Recarregue a p\u00e1gina e tente de novo.');
+  }
+}
+
+// Embalagem padrao por categoria (cm e kg). Pode ser trocada em config/loja.embalagens.
 const EMBALAGENS = {
   camisa: { largura: 25, altura: 4, comprimento: 30, peso: 0.3 },
   chuteira: { largura: 20, altura: 12, comprimento: 33, peso: 1.0 },
@@ -36,9 +94,9 @@ export default {
     const cors = corsHeaders(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method === 'GET' && url.pathname === '/') return json({ ok: true, servico: 'B13 frete e pagamento' }, 200, cors);
-    if (req.method !== 'POST') return json({ erro: 'Método não aceito' }, 405, cors);
+    if (req.method !== 'POST') return json({ erro: 'M\u00e9todo n\u00e3o aceito' }, 405, cors);
 
-    // webhook: responde rápido e confere em segundo plano
+    // webhook: responde rapido e confere em segundo plano
     if (url.pathname === '/webhook') {
       const b = await req.json().catch(() => ({}));
       if (b.order_nsu && b.transaction_nsu && b.invoice_slug)
@@ -46,17 +104,22 @@ export default {
       return json({ ok: true }, 200);
     }
 
+    const ip = req.headers.get('CF-Connecting-IP') || '';
+    if (passouLimite(url.pathname, ip))
+      return json({ erro: 'Muitas tentativas seguidas. Espere um minuto e tente de novo.' }, 429, { ...cors, 'Retry-After': '60' });
+
     try {
       const b = await req.json();
       if (url.pathname === '/frete') return json(await cotar(env, b), 200, cors);
-      if (url.pathname === '/cupom') return json(await lerCupom(env, b.codigo), 200, cors);
-      if (url.pathname === '/pagar') return json(await pagar(env, b, url.origin), 200, cors);
+      if (url.pathname === '/cupom') { await conferirTurnstile(env, b.turnstile, ip); return json(await lerCupom(env, b.codigo), 200, cors); }
+      if (url.pathname === '/pagar') { await conferirTurnstile(env, b.turnstile, ip); return json(await pagar(env, b, url.origin), 200, cors); }
       if (url.pathname === '/etiqueta') return json(await etiqueta(env, b, req), 200, cors);
+      if (url.pathname === '/cancelar-envio') return json(await cancelarEnvio(env, b, req), 200, cors);
       if (url.pathname === '/confirmar') {
-        if (!b.pedido) throw falha('Pedido não informado');
+        if (!b.pedido) throw falha('Pedido n\u00e3o informado');
         return json(await verificar(env, b.pedido, b.transaction_nsu, b.slug, b.receipt_url), 200, cors);
       }
-      return json({ erro: 'Caminho não encontrado' }, 404, cors);
+      return json({ erro: 'Caminho n\u00e3o encontrado' }, 404, cors);
     } catch (e) {
       console.error(e);
       return json({ erro: e.publico ? e.message : 'Algo deu errado. Tente de novo em instantes.' }, e.publico ? 400 : 500, cors);
@@ -69,20 +132,54 @@ const soDigitos = (t) => String(t || '').replace(/\D/g, '');
 const precoAtual = (p) => (p.promo && p.promo < p.preco ? p.promo : p.preco);
 const falha = (m) => Object.assign(new Error(m), { publico: true });
 
+// CEPs da entrega propria. MESMA regra de assets/cep.js (lerCeps e cepNaLista): mude nos dois lugares.
+// Aceita, separados por virgula, ponto e virgula ou linha: comeco do CEP (4582, 45820-001),
+// faixa de CEP completo (45820-001-45833-999, 45820001-45833999, 45820-001 a 45833-999)
+// faixa de comeco de CEP com o mesmo tamanho dos dois lados (4582-4583) e dois CEPs completos
+// seguidos (45820-001;45833-999), que viram a faixa entre eles.
+function lerCeps(lista) {
+  const regras = [], erros = [];
+  String(lista || '').split(/[,;\n]/).forEach((bruto) => {
+    const t = bruto.replace(/\s+/g, '').toLowerCase();
+    if (!t) return;
+    const m = t.match(/^(\d{5}-?\d{3}|\d{1,8})(?:-|a|ate|at\u00e9|\.\.|~)(\d{5}-?\d{3}|\d{1,8})$/);
+    if (m) {
+      const a = m[1].replace(/\D/g, ''), b = m[2].replace(/\D/g, '');
+      if (a.length === b.length) {
+        regras.push({ tipo: 'faixa', de: Math.min(+a, +b), ate: Math.max(+a, +b), n: a.length });
+        return;
+      }
+    }
+    if (!/^\d{1,5}$/.test(t) && !/^\d{5}-?\d{1,3}$/.test(t)) { erros.push(bruto.trim()); return; }
+    const p = t.replace(/\D/g, '');
+    const ant = regras[regras.length - 1];
+    if (p.length === 8 && ant?.tipo === 'prefixo' && ant.p.length === 8) {
+      regras[regras.length - 1] = { tipo: 'faixa', de: Math.min(+ant.p, +p), ate: Math.max(+ant.p, +p), n: 8, juntou: true };
+      return;
+    }
+    regras.push({ tipo: 'prefixo', p });
+  });
+  return { regras, erros };
+}
+function cepNaLista(lista, cep) {
+  const c = String(cep || '').replace(/\D/g, '');
+  if (c.length !== 8) return false;
+  return lerCeps(lista).regras.some((r) => (r.tipo === 'prefixo' ? c.startsWith(r.p) : +c.slice(0, r.n) >= r.de && +c.slice(0, r.n) <= r.ate));
+}
+
 // Mesma regra de assets/data.js (opcoesLocais): mude nos dois lugares.
 function opcoesLocais(cfg, cep, subtotal) {
   const ops = [];
   const gratis = Number(cfg.freteGratisAcima) > 0 && subtotal >= Number(cfg.freteGratisAcima);
-  if (cfg.retirada) ops.push({ id: 'retirada', tipo: 'retirada', nome: 'Retirar na loja', preco: 0, detalhe: cfg.enderecoRetirada || 'Combine o horário pelo WhatsApp' });
-  const prefixos = String(cfg.cepsLocais || '').split(',').map(soDigitos).filter(Boolean);
-  if (cfg.entregaLocal && prefixos.some((p) => soDigitos(cep).startsWith(p)))
-    ops.push({ id: 'local', tipo: 'local', nome: `Entrega em ${cfg.cidade || 'sua cidade'}`, preco: gratis ? 0 : Number(cfg.valorEntregaLocal) || 0, detalhe: 'Entrega da própria loja' });
+  if (cfg.retirada) ops.push({ id: 'retirada', tipo: 'retirada', nome: 'Retirar na loja', preco: 0, detalhe: cfg.enderecoRetirada || 'Combine o hor\u00e1rio pelo WhatsApp' });
+  if (cfg.entregaLocal && cepNaLista(cfg.cepsLocais, cep))
+    ops.push({ id: 'local', tipo: 'local', nome: `Entrega em ${cfg.cidade || 'sua cidade'}`, preco: gratis ? 0 : Number(cfg.valorEntregaLocal) || 0, detalhe: 'Entrega da pr\u00f3pria loja' });
   return ops;
 }
 
-// Regras de preço do pedido. A MESMA função está em assets/data.js e em servidor/worker.js: mude nos dois.
-// linhas: [{ preco (já com promoção e personalização), qtd, categoria }]. O combo vale só para os tipos do painel e dá de graça as peças mais baratas. Ordem: maior entre cupom e desconto
-// progressivo (não somam) e, por cima, o desconto do Pix.
+// Regras de preco do pedido. A MESMA funcao esta em assets/data.js e em servidor/worker.js: mude nos dois.
+// linhas: [{ preco (ja com promocao e personalizacao), qtd, categoria }]. O combo vale so para os tipos do painel e da de graca as pecas mais baratas. Ordem: maior entre cupom e desconto
+// progressivo (nao somam) e, por cima, o desconto do Pix.
 const ateFim = (ate) => (ate && /^\d{4}-\d{2}-\d{2}$/.test(ate) ? Date.parse(ate + 'T23:59:59-03:00') : Infinity);
 const ligado = (x) => !!x?.ativo && Date.now() <= ateFim(x.ate);
 function faixaProgressiva(cfg, pecas) {
@@ -94,8 +191,8 @@ function calcularPedido(cfg, linhas, cupom, metodo) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const pecas = linhas.reduce((t, l) => t + l.qtd, 0);
   const bruto0 = linhas.reduce((t, l) => t + l.preco * l.qtd, 0);
-  // combo: só os tipos escolhidos no painel (padrão: camisas, torcedor e jogador misturados).
-  // "Leve 3, pague 2": a peça mais barata de cada 3 sai de graça (o desconto vai sempre nas mais baratas).
+  // combo: so os tipos escolhidos no painel (padrao: camisas, torcedor e jogador misturados).
+  // "Leve 3, pague 2": a peca mais barata de cada 3 sai de graca (o desconto vai sempre nas mais baratas).
   const prog = cfg.progressivo;
   const cats = Array.isArray(prog?.categorias) && prog.categorias.length ? prog.categorias : ['camisa'];
   const vale = (l) => cats.includes(l.categoria || '');
@@ -122,7 +219,7 @@ function calcularPedido(cfg, linhas, cupom, metodo) {
   const pct = regra === 'cupom' ? pctCupom : Number(faixa?.pct) || 0;
   const pix = metodo === 'pix' ? Math.min(30, Math.max(0, Number(cfg.pixDesconto) || 0)) : 0;
   const comPix = (v) => Math.round(v * (100 - pix)) / 100;
-  // cada linha vira uma ou duas: as peças pagas e, no "pague X", as que saem de graça (brinde)
+  // cada linha vira uma ou duas: as pecas pagas e, no "pague X", as que saem de graca (brinde)
   const itens = [];
   linhas.forEach((l, i) => {
     let p = 0, gratis = 0;
@@ -138,29 +235,46 @@ function calcularPedido(cfg, linhas, cupom, metodo) {
   return { itens, pecas, grupos, combo: { categorias: cats, pecas: nCombo }, bruto, pct, regra, faixa, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
 }
 
-// Lê a sacola com os preços e o estoque de verdade (nunca confia no que o navegador mandou)
+// Versao da chuteira (Futsal, Society, Campo). MESMA regra de assets/data.js (mesmaVar e modelosDe): mude nos dois.
+// Produto com modelos (lista nao vazia): cada variacao tem modelo e o cliente escolhe a versao. Sem modelos: como sempre.
+const mesmaVar = (v, tam, modelo) => !!v && v.tam === tam && (v.modelo || '') === (modelo || '');
+const modelosDe = (p) => [...new Set((Array.isArray(p?.modelos) ? p.modelos : []).map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean))];
+// "Nome (Society, 40)" ou, sem versao, "Nome (40)"
+const nomeVar = (nome, tam, modelo) => `${nome} (${modelo ? `${modelo}, ` : ''}${tam})`;
+
+// Le a sacola com os precos e o estoque de verdade (nunca confia no que o navegador mandou)
 async function lerSacola(env, itens, cfg) {
   const pers = { ativo: false, preco: 30, maxNome: 12, ...(cfg.pers || {}) };
   if (!Array.isArray(itens) || !itens.length || itens.length > 30) throw falha('Sacola vazia ou grande demais');
   const linhas = [];
+  const somado = {}; // mesma peca, versao e tamanho em mais de uma linha (ex.: com e sem personalizacao) soma
   for (const i of itens) {
     const qtd = Math.floor(Number(i.qtd));
-    if (!(qtd >= 1 && qtd <= 20)) throw falha('Quantidade inválida');
+    if (!(qtd >= 1 && qtd <= 20)) throw falha('Quantidade inv\u00e1lida');
     const p = await fsGet(env, `produtos/${encodeURIComponent(String(i.id))}`);
-    if (!p || p.data.visivel === false) throw falha('Um produto da sacola não está mais disponível');
-    const v = (p.data.variacoes || []).find((x) => x.tam === i.tam);
-    const estoque = p.data.esgotadoManual ? 0 : v?.qtd || 0;
-    if (estoque < qtd) throw falha(`${p.data.nome} (${i.tam}) tem só ${Math.max(0, estoque)} em estoque`);
-    const l = { id: p.id, nome: p.data.nome, categoria: p.data.categoria, tam: i.tam, qtd, preco: precoAtual(p.data) };
+    if (!p || p.data.visivel === false) throw falha('Um produto da sacola n\u00e3o est\u00e1 mais dispon\u00edvel');
+    // versao: obrigatoria (e da lista do produto) quando o produto tem versoes. Produto sem versao RECUSA
+    // versao preenchida: a peca escolhida (ex.: Society 40) pode nao ser a que ficou no cadastro.
+    const modelos = modelosDe(p.data);
+    const modelo = typeof i.modelo === 'string' ? i.modelo.trim() : '';
+    if (modelos.length && !modelo) throw falha(`Escolha a vers\u00e3o de ${p.data.nome}`);
+    if (modelos.length && !modelos.includes(modelo)) throw falha(`A vers\u00e3o ${modelo.slice(0, 20)} de ${p.data.nome} n\u00e3o existe mais. Escolha de novo.`);
+    if (!modelos.length && modelo) throw falha(`${p.data.nome} n\u00e3o tem mais vers\u00f5es. Tire da sacola e escolha de novo.`);
+    const v = (p.data.variacoes || []).find((x) => mesmaVar(x, i.tam, modelo));
+    const estoque = p.data.esgotadoManual ? 0 : Number(v?.qtd) || 0;
+    const chave = `${p.id}|${modelo}|${i.tam}`;
+    somado[chave] = (somado[chave] || 0) + qtd;
+    if (estoque < somado[chave]) throw falha(`${nomeVar(p.data.nome, i.tam, modelo)} tem s\u00f3 ${Math.max(0, estoque)} em estoque`);
+    const l = { id: p.id, nome: p.data.nome, categoria: p.data.categoria, tam: i.tam, ...(modelo ? { modelo } : {}), qtd, preco: precoAtual(p.data) };
     if (i.pers) {
-      if (!ligado(pers) || p.data.categoria !== 'camisa') throw falha('A personalização não está disponível agora');
-      const nome = String(i.pers.nome || '').toUpperCase().replace(/[^A-ZÀ-Ú .'-]/g, '').trim().slice(0, Number(pers.maxNome) || 12);
+      if (!ligado(pers) || p.data.categoria !== 'camisa') throw falha('A personaliza\u00e7\u00e3o n\u00e3o est\u00e1 dispon\u00edvel agora');
+      const nome = String(i.pers.nome || '').toUpperCase().replace(/[^A-Z\u00c0-\u00da .'-]/g, '').trim().slice(0, Number(pers.maxNome) || 12);
       const numero = String(i.pers.numero || '').replace(/\D/g, '').slice(0, 2);
-      // patch: só os que o lojista oferece (mesma regra de patchesDe em assets/data.js)
+      // patch: so os que o lojista oferece (mesma regra de patchesDe em assets/data.js)
       const patches = pers.patch?.ativo ? String(pers.patch.nomes || '').split(',').map((t) => t.trim()).filter(Boolean).slice(0, 8) : [];
       const patch = i.pers.patch ? String(i.pers.patch) : '';
-      if (patch && !patches.includes(patch)) throw falha('Esse patch não está disponível agora');
-      if (!nome && !numero && !patch) throw falha('Preencha o nome ou o número da personalização');
+      if (patch && !patches.includes(patch)) throw falha('Esse patch n\u00e3o est\u00e1 dispon\u00edvel agora');
+      if (!nome && !numero && !patch) throw falha('Preencha o nome ou o n\u00famero da personaliza\u00e7\u00e3o');
       l.pers = { nome, numero, ...(patch ? { patch } : {}) };
       l.preco = Math.round((l.preco + (nome || numero ? Number(pers.preco) || 0 : 0) + (patch ? Number(pers.patch.preco) || 0 : 0)) * 100) / 100;
     }
@@ -169,18 +283,18 @@ async function lerSacola(env, itens, cfg) {
   return linhas;
 }
 
-// Embalagem de cada peça para o Melhor Envio (ele junta tudo nas caixas)
+// Embalagem de cada peca para o Melhor Envio (ele junta tudo nas caixas)
 function produtosME(cfg, linhas) {
   const emb = { ...EMBALAGENS, ...(cfg.embalagens || {}) };
   return linhas.map((l) => {
     const e = emb[l.categoria] || emb.camisa;
-    return { id: `${l.id}-${l.tam}`, width: e.largura, height: e.altura, length: e.comprimento, weight: e.peso, insurance_value: Math.round(l.preco * 100) / 100, quantity: l.qtd };
+    return { id: l.modelo ? `${l.id}-${l.modelo}-${l.tam}` : `${l.id}-${l.tam}`, width: e.largura, height: e.altura, length: e.comprimento, weight: e.peso, insurance_value: Math.round(l.preco * 100) / 100, quantity: l.qtd };
   });
 }
 
 async function cotar(env, b, linhas) {
   const cep = soDigitos(b.cep);
-  if (cep.length !== 8) throw falha('CEP inválido');
+  if (cep.length !== 8) throw falha('CEP inv\u00e1lido');
   const cfg = (await fsGet(env, 'config/loja'))?.data || {};
   linhas = linhas || (await lerSacola(env, b.itens, cfg));
   const subtotal = linhas.reduce((t, i) => t + i.preco * i.qtd, 0);
@@ -197,20 +311,21 @@ async function cotar(env, b, linhas) {
       })).sort((a, b) => a.preco - b.preco);
       if (transp.length && Number(cfg.freteGratisAcima) > 0 && subtotal >= Number(cfg.freteGratisAcima)) transp[0].preco = 0;
       opcoes.push(...transp);
-    } catch (e) { console.error('cotação melhor envio', e.message); }
+    } catch (e) { console.error('cota\u00e7\u00e3o melhor envio', e.message); }
   }
-  if (!opcoes.length) throw falha('Não achamos entrega para esse CEP. Chame a loja no WhatsApp.');
-  return { cep, subtotal, opcoes };
+  if (!opcoes.length) throw falha('N\u00e3o achamos entrega para esse CEP. Chame a loja no WhatsApp.');
+  // pixNoCheckout: o site so oferece "Pix com desconto" quando a InfinitePay pode dar o desconto so no Pix (com a chave)
+  return { cep, subtotal, opcoes, pixNoCheckout: Boolean(env.INFINITEPAY_API_KEY) };
 }
 
 /* ---------------- cupom ---------------- */
-// Desconto em % sobre os produtos (o frete não entra). Só o servidor aplica: o navegador só mostra.
+// Desconto em % sobre os produtos (o frete nao entra). So o servidor aplica: o navegador so mostra.
 async function lerCupom(env, codigo) {
   const c = String(codigo || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
   if (!c) throw falha('Digite o cupom');
   const d = (await fsGet(env, `cupons/${c}`))?.data;
   const pct = Number(d?.pct);
-  if (!d || d.ativo === false || !(pct > 0 && pct <= 90)) throw falha('Cupom inválido ou encerrado');
+  if (!d || d.ativo === false || !(pct > 0 && pct <= 90)) throw falha('Cupom inv\u00e1lido ou encerrado');
   return { codigo: c, pct };
 }
 
@@ -222,8 +337,11 @@ async function pagar(env, b, workerUrl) {
   const frete = opcoes.find((o) => o.id === b.freteId);
   if (!frete) throw falha('Escolha a entrega de novo: o valor do frete mudou');
   const cupom = b.cupom ? await lerCupom(env, b.cupom) : null;
-  const metodo = b.metodo === 'pix' ? 'pix' : 'cartao';
-  // preço de cada peça já com os descontos (é o que vai para a InfinitePay e para o lucro no painel)
+  // Sem a chave de API nao da para a InfinitePay dar o desconto so no Pix (o link sempre aceita cartao):
+  // o desconto do Pix nao e dado e o pedido sai a preco de cartao, mesmo que o site mande 'pix'.
+  const comChave = Boolean(env.INFINITEPAY_API_KEY);
+  const metodo = comChave && b.metodo === 'pix' ? 'pix' : 'cartao';
+  // preco de cada peca ja com os descontos (e o que vai para a InfinitePay e para o lucro no painel)
   const conta = calcularPedido(cfg, linhas, cupom, metodo);
 
   const nome = String(b.cliente?.nome || '').trim().slice(0, 80);
@@ -232,25 +350,46 @@ async function pagar(env, b, workerUrl) {
   if (tel.length < 10) throw falha('Informe seu WhatsApp com DDD');
   const telefone = tel.length <= 11 ? '55' + tel : tel;
   const cpf = soDigitos(b.cliente?.cpf);
-  if (frete.tipo === 'transportadora' && !cpfValido(cpf)) throw falha('Informe um CPF válido (ele vai na etiqueta de envio)');
+  if (frete.tipo === 'transportadora' && !cpfValido(cpf)) throw falha('Informe um CPF v\u00e1lido (ele vai na etiqueta de envio)');
   let endereco = null;
   if (frete.tipo !== 'retirada') {
     const e = b.endereco || {};
     endereco = { cep, rua: txt(e.rua), numero: txt(e.numero, 12), complemento: txt(e.complemento), bairro: txt(e.bairro), cidade: txt(e.cidade), uf: txt(e.uf, 2).toUpperCase() };
-    if (!endereco.rua || !endereco.numero || !endereco.bairro || !endereco.cidade || !endereco.uf) throw falha('Complete o endereço de entrega');
+    if (!endereco.rua || !endereco.numero || !endereco.bairro || !endereco.cidade || !endereco.uf) throw falha('Complete o endere\u00e7o de entrega');
   }
 
   const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const total = Math.round((conta.total + frete.preco) * 100) / 100;
+  // Com a chave de API o link sai a preco de cartao e a propria InfinitePay da o desconto se o
+  // cliente pagar no Pix (options.discounts.pix). Guardamos os dois precos para conferir em verificar().
+  const contaCartao = metodo === 'cartao' ? conta : calcularPedido(cfg, linhas, cupom, 'cartao');
+  const contaPix = metodo === 'pix' ? conta : calcularPedido(cfg, linhas, cupom, 'pix');
+  const pctPix = contaPix.pix;
+  let precos = null;
+  if (comChave) {
+    const totalCartao = Math.round((contaCartao.total + frete.preco) * 100) / 100;
+    const totalPix = Math.round((contaPix.total + frete.preco) * 100) / 100;
+    // a InfinitePay pode aplicar o % sobre o link todo (frete junto) e arredondar diferente:
+    // o minimo aceito no Pix e o menor dos dois jeitos de calcular
+    const minimoPix = Math.min(Math.round(totalPix * 100), Math.floor(Math.round(totalCartao * 100) * (100 - pctPix) / 100)) / 100;
+    precos = {
+      pct: pctPix,
+      cartao: { total: totalCartao, itens: contaCartao.itens.map((l) => l.final) },
+      pix: { total: totalPix, minimo: minimoPix, descontoPix: contaPix.descontoPix, itens: contaPix.itens.map((l) => l.final) }
+    };
+  }
   const pedido = {
     id, criadoEm: Date.now(), status: 'aguardando',
-    itens: conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
+    itens: conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
     subtotal: conta.bruto, metodo,
     ...(conta.regra ? { regra: conta.regra, desconto: conta.desconto } : {}), ...(conta.cupom ? { cupom: conta.cupom } : {}),
     ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}),
     frete: { id: frete.id, tipo: frete.tipo, servicoId: frete.servicoId || null, nome: frete.nome, empresa: frete.empresa || '', preco: frete.preco, prazo: frete.prazo || null },
-    total, cliente: { nome, telefone, ...(cpf ? { cpf } : {}) }, endereco, pagamento: {}
+    total, cliente: { nome, telefone, ...(cpf ? { cpf } : {}) }, endereco, pagamento: {},
+    ...(precos ? { precos } : {})
   };
+  // itens que vao no link: com a chave, sempre a preco de cartao (o desconto do Pix e a InfinitePay que da)
+  const itensLink = comChave ? contaCartao.itens : conta.itens;
   await fsSet(env, `pedidos/${id}`, pedido, { novo: true });
 
   const site = env.SITE_URL.replace(/[#?].*$/, '');
@@ -258,8 +397,8 @@ async function pagar(env, b, workerUrl) {
     handle: env.INFINITEPAY_HANDLE,
     order_nsu: id,
     items: [
-      // a InfinitePay não aceita item de R$ 0: a peça grátis do combo vai escrita na descrição da primeira peça paga
-      ...conta.itens.filter((l) => !l.brinde).map((l, k) => ({ description: `${descItem(l)}${k === 0 && conta.itens.some((b) => b.brinde) ? ` + grátis no combo: ${conta.itens.filter((b) => b.brinde).map((b) => `${b.qtd}x ${descItem(b)}`).join(', ')}` : ''}`.slice(0, 250), price: Math.round(l.final * 100), quantity: l.qtd })),
+      // a InfinitePay nao aceita item de R$ 0: a peca gratis do combo vai escrita na descricao da primeira peca paga
+      ...itensLink.filter((l) => !l.brinde).map((l, k) => ({ description: `${descItem(l)}${k === 0 && itensLink.some((b) => b.brinde) ? ` + gr\u00e1tis no combo: ${itensLink.filter((b) => b.brinde).map((b) => `${b.qtd}x ${descItem(b)}`).join(', ')}` : ''}`.slice(0, 250), price: Math.round(l.final * 100), quantity: l.qtd })),
       ...(frete.preco > 0 ? [{ description: `Frete ${frete.nome}`, price: Math.round(frete.preco * 100), quantity: 1 }] : [])
     ],
     redirect_url: `${site}?pedido=${id}`,
@@ -268,32 +407,41 @@ async function pagar(env, b, workerUrl) {
   };
   if (endereco) corpo.address = { cep, street: endereco.rua, number: endereco.numero, neighborhood: endereco.bairro, city: endereco.cidade, state: endereco.uf, complement: endereco.complemento };
   const headers = { 'Content-Type': 'application/json' };
-  if (env.INFINITEPAY_API_KEY) {
+  // Ate 3x a taxa fica com a loja (sem juros para o cliente); de 4x a 12x o cliente paga a taxa.
+  // So vai com a chave de API; sem ela vale o que estiver na Conta Web da InfinitePay
+  // (Configuracoes do Checkout > Parcelamento e taxas), que precisa estar em 3.
+  // Com a chave (documentacao: infinitepay.io/checkout-documentacao, objeto options):
+  //   single_payment: o link aceita um pagamento so; payment_methods_enabled: cartao e Pix;
+  //   discounts.pix: % de desconto que a InfinitePay aplica quando o cliente paga no Pix (> 0 e < 100).
+  // Sem a chave nao da para mandar options: o pedido e o link saem a preco de cartao (sem desconto do Pix).
+  if (comChave) {
     headers['X-Api-Key'] = env.INFINITEPAY_API_KEY;
-    const n = Math.min(12, Math.max(0, Math.floor(Number(cfg.parcelasSemJuros) || 0)));
-    if (n) corpo.options = { assured_installments: n };
+    corpo.options = {
+      assured_installments: PARC_SEM_JUROS, single_payment: true, payment_methods_enabled: ['credit_card', 'pix'],
+      ...(pctPix > 0 ? { discounts: { pix: pctPix } } : {})
+    };
   }
   const r = await fetch(`${IP_API}/links`, { method: 'POST', headers, body: JSON.stringify(corpo) });
   const resp = await r.json().catch(() => ({}));
   if (!r.ok || !resp.url) {
     console.error('infinitepay links', r.status, JSON.stringify(resp));
     await fsSet(env, `pedidos/${id}`, { status: 'cancelado', obs: 'Falha ao criar o pagamento' }, { campos: ['status', 'obs'] });
-    throw falha('Não deu para abrir o pagamento agora. Tente de novo ou peça pelo WhatsApp.');
+    throw falha('N\u00e3o deu para abrir o pagamento agora. Tente de novo ou pe\u00e7a pelo WhatsApp.');
   }
   await fsSet(env, `pedidos/${id}`, { linkPagamento: resp.url }, { campos: ['linkPagamento'] });
   return { pedido: id, url: resp.url };
 }
-const descItem = (l) => `${l.nome} (${l.tam})${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`;
-// só aceita comprovante hospedado pela própria InfinitePay
+const descItem = (l) => `${nomeVar(l.nome, l.tam, l.modelo)}${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`;
+// so aceita comprovante hospedado pela propria InfinitePay
 function reciboSeguro(u) {
   try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)infinitepay\.(io|com\.br)$/.test(x.hostname) ? x.href : ''; } catch { return ''; }
 }
 const txt = (v, max = 80) => String(v || '').trim().slice(0, max);
 
-// Confere o pagamento na InfinitePay. Se aprovado: marca pago, baixa estoque e lança a venda (uma vez só).
+// Confere o pagamento na InfinitePay. Se aprovado: marca pago, baixa estoque e lanca a venda (uma vez so).
 async function verificar(env, id, transacao, slug, recibo) {
   const doc = await fsGet(env, `pedidos/${encodeURIComponent(id)}`);
-  if (!doc) throw falha('Pedido não encontrado');
+  if (!doc) throw falha('Pedido n\u00e3o encontrado');
   const p = doc.data;
   if (p.status !== 'aguardando' || !transacao || !slug) return publico(p);
 
@@ -302,64 +450,114 @@ async function verificar(env, id, transacao, slug, recibo) {
     body: JSON.stringify({ handle: env.INFINITEPAY_HANDLE, order_nsu: id, transaction_nsu: String(transacao), slug: String(slug) })
   });
   const c = await r.json().catch(() => ({}));
-  if (!(c.success && c.paid && Number(c.amount) >= Math.round(p.total * 100))) return publico(p);
-
+  if (!(c.success && c.paid)) return publico(p);
+  const meio = String(c.capture_method || '');
+  const centavos = (v) => Math.round(Number(v) * 100);
+  let divergente, ajuste = {};
+  if (p.precos) {
+    // Link com a chave: saiu a preco de cartao e a InfinitePay deu o desconto se foi no Pix.
+    // Pix: vale o que entrou (paid_amount). Cartao: o valor do link (amount; paid_amount pode ser maior com juros).
+    const pagoPix = meio === 'pix' && Number(c.paid_amount ?? c.amount) >= centavos(p.precos.pix.minimo);
+    const pagoCartao = meio === 'credit_card' && Number(c.amount) >= centavos(p.precos.cartao.total);
+    if (!pagoPix && !pagoCartao && !(Number(c.paid_amount ?? c.amount) >= centavos(p.precos.pix.minimo))) return publico(p);
+    // reserva: meio nao informado ou fora do esperado, com valor de pelo menos o preco do Pix
+    divergente = !pagoPix && !pagoCartao;
+    // o pedido passa a valer o preco do meio usado (e o que entra no lucro do painel)
+    const usado = pagoCartao ? p.precos.cartao : p.precos.pix;
+    ajuste = {
+      total: usado.total, descontoPix: pagoCartao ? 0 : Number(p.precos.pix.descontoPix) || 0,
+      itens: p.itens.map((i, k) => ({ ...i, preco: Number(usado.itens[k] ?? i.preco) }))
+    };
+  } else {
+    if (!(Number(c.amount) >= centavos(p.total))) return publico(p);
+    // Sem a chave o pedido novo sai a preco de cartao (sem descontoPix). Reserva para pedido antigo
+    // com desconto Pix: meio diferente (ou nao informado) vira "pago_meio_divergente".
+    divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
+  }
   const pago = {
-    status: 'pago', pagoEm: Date.now(),
-    ...(p.metodo === 'pix' && c.capture_method && c.capture_method !== 'pix' ? { obs: 'Escolheu Pix (com desconto) no site, mas pagou no cartão' } : {}),
-    pagamento: { metodo: c.capture_method || '', parcelas: c.installments || 1, valorPago: (c.paid_amount || c.amount) / 100, transacao: String(transacao), slug: String(slug), recibo: reciboSeguro(recibo) }
+    ...ajuste,
+    status: divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(),
+    ...(divergente ? {
+      meioDivergente: true,
+      obs: p.precos
+        ? `Pago R$ ${(Number(c.paid_amount ?? c.amount) / 100).toFixed(2).replace('.', ',')}, mas ${meio === 'credit_card' ? 'no cart\u00e3o, abaixo do pre\u00e7o de cart\u00e3o' : meio ? `com o meio "${meio}"` : 'a InfinitePay n\u00e3o informou o meio de pagamento'}. O pedido ficou com o pre\u00e7o do Pix. Confira antes de enviar.`
+        : `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas ${meio ? `pagou com ${meio === 'credit_card' ? 'cart\u00e3o' : meio}` : 'a InfinitePay n\u00e3o informou o meio de pagamento'}. Confira antes de enviar.`
+    } : {}),
+    pagamento: { metodo: meio, parcelas: c.installments || 1, valorPago: (c.paid_amount || c.amount) / 100, transacao: String(transacao), slug: String(slug), recibo: reciboSeguro(recibo) }
   };
-  // a condição updateTime garante que só um (webhook ou volta do cliente) faça a baixa
-  const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...(pago.obs ? ['obs'] : [])], updateTime: doc.updateTime, tolerante: true });
+  // a condicao updateTime garante que so um (webhook ou volta do cliente) faca a baixa
+  const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...Object.keys(ajuste), ...(divergente ? ['meioDivergente', 'obs'] : [])], updateTime: doc.updateTime, tolerante: true });
   if (!ok) return publico((await fsGet(env, `pedidos/${id}`)).data);
 
-  for (const i of p.itens) {
-    await baixarEstoque(env, i.id, i.tam, i.qtd);
-    const priv = await fsGet(env, `priv/${i.id}`);
+  // Baixa o estoque reconferindo na hora (duas pessoas podem ter pago a ultima peca ao mesmo tempo).
+  // Nunca fica negativo: o que faltar marca o pedido como "pago_sem_estoque" para a loja resolver.
+  const faltas = [];
+  for (const i of pago.itens || p.itens) {
+    const baixado = await baixarEstoque(env, i.id, i.tam, i.modelo, i.qtd);
+    if (baixado === null) faltas.push(`${nomeVar(i.nome, i.tam, i.modelo)}: n\u00e3o deu para conferir o estoque, confira \u00e0 m\u00e3o`);
+    else if (baixado < i.qtd) faltas.push(`${nomeVar(i.nome, i.tam, i.modelo)}: faltou ${i.qtd - baixado} de ${i.qtd}`);
+    if (!baixado) continue;
+    const priv = await fsGet(env, `priv/${encodeURIComponent(i.id)}`);
     await fsCriar(env, 'movimentos', {
-      produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: i.qtd, preco: i.preco,
+      produtoId: i.id, nome: i.nome, tam: i.tam, ...(i.modelo ? { modelo: i.modelo } : {}), tipo: 'venda', qtd: baixado, preco: i.preco,
       custo: priv?.data?.custo || 0, data: Date.now(), obs: `Pedido ${id} pelo site`
     });
   }
+  if (faltas.length) {
+    const sem = { status: 'pago_sem_estoque', obs: [pago.obs, `Pago, mas sem estoque: ${faltas.join('; ')}. Combine com o cliente (trocar, esperar ou devolver o dinheiro).`].filter(Boolean).join(' \u00b7 ') };
+    await fsSet(env, `pedidos/${id}`, sem, { campos: ['status', 'obs'] });
+    Object.assign(pago, sem);
+  }
   return publico({ ...p, ...pago });
 }
-async function baixarEstoque(env, produtoId, tam, qtd) {
-  for (let tentativa = 0; tentativa < 4; tentativa++) {
-    const d = await fsGet(env, `produtos/${produtoId}`);
-    if (!d) return;
-    const variacoes = d.data.variacoes.map((v) => (v.tam === tam ? { ...v, qtd: v.qtd - qtd } : v));
-    const vendidos = (Number(d.data.vendidos) || 0) + qtd;
-    if (await fsSet(env, `produtos/${produtoId}`, { variacoes, vendidos }, { campos: ['variacoes', 'vendidos'], updateTime: d.updateTime, tolerante: true })) return;
+// Escrita condicional (so grava se ninguem mexeu no produto desde a leitura). Devolve quantas pecas
+// baixou (0 se nao tinha) ou null se nao conseguiu gravar depois de varias tentativas.
+// modelo: versao da chuteira (so a variacao dessa versao + tamanho baixa); vazio = produto sem versao.
+async function baixarEstoque(env, produtoId, tam, modelo, qtd) {
+  const caminho = `produtos/${encodeURIComponent(produtoId)}`;
+  for (let tentativa = 0; tentativa < 6; tentativa++) {
+    const d = await fsGet(env, caminho);
+    if (!d) return 0;
+    const v = (d.data.variacoes || []).find((x) => mesmaVar(x, tam, modelo));
+    const baixa = Math.min(qtd, Math.max(0, Number(v?.qtd) || 0));
+    if (!baixa) return 0;
+    const variacoes = d.data.variacoes.map((x) => (mesmaVar(x, tam, modelo) ? { ...x, qtd: x.qtd - baixa } : x));
+    const vendidos = (Number(d.data.vendidos) || 0) + baixa;
+    if (await fsSet(env, caminho, { variacoes, vendidos }, { campos: ['variacoes', 'vendidos'], updateTime: d.updateTime, tolerante: true })) return baixa;
   }
-  console.error('estoque não baixou', produtoId, tam);
+  console.error('estoque n\u00e3o baixou', produtoId, modelo || '', tam);
+  return null;
 }
 // O que o cliente pode ver do pedido
 const publico = (p) => ({
-  pedido: p.id, status: p.status, pago: ['pago', 'enviado', 'entregue'].includes(p.status),
+  pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status),
   itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || ''
 });
 
 /* ---------------- etiqueta (Melhor Envio) ---------------- */
 // Etapas: carrinho > pagar com o saldo da carteira > gerar > imprimir. Cada etapa fica salva no pedido
-// (campo etiqueta), então se algo falhar no meio, chamar de novo continua de onde parou sem comprar duas vezes.
+// (campo etiqueta), entao se algo falhar no meio, chamar de novo continua de onde parou sem comprar duas vezes.
 async function etiqueta(env, b, req) {
   await exigirAdmin(env, req);
-  if (!env.MELHOR_ENVIO_TOKEN) throw falha('O token do Melhor Envio não está configurado no servidor');
+  if (!env.MELHOR_ENVIO_TOKEN) throw falha('O token do Melhor Envio n\u00e3o est\u00e1 configurado no servidor');
   const id = String(b.pedido || '');
   const caminho = `pedidos/${encodeURIComponent(id)}`;
   const doc = await fsGet(env, caminho);
-  if (!doc) throw falha('Pedido não encontrado');
+  if (!doc) throw falha('Pedido n\u00e3o encontrado');
   const p = doc.data;
-  if (p.frete?.tipo !== 'transportadora' || !p.endereco) throw falha('Esse pedido não vai por transportadora');
-  if (!['pago', 'enviado'].includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
+  if (p.frete?.tipo !== 'transportadora' || !p.endereco) throw falha('Esse pedido n\u00e3o vai por transportadora');
+  if (p.status === 'pago_sem_estoque') throw falha('Esse pedido foi pago, mas faltou estoque. Resolva com o cliente antes de gerar a etiqueta.');
+  if (p.status === 'pago_meio_divergente') throw falha('Esse pedido teve pre\u00e7o de Pix pago no cart\u00e3o. Resolva e libere para envio antes de gerar a etiqueta.');
+  if (!STATUS_ETIQUETA.includes(p.status)) throw falha('A etiqueta s\u00f3 sai depois do pagamento aprovado');
   let et = p.etiqueta || {};
+  if (et.status === 'cancelada' || et.status === 'cancelando') throw falha('A etiqueta deste pedido foi cancelada. Se precisar enviar, gere uma nova no site do Melhor Envio.');
   const salvar = () => fsSet(env, caminho, { etiqueta: et, ...(et.rastreio && !p.rastreio ? { rastreio: et.rastreio } : {}) }, { campos: et.rastreio && !p.rastreio ? ['etiqueta', 'rastreio'] : ['etiqueta'] });
 
   // 1. carrinho: a trava do updateTime impede que dois cliques comprem duas etiquetas
   if (!et.meId) {
-    if (et.status === 'criando' && Date.now() - (et.em || 0) < 120000) throw falha('A etiqueta já está sendo gerada. Espere um minuto e abra o pedido de novo.');
+    if (et.status === 'criando' && Date.now() - (et.em || 0) < 120000) throw falha('A etiqueta j\u00e1 est\u00e1 sendo gerada. Espere um minuto e abra o pedido de novo.');
     const livre = await fsSet(env, caminho, { etiqueta: { status: 'criando', em: Date.now() } }, { campos: ['etiqueta'], updateTime: doc.updateTime, tolerante: true });
-    if (!livre) throw falha('A etiqueta já está sendo gerada. Espere um minuto e abra o pedido de novo.');
+    if (!livre) throw falha('A etiqueta j\u00e1 est\u00e1 sendo gerada. Espere um minuto e abra o pedido de novo.');
     try {
       const c = await me(env, '/cart', await montarCarrinho(env, p));
       et = { status: 'carrinho', meId: c.id, em: Date.now() };
@@ -396,6 +594,64 @@ async function etiqueta(env, b, req) {
   return et;
 }
 
+// Cancela a etiqueta no Melhor Envio. Ainda no carrinho (nao paga): remove do carrinho. Ja paga ou gerada:
+// confere antes se o Melhor Envio deixa cancelar (nao deixa se ja foi postada ou a coleta ja foi avisada) e
+// cancela; o valor volta para a carteira do Melhor Envio em ate 12 h. Recusa nao muda nada no pedido.
+const TRAVA_CANCELAR_MS = 120000;
+async function cancelarEnvio(env, b, req) {
+  await exigirAdmin(env, req);
+  if (!env.MELHOR_ENVIO_TOKEN) throw falha('O token do Melhor Envio n\u00e3o est\u00e1 configurado no servidor');
+  const id = String(b.pedido || '');
+  if (!id) throw falha('Pedido n\u00e3o informado');
+  const caminho = `pedidos/${encodeURIComponent(id)}`;
+  const doc = await fsGet(env, caminho);
+  if (!doc) throw falha('Pedido n\u00e3o encontrado');
+  const p = doc.data;
+  const et = p.etiqueta || {};
+  // ja cancelada: devolve o estado sem chamar o Melhor Envio de novo
+  if (et.status === 'cancelada') return et;
+  if (!et.meId) throw falha('Esse pedido n\u00e3o tem etiqueta');
+  if (p.status === 'entregue') throw falha('Esse pedido j\u00e1 foi entregue: n\u00e3o d\u00e1 para cancelar o envio');
+  // trava: outro clique pode estar cancelando agora (status "cancelando" recente)
+  if (et.status === 'cancelando' && Date.now() - (et.cancelandoEm || 0) < TRAVA_CANCELAR_MS)
+    throw falha('O envio j\u00e1 est\u00e1 sendo cancelado. Espere um minuto e abra o pedido de novo.');
+  // trava velha (o Worker caiu no meio): volta para a etapa de antes e tenta de novo
+  const { antes: etapaAntes, cancelandoEm, ...resto } = et;
+  const atual = et.status === 'cancelando' ? { ...resto, status: etapaAntes } : resto;
+  const meId = String(atual.meId);
+  const noCarrinho = ['carrinho', 'erro'].includes(atual.status) && !atual.url && !atual.rastreio;
+  if (!noCarrinho && !['paga', 'gerada'].includes(atual.status) && !atual.url && !atual.rastreio)
+    throw falha('N\u00e3o deu para saber em que etapa a etiqueta est\u00e1. Confira no site do Melhor Envio.');
+
+  // etiqueta paga: pergunta antes ao Melhor Envio (so leitura, nao mexe no pedido)
+  if (!noCarrinho) {
+    const c = await me(env, '/shipment/cancellable', { orders: [meId] }).catch((e) => { throw erroME(e); });
+    const pode = c?.[meId]?.cancellable;
+    if (pode === false) throw falha('O Melhor Envio n\u00e3o deixa cancelar esta etiqueta: ela j\u00e1 foi postada ou a coleta j\u00e1 foi avisada. Fale com o suporte do Melhor Envio.');
+    if (pode !== true) throw falha('O Melhor Envio n\u00e3o confirmou se a etiqueta pode ser cancelada. Tente de novo em instantes.');
+  }
+
+  // a trava do updateTime impede que dois cliques cancelem duas vezes
+  const livre = await fsSet(env, caminho, { etiqueta: { ...atual, status: 'cancelando', antes: atual.status, cancelandoEm: Date.now() } }, { campos: ['etiqueta'], updateTime: doc.updateTime, tolerante: true });
+  if (!livre) throw falha('O envio j\u00e1 est\u00e1 sendo cancelado. Espere um minuto e abra o pedido de novo.');
+  try {
+    if (noCarrinho) await me(env, `/cart/${encodeURIComponent(meId)}`, null, 'DELETE');
+    else {
+      const r = await me(env, '/shipment/cancel', { order: { id: meId, reason_id: '2', description: `Pedido ${id} cancelado pela loja` } });
+      if (r?.[meId]?.canceled !== true) throw falha('O Melhor Envio n\u00e3o confirmou o cancelamento da etiqueta. Confira no site do Melhor Envio antes de tentar de novo.');
+    }
+  } catch (e) {
+    // volta a etiqueta como estava (sem a trava) para poder tentar de novo
+    await fsSet(env, caminho, { etiqueta: atual }, { campos: ['etiqueta'] });
+    throw erroME(e);
+  }
+  const nova = { ...atual, status: 'cancelada', canceladaEm: Date.now() };
+  // o rastreio do pedido sai se veio da etiqueta (codigo digitado a mao fica)
+  const tiraRastreio = !!p.rastreio && p.rastreio === atual.rastreio;
+  await fsSet(env, caminho, { etiqueta: nova, envioCancelado: true, ...(tiraRastreio ? { rastreio: '' } : {}) }, { campos: ['etiqueta', 'envioCancelado', ...(tiraRastreio ? ['rastreio'] : [])] });
+  return nova;
+}
+
 async function montarCarrinho(env, p) {
   const rem = (await fsGet(env, 'interno/remetente'))?.data || {};
   const cfg = (await fsGet(env, 'config/loja'))?.data || {};
@@ -404,13 +660,13 @@ async function montarCarrinho(env, p) {
   if (!rem.nome || ![11, 14].includes(docRem.length) || !rem.rua || !rem.numero || !rem.cidade || cepRem.length !== 8)
     throw falha('Preencha os dados do remetente no painel: aba Loja, parte Etiquetas');
 
-  // mesma conta da cotação, só com o serviço escolhido, para pegar as caixas (volumes)
+  // mesma conta da cotacao, so com o servico escolhido, para pegar as caixas (volumes)
   const servico = Number(p.frete.servicoId || String(p.frete.id).replace('me-', ''));
   const linhas = [];
   for (const i of p.itens) linhas.push({ ...i, categoria: (await fsGet(env, `produtos/${encodeURIComponent(i.id)}`))?.data?.categoria || 'camisa' });
   const cot = await me(env, '/shipment/calculate', { from: { postal_code: cepRem }, to: { postal_code: soDigitos(p.endereco.cep) }, products: produtosME(cfg, linhas), services: String(servico) });
   const s = Array.isArray(cot) ? cot.find((x) => Number(x.id) === servico) : cot;
-  if (!s || s.error || !s.packages?.length) throw falha(`${p.frete.nome} não atende mais esse CEP${s?.error ? ` (${s.error})` : ''}. Gere a etiqueta no site do Melhor Envio.`);
+  if (!s || s.error || !s.packages?.length) throw falha(`${p.frete.nome} n\u00e3o atende mais esse CEP${s?.error ? ` (${s.error})` : ''}. Gere a etiqueta no site do Melhor Envio.`);
 
   const tel = (t) => { const d = soDigitos(t); return d.length >= 12 && d.startsWith('55') ? d.slice(2) : d; };
   const from = {
@@ -428,14 +684,14 @@ async function montarCarrinho(env, p) {
   };
   return {
     service: servico, from, to,
-    products: p.itens.map((i) => ({ name: `${i.nome} (${i.tam})`, quantity: i.qtd, unitary_value: i.preco })),
+    products: p.itens.map((i) => ({ name: nomeVar(i.nome, i.tam, i.modelo), quantity: i.qtd, unitary_value: i.preco })),
     volumes: s.packages.map((k) => ({ height: Number(k.dimensions.height), width: Number(k.dimensions.width), length: Number(k.dimensions.length), weight: Number(k.weight) })),
-    // sem nota fiscal: vai com declaração de conteúdo
+    // sem nota fiscal: vai com declaracao de conteudo
     options: { insurance_value: Math.round(p.subtotal * 100) / 100, receipt: false, own_hand: false, reverse: false, non_commercial: true, platform: 'Catalogo B13', tags: [{ tag: p.id }] }
   };
 }
 
-// Chamada à API do Melhor Envio. Em erro, guarda a resposta em e.me para erroME explicar.
+// Chamada a API do Melhor Envio. Em erro, guarda a resposta em e.me para erroME explicar.
 async function me(env, caminho, corpo, metodo = 'POST') {
   const r = await fetch(`${env.MELHOR_ENVIO_URL || 'https://melhorenvio.com.br'}/api/v2/me${caminho}`, {
     method: metodo,
@@ -445,7 +701,10 @@ async function me(env, caminho, corpo, metodo = 'POST') {
     },
     body: corpo ? JSON.stringify(corpo) : undefined
   });
-  const d = await r.json().catch(() => ({}));
+  // 204 (ex.: DELETE /cart/{id}) ou corpo vazio: devolve {}
+  const bruto = r.status === 204 ? '' : await r.text().catch(() => '');
+  let d = {};
+  if (bruto) { try { d = JSON.parse(bruto); } catch { d = {}; } }
   if (!r.ok) {
     console.error('melhor envio', caminho, r.status, JSON.stringify(d));
     throw Object.assign(new Error(`melhor envio ${caminho} ${r.status}`), { me: d, status: r.status });
@@ -456,21 +715,21 @@ function erroME(e, etapa) {
   if (e.publico || !e.me) return e;
   const d = e.me;
   let m = (d.errors && Object.values(d.errors).flat()[0]) || d.message || d.error || `erro ${e.status}`;
-  if (e.status === 401 || e.status === 403) m = 'o token venceu ou não tem todas as permissões. Gere um novo (servidor/LEIA-ME.md)';
+  if (e.status === 401 || e.status === 403) m = 'o token venceu ou n\u00e3o tem todas as permiss\u00f5es. Gere um novo (servidor/LEIA-ME.md)';
   return falha(`Melhor Envio: ${m}${etapa === 'checkout' ? '. Confira se tem saldo na carteira do Melhor Envio.' : ''}`);
 }
 
-// Só o lojista: confere o login do Firebase e se a conta está em admins/
+// So o lojista: confere o login do Firebase e se a conta esta em admins/
 async function exigirAdmin(env, req) {
   const tk = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!env.FIREBASE_API_KEY) throw falha('Falta a variável FIREBASE_API_KEY no servidor');
+  if (!env.FIREBASE_API_KEY) throw falha('Falta a vari\u00e1vel FIREBASE_API_KEY no servidor');
   if (!tk) throw falha('Entre no painel de novo');
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(env.FIREBASE_API_KEY)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: tk })
   });
   const uid = (await r.json().catch(() => ({}))).users?.[0]?.localId;
   if (!uid) throw falha('Login vencido. Saia e entre no painel de novo.');
-  if (!(await fsGet(env, `admins/${encodeURIComponent(uid)}`))) throw falha('Essa conta não tem acesso ao painel');
+  if (!(await fsGet(env, `admins/${encodeURIComponent(uid)}`))) throw falha('Essa conta n\u00e3o tem acesso ao painel');
 }
 
 // Mesma regra de assets/data.js (cpfValido)
@@ -481,7 +740,7 @@ function cpfValido(c) {
   return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
 }
 
-/* ---------------- Firestore (REST, com a conta de serviço) ---------------- */
+/* ---------------- Firestore (REST, com a conta de servico) ---------------- */
 const fsBase = (env) => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 async function fsGet(env, caminho) {
   const r = await fetch(`${fsBase(env)}/${caminho}`, { headers: { Authorization: `Bearer ${await tokenGoogle(env)}` } });
@@ -490,7 +749,7 @@ async function fsGet(env, caminho) {
   const d = await r.json();
   return { id: d.name.split('/').pop(), data: deCampos(d.fields || {}), updateTime: d.updateTime };
 }
-// novo: só cria; campos: atualiza só esses; updateTime: só se ninguém mexeu antes; tolerante: devolve false em conflito
+// novo: so cria; campos: atualiza so esses; updateTime: so se ninguem mexeu antes; tolerante: devolve false em conflito
 async function fsSet(env, caminho, obj, { novo, campos, updateTime, tolerante } = {}) {
   const q = new URLSearchParams();
   (campos || []).forEach((c) => q.append('updateMask.fieldPaths', c));
@@ -532,7 +791,7 @@ function deValor(v) {
 }
 const deCampos = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, deValor(v)]));
 
-// Token do Google a partir da chave da conta de serviço (JWT assinado com RS256)
+// Token do Google a partir da chave da conta de servico (JWT assinado com RS256)
 let tokenCache = { valor: '', expira: 0 };
 async function tokenGoogle(env) {
   if (tokenCache.valor && tokenCache.expira > Date.now() + 60000) return tokenCache.valor;

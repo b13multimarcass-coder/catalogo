@@ -1,11 +1,16 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe } from './data.js';
-import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js';
-import { ORIGENS } from './rastreio.js';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261129n';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129n';
+import { ORIGENS } from './rastreio.js?v=20261129n';
+import { lerCeps, descreverCeps } from './cep.js?v=20261129n';
+// capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
+import { capaImg, ligarCapas } from './capas.js?v=20261129n';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s, r = document) => r.querySelector(s);
 const api = await abrir();
+ligarCapas((id) => api.capa(id));
+const imgProd = (id, attrs) => capaImg(S.produtos.find((p) => p.id === id), attrs);
 const DIA = 86400000;
 const S = { aba: 'painel', periodo: '30', filtroProd: 'todos', filtroPed: 'pago', busca: '', loja: null, produtos: [], priv: {}, stats: {}, movs: [], pedidos: [], rem: {}, cupons: [], leads: [], dias: [], visitantes: [], rank: 'repor', filtroCli: 'carrinho' };
 const catalogo = new URL('./', location.href).href;
@@ -77,10 +82,27 @@ function telaLogin(erro = '') {
 
 async function carregar() {
   const [loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes] = await Promise.all([api.config(), api.produtos(), api.privados(), api.stats(), api.movimentos(), api.pedidos(), api.remetente().catch(() => ({})), api.cupons().catch(() => []), api.leads().catch(() => []), api.dias().catch(() => []), api.visitantes(Date.now() - 30 * DIA).catch(() => [])]);
-  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes });
+  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads: leads.map(limparLead), dias, visitantes: visitantes.map(limparVisitante) });
   S.produtos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 async function recarregar() { await carregar(); desenhar(); }
+
+// Fichas de visitante e contatos do cupom são escritos por qualquer pessoa no site.
+// Antes de ir para a tela, tudo vira texto curto ou número (e o texto ainda passa por esc() no HTML).
+const txtCurto = (v, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '');
+const numOk = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const listaOk = (l, max) => (Array.isArray(l) ? l.slice(0, max).filter((x) => x && typeof x === 'object') : []);
+function limparVisitante(v) {
+  const r = { ...v };
+  ['nome', 'pagina', 'pedido'].forEach((k) => (r[k] = txtCurto(v[k])));
+  ['aparelho', 'origem', 'etapa'].forEach((k) => (r[k] = txtCurto(v[k], 20)));
+  ['ultimo', 'criadoEm', 'visitas', 'valor', 'sacolaEm', 'checkoutEm', 'comprouEm', 'contatadoEm', 'contatos'].forEach((k) => (r[k] = numOk(v[k])));
+  r.whats = soDigitos(txtCurto(v.whats, 20)).slice(0, 13);
+  r.sacola = listaOk(v.sacola, 30).map((i) => ({ id: txtCurto(i.id, 40), nome: txtCurto(i.nome), tam: txtCurto(i.tam, 20), ...(i.modelo ? { modelo: txtCurto(i.modelo, 20) } : {}), qtd: Math.max(0, Math.floor(numOk(i.qtd))), preco: numOk(i.preco), ...(i.pers ? { pers: txtCurto(i.pers) } : {}) }));
+  r.vistos = listaOk(v.vistos, 15).map((x) => ({ id: txtCurto(x.id, 40), n: Math.max(0, Math.floor(numOk(x.n))), t: numOk(x.t) }));
+  return r;
+}
+const limparLead = (l) => ({ ...l, nome: txtCurto(l.nome, 60), whats: soDigitos(txtCurto(l.whats, 20)).slice(0, 13), criadoEm: numOk(l.criadoEm) });
 
 /* ---------- casca ---------- */
 const ABAS = [
@@ -99,7 +121,7 @@ function desenhar() {
   const anima = chave !== chaveAdm;
   chaveAdm = chave;
   const corpo = { painel: telaPainel, pedidos: telaPedidos, clientes: telaClientes, produtos: telaProdutos, movs: telaMovs, loja: telaLoja }[S.aba]();
-  const aEnviar = S.pedidos.filter((p) => p.status === 'pago').length;
+  const aEnviar = S.pedidos.filter(aEnviarSt).length;
   const aChamar = recuperaveis().filter((r) => !r.contatadoEm).length;
   $('#app').innerHTML = `
     <div class="adm ${anima ? 'anima' : ''}">${api.modo === 'demo' ? '<div class="demo-aviso" style="padding-top:10px">Modo demonstração, com produtos de exemplo</div>' : ''}${corpo}</div>
@@ -186,7 +208,6 @@ function telaPainel() {
   });
   const top = Object.values(porProd).sort((a, b) => b.qtd - a.qtd || b.lucro - a.lucro).slice(0, 5);
   const maxQ = top[0]?.qtd || 1;
-  const thumb = (id) => S.produtos.find((p) => p.id === id)?.thumb || '';
 
   const alerta = (ic, cls, titulo, sub, filtro) => `<button class="alerta" data-acao="irProdutos" data-v="${filtro}"><span class="ic ${cls}">${ico(ic)}</span><span class="m">${titulo}<small>${sub}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button>`;
   const nomes = (l) => esc(l.slice(0, 3).map((p) => p.nome.replace(/^(Camisa|Chuteira|Tênis) /, '')).join(', ') + (l.length > 3 ? ` e mais ${l.length - 3}` : ''));
@@ -213,7 +234,7 @@ function telaPainel() {
     <div class="duas">
     <div class="bloco"><h2>Mais vendidos <small>${PERIODOS.find((x) => x[0] === S.periodo)[1].toLowerCase()}</small></h2>
       ${top.length ? top.map((r) => `
-        <button class="linha" data-acao="editar" data-v="${r.id}"><img src="${thumb(r.id)}" alt=""><div class="m"><div class="t">${esc(r.nome)}</div><div class="s">${r.qtd} ${r.qtd === 1 ? 'peça' : 'peças'} · lucro ${brl(r.lucro)}</div><div class="bar"><i style="width:${(r.qtd / maxQ) * 100}%"></i></div></div><div class="v">${brl(r.fat)}</div></button>`).join('') : '<p class="muted">Nenhuma venda nesse período.</p>'}
+        <button class="linha" data-acao="editar" data-v="${esc(r.id)}">${imgProd(r.id)}<div class="m"><div class="t">${esc(r.nome)}</div><div class="s">${r.qtd} ${r.qtd === 1 ? 'peça' : 'peças'} · lucro ${brl(r.lucro)}</div><div class="bar"><i style="width:${(r.qtd / maxQ) * 100}%"></i></div></div><div class="v">${brl(r.fat)}</div></button>`).join('') : '<p class="muted">Nenhuma venda nesse período.</p>'}
     </div>
 
     ${blocoDesempenho()}
@@ -231,7 +252,9 @@ function somaDias(ini) {
 }
 const rotuloPeriodo = () => PERIODOS.find((x) => x[0] === S.periodo)[1].toLowerCase();
 const fim8 = (t) => soDigitos(t).slice(-8);
-const pagoSt = (p) => ['pago', 'enviado', 'entregue'].includes(p.status);
+const pagoSt = (p) => STATUS_PAGOS.includes(p.status);
+// pago e ainda não saiu (inclui o pago sem estoque e o pago no cartão com preço de Pix, que a loja precisa resolver)
+const aEnviarSt = (p) => ['pago', 'pago_sem_estoque', 'pago_meio_divergente'].includes(p.status);
 // pagou depois (pelo site) com o mesmo WhatsApp?
 const pagouDepois = (whats, desde) => !!whats && S.pedidos.some((p) => pagoSt(p) && fim8(p.cliente?.telefone) === fim8(whats) && p.criadoEm >= desde - 60 * MIN);
 
@@ -261,7 +284,7 @@ function desempenho() {
 function blocoDesempenho() {
   const { semDias, l } = desempenho();
   const min = Number(S.loja.estoqueMinimo) || 2;
-  const linha = (r, sub, v, vs) => `<button class="linha" data-acao="editar" data-v="${r.p.id}"><img src="${r.p.thumb}" alt=""><div class="m"><div class="t">${esc(r.p.nome)}</div><div class="s">${sub}</div></div><div class="v">${v}<small>${vs}</small></div></button>`;
+  const linha = (r, sub, v, vs) => `<button class="linha" data-acao="editar" data-v="${esc(r.p.id)}">${capaImg(r.p)}<div class="m"><div class="t">${esc(r.p.nome)}</div><div class="s">${sub}</div></div><div class="v">${v}<small>${vs}</small></div></button>`;
   const cliques = (r) => `${r.views} ${r.views === 1 ? 'visita' : 'visitas'}${r.sac ? ` · ${r.sac} na sacola` : ''}${r.wh ? ` · ${r.wh} no WhatsApp` : ''}`;
   let itens = [], dica = '';
   if (S.rank === 'repor') {
@@ -269,7 +292,7 @@ function blocoDesempenho() {
       const porDia = r.v30 / 30;
       const dias = porDia ? r.est / porDia : Infinity;
       const procura = r.views >= 8 || r.sac > 0 || r.wh >= 2;
-      const zerados = r.p.variacoes.filter((v) => v.qtd <= 0).map((v) => v.tam);
+      const zerados = r.p.variacoes.filter((v) => v.qtd <= 0).map((v) => (v.modelo ? `${v.modelo} ${v.tam}` : v.tam));
       return { ...r, dias, procura, zerados };
     }).filter((r) => (r.est === 0 && (r.v30 > 0 || r.procura)) || (r.v30 > 0 && (r.dias <= 21 || r.est <= min)) || (r.est > 0 && r.est <= min && r.procura))
       .sort((a, b) => a.dias - b.dias || b.v30 - a.v30).slice(0, 8)
@@ -334,17 +357,17 @@ const ETAPA = { pagamento: ['Gerou o pagamento e não pagou', 'r'], checkout: ['
 function chamarResumo() {
   const l = recuperaveis().filter((r) => !r.contatadoEm);
   if (!l.length) return '';
-  return `<div class="bloco"><button class="alerta destaque-ped" data-acao="irClientes"><span class="ic k">${icoWhats(22)}</span><span class="m">${l.length} ${l.length === 1 ? 'sacola abandonada' : 'sacolas abandonadas'} para recuperar<small>${esc(l.slice(0, 3).map((r) => (r.nome || 'Sem nome').split(' ')[0]).join(', '))} · ${brl(l.reduce((t, r) => t + r.valor, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
+  return `<div class="bloco"><button class="alerta destaque-ped" data-acao="irClientes"><span class="ic k">${icoWhats(22)}</span><span class="m">${l.length} ${l.length === 1 ? 'sacola abandonada' : 'sacolas abandonadas'} para recuperar<small>${esc(l.slice(0, 3).map((r) => (r.nome || 'Sem nome').split(' ')[0]).join(', '))} · ${brl(l.reduce((t, r) => t + (Number(r.valor) || 0), 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
 }
 function linhaCliente(r) {
   const prodsIds = r.itens ? r.itens.map((i) => i.id) : r.vistos.map((v) => v.id);
-  const capa = S.produtos.find((x) => x.id === prodsIds[0])?.thumb || '';
+  const capa = imgProd(prodsIds[0]);
   const nomeProd = (id, nome) => (S.produtos.find((x) => x.id === id)?.nome || nome || 'Produto').replace(/^(Camisa|Chuteira|Tênis) /, '');
   const desc = r.itens
-    ? r.itens.slice(0, 2).map((i) => `${nomeProd(i.id, i.nome)} (${i.tam})`).join(', ') + (r.itens.length > 2 ? ` e mais ${r.itens.length - 2}` : '')
+    ? r.itens.slice(0, 2).map((i) => `${nomeProd(i.id, i.nome)} (${i.modelo ? `${i.modelo}, ` : ''}${i.tam})`).join(', ') + (r.itens.length > 2 ? ` e mais ${r.itens.length - 2}` : '')
     : r.vistos.slice(0, 2).map((v) => `${nomeProd(v.id)}${v.n > 1 ? ` (${v.n}x)` : ''}`).join(', ') + (r.vistos.length > 2 ? ` e mais ${r.vistos.length - 2}` : '');
   const [et, cls] = ETAPA[r.etapa] || ['', ''];
-  return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}"><img src="${capa}" alt=""><div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
+  return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}">${capa}<div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
 }
 function telaClientes() {
   const agora = Date.now();
@@ -417,7 +440,7 @@ function telaClientes() {
       <p class="muted" style="font-size:13px;margin-top:8px">Dica: no link da bio e dos anúncios, use o endereço com <b>?utm_source=instagram</b> no fim para separar certinho.</p>
     </div>
     <div class="bloco"><h2>Agora no site <small>últimos 4 min</small></h2>
-      ${online.length ? online.slice(0, 10).map((v) => `<div class="linha"><div class="m"><div class="t">${esc(v.nome || 'Visitante')} <span class="muted" style="font-weight:400;font-size:13px">${esc(v.aparelho || '')}</span></div><div class="s">Em: ${esc(v.pagina || 'Início')}${v.sacola?.length ? ` · ${v.sacola.reduce((t, i) => t + i.qtd, 0)} na sacola` : ''}</div></div><div class="v"><small>${esc(ORIGENS[v.origem] || '')}</small></div></div>`).join('') : '<p class="muted">Ninguém navegando agora.</p>'}
+      ${online.length ? online.slice(0, 10).map((v) => `<div class="linha"><div class="m"><div class="t">${esc(v.nome || 'Visitante')} <span class="muted" style="font-weight:400;font-size:13px">${esc(v.aparelho || '')}</span></div><div class="s">Em: ${esc(v.pagina || 'Início')}${v.sacola?.length ? ` · ${v.sacola.reduce((t, i) => t + (Number(i.qtd) || 0), 0)} na sacola` : ''}</div></div><div class="v"><small>${esc(ORIGENS[v.origem] || '')}</small></div></div>`).join('') : '<p class="muted">Ninguém navegando agora.</p>'}
     </div>
     </div>
     <div style="height:24px"></div>`;
@@ -435,12 +458,12 @@ function abrirRecuperar(chave) {
   const nomeP = (pid, nome) => S.produtos.find((x) => x.id === pid)?.nome || nome || 'a peça';
   const itens = r.itens || [];
   const topVisto = r.vistos?.slice().sort((a, b) => b.n - a.n)[0];
-  // link que remonta a sacola no aparelho do cliente (e já aplica o cupom)
+  // link que remonta a sacola no aparelho do cliente (e já aplica o cupom): id~tam~qtd e, com versão, ~versão
   const linkVolta = (cod) => itens.length
-    ? catalogo + '#volta/' + itens.map((i) => [i.id, i.tam, i.qtd].map((x) => encodeURIComponent(x)).join('~')).join(',') + (cod ? '/' + cod : '')
+    ? catalogo + '#volta/' + itens.map((i) => [i.id, i.tam, i.qtd, ...(i.modelo ? [i.modelo] : [])].map((x) => encodeURIComponent(x)).join('~')).join(',') + (cod ? '/' + cod : '')
     : topVisto ? linkProduto(topVisto.id) : catalogo;
   const oQue = () => itens.length
-    ? (itens.length === 1 ? `a *${nomeP(itens[0].id, itens[0].nome)}* (${itens[0].tam})` : `${itens.reduce((t, i) => t + i.qtd, 0)} peças`)
+    ? (itens.length === 1 ? `a *${nomeP(itens[0].id, itens[0].nome)}* (${itens[0].modelo ? `${itens[0].modelo}, ` : ''}${itens[0].tam})` : `${itens.reduce((t, i) => t + i.qtd, 0)} peças`)
     : topVisto ? `a *${nomeP(topVisto.id)}*` : 'umas peças';
   const montar = () => {
     const k = ativos.find((x) => x.codigo === st.cupom);
@@ -458,11 +481,11 @@ function abrirRecuperar(chave) {
     folha.innerHTML = `
       <div class="folha-h">Chamar ${esc(primeiro || 'cliente')}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
       <div class="folha-c">
-        <div class="muted" style="font-size:14px">${esc(fmtTel(r.whats))} · ${(ETAPA[r.etapa] || [''])[0]} ${quando(r.quando)}${r.valor ? ` · ${brl(r.valor)}` : ''}${r.contatos ? ` · já chamado ${r.contatos}x` : ''}</div>
-        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0"><img src="${S.produtos.find((x) => x.id === i.id)?.thumb || ''}" alt="" style="width:40px;height:40px"><div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${i.qtd}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
+        <div class="muted" style="font-size:14px">${esc(fmtTel(r.whats))} · ${(ETAPA[r.etapa] || [''])[0]} ${quando(r.quando)}${r.valor ? ` · ${brl(r.valor)}` : ''}${r.contatos ? ` · já chamado ${Number(r.contatos) || 0}x` : ''}</div>
+        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0">${imgProd(i.id, 'alt="" style="width:40px;height:40px"')}<div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${i.modelo ? `${esc(i.modelo)} · ` : ''}${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
         <div class="seg" style="margin-top:14px">${[['lembrete', 'Lembrete'], ['cupom', 'Com cupom'], ['urgencia', 'Últimas peças']].map(([k, n]) => `<button class="${st.modelo === k ? 'on' : ''}" data-modelo="${k}">${n}</button>`).join('')}</div>
         ${st.modelo === 'cupom' ? (ativos.length
-          ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>`
+          ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>`
           : `<div class="campo"><span>Cupom</span><button class="btn sec mini" data-f="criarCupom" style="width:auto;padding:0 16px">Criar cupom VOLTA10 (10%)</button></div>`) : ''}
         <label class="campo"><span>Mensagem (pode editar)</span><textarea class="in" id="rTexto" style="height:190px">${esc(st.texto)}</textarea></label>
       </div>
@@ -506,34 +529,38 @@ function abrirRecuperar(chave) {
 /* ---------- pedidos do site ---------- */
 const FILTROS_PED = [['pago', 'A enviar'], ['aguardando', 'Aguardando pagamento'], ['enviado', 'Enviados'], ['todos', 'Todos']];
 const quando = (t) => {
+  t = Number(t) || 0;
   const min = Math.round((Date.now() - t) / 60000);
   if (min < 60) return `há ${Math.max(1, min)} min`;
   if (min < 1440) return `há ${Math.round(min / 60)} h`;
   return new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 };
-const CLASSE_ST = { aguardando: 'a', pago: 'k', enviado: '', entregue: '', cancelado: 'r' };
-const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${STATUS_PEDIDO[st] || st}</span>`;
+const CLASSE_ST = { aguardando: 'a', pago: 'k', pago_sem_estoque: 'r', pago_meio_divergente: 'r', enviado: '', entregue: '', cancelado: 'r' };
+const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${esc(STATUS_PEDIDO[st] || st)}</span>`;
 const fmtTel = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : t; };
 const pecasDe = (p) => p.itens.reduce((t, i) => t + i.qtd, 0);
+// versões das chuteiras do pedido, ex.: "Society 40, Futsal 39" (pedido sem versão: vazio)
+const versoesPed = (p) => p.itens.filter((i) => i.modelo).map((i) => `${i.modelo} ${i.tam}`).join(', ');
 const metodoTxt = (pg) => (pg?.metodo === 'pix' ? 'Pix' : pg?.metodo === 'credit_card' ? `Cartão${pg.parcelas > 1 ? ` em ${pg.parcelas}x` : ''}` : '');
 
 function aEnviarResumo() {
-  const l = S.pedidos.filter((p) => p.status === 'pago');
+  const l = S.pedidos.filter(aEnviarSt);
   if (!l.length) return '';
-  return `<div class="bloco"><button class="alerta destaque-ped" data-acao="irPedidos"><span class="ic k">${ico('sacola')}</span><span class="m">${l.length} ${l.length === 1 ? 'pedido pago' : 'pedidos pagos'} para enviar<small>${esc(l.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · ${brl(l.reduce((t, p) => t + p.total, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
+  const sem = l.filter((p) => p.status === 'pago_sem_estoque');
+  const div = l.filter((p) => p.status === 'pago_meio_divergente');
+  return `${div.length ? `<div class="bloco"><button class="alerta" data-acao="irPedidos" style="border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">${div.length} ${div.length === 1 ? 'pedido com preço de Pix pago no cartão' : 'pedidos com preço de Pix pagos no cartão'}<small>${esc(div.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · confira antes de enviar</small></span></button></div>` : ''}${sem.length ? `<div class="bloco"><button class="alerta" data-acao="irPedidos" style="border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">${sem.length} ${sem.length === 1 ? 'pedido pago sem estoque' : 'pedidos pagos sem estoque'}<small>${esc(sem.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · fale com o cliente</small></span></button></div>` : ''}<div class="bloco"><button class="alerta destaque-ped" data-acao="irPedidos"><span class="ic k">${ico('sacola')}</span><span class="m">${l.length} ${l.length === 1 ? 'pedido pago' : 'pedidos pagos'} para enviar<small>${esc(l.slice(0, 3).map((p) => p.cliente.nome.split(' ')[0]).join(', '))} · ${brl(l.reduce((t, p) => t + p.total, 0))}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button></div>`;
 }
 
 function telaPedidos() {
-  const l = S.pedidos.filter((p) => S.filtroPed === 'todos' || p.status === S.filtroPed || (S.filtroPed === 'enviado' && p.status === 'entregue'));
-  const pagos30 = S.pedidos.filter((p) => ['pago', 'enviado', 'entregue'].includes(p.status) && p.criadoEm > Date.now() - 30 * DIA);
+  const l = S.pedidos.filter((p) => S.filtroPed === 'todos' || p.status === S.filtroPed || (S.filtroPed === 'enviado' && p.status === 'entregue') || (S.filtroPed === 'pago' && aEnviarSt(p)));
+  const pagos30 = S.pedidos.filter((p) => pagoSt(p) && p.criadoEm > Date.now() - 30 * DIA);
   return `
     <div class="adm-h"><h1>Pedidos</h1><span class="muted">pelo site</span></div>
     ${pagamentoReal ? '' : '<p class="muted" style="padding:0 16px 8px;font-size:13px">Frete e pagamento ainda simulados. Ligam quando o servidor for configurado (servidor/LEIA-ME.md).</p>'}
-    <div class="kpis"><div class="kpi"><span>Pagos em 30 dias</span><b>${pagos30.length}</b><small>${brl(pagos30.reduce((t, p) => t + p.total, 0))} com frete</small></div><div class="kpi"><span>A enviar</span><b>${S.pedidos.filter((p) => p.status === 'pago').length}</b><small>${S.pedidos.filter((p) => p.status === 'aguardando').length} aguardando pagamento</small></div></div>
+    <div class="kpis"><div class="kpi"><span>Pagos em 30 dias</span><b>${pagos30.length}</b><small>${brl(pagos30.reduce((t, p) => t + p.total, 0))} com frete</small></div><div class="kpi"><span>A enviar</span><b>${S.pedidos.filter(aEnviarSt).length}</b><small>${S.pedidos.filter((p) => p.status === 'aguardando').length} aguardando pagamento</small></div></div>
     <div class="chips" style="padding-top:4px">${FILTROS_PED.map(([v, n]) => `<button class="chip ${S.filtroPed === v ? 'on' : ''}" data-acao="filtroPed" data-v="${v}">${n}</button>`).join('')}</div>
     <div class="lista2" style="padding:0 16px 24px">${l.length ? l.map((p) => {
-      const capa = S.produtos.find((x) => x.id === p.itens[0]?.id)?.thumb || '';
-      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}"><img src="${capa}" alt=""><div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
+      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}">${imgProd(p.itens[0]?.id)}<div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'}${versoesPed(p) ? ` · ${esc(versoesPed(p))}` : ''} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
     }).join('') : '<p class="muted" style="padding:30px 0;text-align:center">Nenhum pedido aqui.</p>'}</div>`;
 }
 
@@ -547,39 +574,56 @@ function abrirPedido(id) {
   const nome1 = p.cliente.nome.split(' ')[0];
   const retirada = p.frete?.tipo === 'retirada';
   const et = p.etiqueta || {};
-  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'enviado'].includes(p.status) ? `
+  // etiqueta só para "pago" ou "enviado" (o servidor também bloqueia); sem estoque ou Pix pago no cartão: resolver antes
+  const etiquetaTravada = ['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status);
+  // etiqueta ativa: existe no Melhor Envio (meId) e não foi cancelada. Dá para cancelar até o pedido ser entregue.
+  const etCancelada = et.status === 'cancelada';
+  const etAtiva = !!et.meId && !etCancelada;
+  const podeCancelarEnvio = etAtiva && p.status !== 'entregue';
+  const etLiberada = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status);
+  const dataHora = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && (etLiberada || et.meId) ? `
       <div class="ped-b"><span>Etiqueta do Melhor Envio</span>
-        ${et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
+        ${etCancelada ? `<b>Etiqueta cancelada${et.canceladaEm ? ` em ${dataHora(et.canceladaEm)}` : ''}</b><div class="muted" style="font-size:14px">${et.demo ? 'Simulação.' : `${et.custo ? `O valor (${brl(et.custo)}) volta` : 'Se ela já estava paga, o valor volta'} para a carteira do Melhor Envio em até 12 h.`}</div>`
+        : !etLiberada ? `<div class="muted" style="font-size:14px">Este pedido tem etiqueta no Melhor Envio${et.rastreio ? ` (rastreio ${esc(et.rastreio)})` : ''}. Se o pacote não vai sair, cancele o envio para o valor voltar para a carteira.</div>`
+        : et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
           <a class="btn sec mini" href="${esc(et.url)}" target="_blank" rel="noopener" style="margin-top:10px">${ico('caixa', 18)} Imprimir etiqueta</a>`
         : et.demo ? `<b>Gerada (simulação)</b><div class="muted" style="font-size:14px">Rastreio ${esc(et.rastreio)}. Com o servidor ligado, aqui aparece o botão para imprimir.</div>`
+        : etiquetaTravada ? `<div class="muted" style="font-size:14px">${p.status === 'pago_sem_estoque' ? 'Faltou estoque para este pedido.' : 'O cliente pagou no cartão com o preço do Pix.'} Resolva com o cliente (veja o aviso abaixo) antes de gerar a etiqueta.</div>
+          <button class="btn mini" disabled aria-disabled="true" style="margin-top:10px">${ico('caixa', 18)} Gerar etiqueta</button>`
         : `<div class="muted" style="font-size:14px">Compra a etiqueta ${esc(p.frete.nome)} com o saldo da carteira do Melhor Envio, gera o PDF para imprimir e já preenche o rastreio.${et.meId ? ' Da última vez ficou pela metade: tocar de novo continua de onde parou, sem pagar duas vezes.' : ''}</div>
           <button class="btn mini" data-x="etiqueta" style="margin-top:10px">${ico('caixa', 18)} ${et.meId ? 'Continuar etiqueta' : 'Gerar etiqueta'}</button>`}
+        ${podeCancelarEnvio ? `<button class="perigo" data-x="cancelarEnvio" style="margin:14px 0 0">Cancelar envio</button>` : ''}
       </div>` : '';
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-x="fechar" aria-label="Fechar">${ico('fechar')}</button><b>Pedido ${esc(p.id)}</b><span style="width:44px"></span></div>
     <div class="cnt">
       ${p.obs ? `<div class="alerta" style="margin:0 0 12px"><span class="ic a">${ico('alerta')}</span><span class="m">${esc(p.obs)}</span></div>` : ''}
       ${p.itens.some((i) => i.pers) ? `<div class="alerta" style="margin:0 0 12px"><span class="ic k">${ico('camisa')}</span><span class="m">Tem peça para personalizar<small>Confira nome e número nos itens</small></span></div>` : ''}
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0 14px">${badgeSt(p.status)}<span class="muted" style="font-size:14px">${new Date(p.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0 14px"><span>${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</span><span class="muted" style="font-size:14px">${new Date(p.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
       <div class="ped-b"><span>Cliente</span><b>${esc(p.cliente.nome)}</b><div class="muted">${esc(fmtTel(p.cliente.telefone))}</div>
         <a class="btn sec mini" style="margin-top:10px" href="${wa(`Olá, ${nome1}! Aqui é da ${S.loja.nome}, sobre o seu pedido ${p.id}.`)}" target="_blank" rel="noopener">${icoWhats(18)} Chamar no WhatsApp</a></div>
       <div class="ped-b"><span>Entrega</span><b>${esc(p.frete?.nome || '')}${p.frete?.empresa ? ` · ${esc(p.frete.empresa)}` : ''}</b>
         ${e ? `<div style="white-space:pre-line;margin-top:4px">${esc(endTxt)}</div><button class="btn sec mini" data-x="copiarEnd" style="margin-top:10px">${ico('copiar', 18)} Copiar endereço</button>` : `<div class="muted">${retirada ? 'O cliente vai retirar na loja' : ''}</div>`}
         ${p.rastreio ? `<div style="margin-top:10px">Rastreio: <b>${esc(p.rastreio)}</b></div>` : ''}</div>
       <div class="ped-b"><span>Itens</span>
-        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0"><img src="${x?.thumb || ''}" alt=""><div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${i.qtd}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
-        ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${p.cupom.pct}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
+        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0">${capaImg(x)}<div class="m"><div class="t">${esc(i.nome)}</div><div class="s">${esc(rotuloVar(i.tam, i.modelo))} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
+        ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${Number(p.cupom.pct) || 0}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
         ${p.descontoPix ? `<div class="ped-l" style="color:var(--ok)"><span>Desconto no Pix</span><span>− ${brl(p.descontoPix)}</span></div>` : ''}
         <div class="ped-l"><span>Frete</span><span>${p.frete?.preco ? brl(p.frete.preco) : 'Grátis'}</span></div>
         <div class="ped-l t"><span>Total</span><span>${brl(p.total)}</span></div>
         ${metodoTxt(p.pagamento) ? `<div class="ped-l"><span>Pagamento</span><span>${metodoTxt(p.pagamento)}</span></div>` : ''}
-        ${p.pagamento?.recibo ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
+        ${/^https:\/\//i.test(String(p.pagamento?.recibo || '')) ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
       ${blocoEtiqueta}
-      ${p.status === 'pago' ? `
-        ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || et.rastreio || '')}" placeholder="Ex.: AA123456789BR"></label>`}
+      ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se resolver (conseguiu a peça ou o cliente aceitou a troca), toque em "Resolvido: liberar para envio": o pedido volta para "Pago, a enviar" e a etiqueta fica liberada.</small></span></div>` : ''}
+      ${p.status === 'pago_meio_divergente' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Preço de Pix, pago no cartão<small>O cliente escolheu Pix no site e ganhou ${brl(p.descontoPix || 0)} de desconto, mas ${p.pagamento?.metodo === 'credit_card' ? `pagou no cartão${p.pagamento.parcelas > 1 ? ` em ${p.pagamento.parcelas}x` : ''}` : 'a InfinitePay não informou o meio'}. O desconto do Pix vale só no Pix. Fale com o cliente: cobrar a diferença de ${brl(p.descontoPix || 0)}, enviar assim mesmo ou cancelar e devolver o dinheiro pela InfinitePay.</small></span></div>` : ''}
+      ${STATUS_LIBERAR.includes(p.status) ? '<button class="btn sec" data-x="liberar" style="margin-bottom:10px">Resolvido: liberar para envio</button>' : ''}
+      ${aEnviarSt(p) ? `
+        ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || (etCancelada ? '' : et.rastreio) || '')}" placeholder="Ex.: AA123456789BR"></label>`}
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
       ${p.status === 'enviado' ? '<button class="btn" data-x="entregue">Marcar como entregue</button>' : ''}
       ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
+      ${['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) || (etAtiva && ['pago', 'enviado'].includes(p.status)) ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
     </div>`;
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
   pg.onclick = async (ev) => {
@@ -597,6 +641,15 @@ function abrirPedido(id) {
       await recarregar();
       return abrirPedido(p.id);
     }
+    if (x === 'cancelarEnvio') {
+      if (!confirm(`Cancelar a etiqueta do pedido ${p.id} no Melhor Envio?\nSó funciona se ainda não foi postada. O valor volta para a carteira do Melhor Envio em até 12 h.`)) return;
+      b.disabled = true; b.textContent = 'Cancelando o envio…';
+      // erro: avisa e fica na página (nada mudou no pedido)
+      try { await cancelarEnvio(api, p.id); toast('Envio cancelado'); }
+      catch (err) { alert(err.message); }
+      await recarregar();
+      return abrirPedido(p.id);
+    }
     let campos = null;
     if (x === 'enviado') {
       const rastreio = $('#pRastreio')?.value.trim().toUpperCase() || '';
@@ -604,7 +657,33 @@ function abrirPedido(id) {
       if (!retirada) window.open(wa(`Olá, ${nome1}! Seu pedido ${p.id} da ${S.loja.nome} foi enviado${p.frete?.empresa ? ` pelos ${p.frete.empresa}` : ''}.${rastreio ? `\nCódigo de rastreio: *${rastreio}*${/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(rastreio) ? '\nAcompanhe em https://rastreamento.correios.com.br' : ''}` : ''}\nQualquer dúvida, é só chamar.`), '_blank', 'noopener');
     }
     if (x === 'entregue') campos = { status: 'entregue', entregueEm: Date.now() };
-    if (x === 'cancelar') { if (!confirm(`Cancelar o pedido ${p.id}? Ele ainda não foi pago.`)) return; campos = { status: 'cancelado' }; }
+    // sem estoque ou Pix pago no cartão, já resolvido com o cliente: a obs e o meioDivergente ficam
+    // no pedido como histórico; só o status volta para "pago, a enviar" (e a etiqueta libera)
+    if (x === 'liberar' && STATUS_LIBERAR.includes(p.status)) campos = { status: 'pago' };
+    if (x === 'cancelar') {
+      // com etiqueta ativa: primeiro cancela o envio no Melhor Envio. Se ele recusar (já postada), o pedido
+      // só é cancelado com nova confirmação, porque a etiqueta continua valendo.
+      let semEtiqueta = true;
+      if (etAtiva) {
+        const mesmoAssim = `Cancelar o pedido mesmo assim? A etiqueta continua valendo no Melhor Envio.`;
+        if (confirm(`O pedido ${p.id} tem etiqueta no Melhor Envio. Cancelar a etiqueta primeiro?\nSó funciona se ainda não foi postada. O valor volta para a carteira do Melhor Envio em até 12 h.`)) {
+          b.disabled = true; b.textContent = 'Cancelando o envio…';
+          try { await cancelarEnvio(api, p.id); toast('Envio cancelado'); }
+          catch (err) {
+            semEtiqueta = false;
+            if (!confirm(`${err.message}\n\n${mesmoAssim}`)) { await recarregar(); return abrirPedido(p.id); }
+          }
+        } else {
+          semEtiqueta = false;
+          if (!confirm(mesmoAssim)) return;
+        }
+      }
+      const pago = STATUS_PAGOS.includes(p.status);
+      const msg = pago ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
+      // não pago e o cliente já confirmou acima: não pergunta de novo
+      if ((pago || semEtiqueta) && !confirm(msg)) { if (etAtiva) { await recarregar(); return abrirPedido(p.id); } return; }
+      campos = { status: 'cancelado' };
+    }
     if (!campos) return;
     b.disabled = true;
     await api.atualizarPedido(p.id, campos);
@@ -649,7 +728,7 @@ function listaProdutos() {
       p.destaque ? '<span class="badge k">Destaque</span>' : '',
       p.visivel === false ? '<span class="badge">Oculto</span>' : ''
     ].join('');
-    return `<button class="linha" data-acao="editar" data-v="${p.id}"><img src="${p.thumb}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
+    return `<button class="linha" data-acao="editar" data-v="${esc(p.id)}">${capaImg(p)}<div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${modelosDe(p).length ? `${esc(modelosDe(p).join(' · '))} · ` : ''}${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
   }).join('');
 }
 
@@ -685,7 +764,7 @@ function lote() {
   const it0 = (i) => (itens[i].grade ? `A peça ${i + 1} está sem quantidade` : 'Coloque os tamanhos e a quantidade lá em cima');
   const itemHtml = (it, i) => `
     <div class="lote-it" data-i="${i}">
-      <div class="lote-f"><img src="${it.fotos[0].thumb}" alt="">${it.fotos.length > 1 ? `<span class="capa">${it.fotos.length} fotos</span>` : ''}</div>
+      <div class="lote-f"><img src="${esc(it.fotos[0].thumb)}" alt="">${it.fotos.length > 1 ? `<span class="capa">${it.fotos.length} fotos</span>` : ''}</div>
       <div class="lote-c">
         <input class="in" data-n="nome" value="${esc(it.nome)}" placeholder="${esc(sugestao(it) || 'Nome da peça')}">
         <div class="dupla"><input class="in" data-n="time" value="${esc(it.time)}" list="dlTimesL" placeholder="Time (opcional)"><input class="in" data-n="preco" inputmode="decimal" value="${fmtNum(it.preco)}" placeholder="${g.preco ? 'Preço ' + fmtNum(g.preco) : 'Preço'}"></div>
@@ -835,11 +914,13 @@ function lote() {
 // base: cadastrar parecido (copia tudo menos nome, time, fotos e descrição)
 async function editor(id, base = null) {
   const orig = id ? S.produtos.find((p) => p.id === id) : null;
+  // versões (modelos): as do cadastro e, por garantia, alguma que só exista nas variações
+  const modelosCopia = (p) => (p ? [...new Set([...modelosDe(p), ...p.variacoes.map((v) => v.modelo).filter(Boolean)])] : []);
   const e = orig
-    ? { ...orig, variacoes: orig.variacoes.map((v) => ({ ...v })), custo: custoDe(id), fotos: [{ id: orig.fotoIds?.[0], full: orig.thumb, thumb: orig.thumb }] }
+    ? { ...orig, modelos: modelosCopia(orig), variacoes: orig.variacoes.map((v) => ({ ...v })), custo: custoDe(id), fotos: orig.fotoIds?.length ? [{ id: orig.fotoIds[0], full: orig.thumb || '', thumb: orig.thumb || '' }] : [] }
     : base
-      ? { nome: '', categoria: base.categoria, versao: base.versao || '', time: '', marca: base.marca || '', descricao: '', preco: base.preco, promo: base.promo || null, custo: custoDe(base.id), variacoes: base.variacoes.map((v) => ({ tam: v.tam, qtd: Math.max(1, v.qtd) })), fotos: [], visivel: true, destaque: false, esgotadoManual: false }
-      : { nome: '', categoria: 'camisa', time: '', marca: '', descricao: '', preco: 0, promo: null, custo: 0, variacoes: [], fotos: [], visivel: true, destaque: false, esgotadoManual: false };
+      ? { nome: '', categoria: base.categoria, versao: base.versao || '', time: '', marca: base.marca || '', descricao: '', preco: base.preco, promo: base.promo || null, custo: custoDe(base.id), modelos: modelosCopia(base), variacoes: base.variacoes.map((v) => ({ tam: v.tam, qtd: Math.max(1, v.qtd), ...(v.modelo ? { modelo: v.modelo } : {}) })), fotos: [], visivel: true, destaque: false, esgotadoManual: false }
+      : { nome: '', categoria: 'camisa', time: '', marca: '', descricao: '', preco: 0, promo: null, custo: 0, modelos: [], variacoes: [], fotos: [], visivel: true, destaque: false, esgotadoManual: false };
   if (!orig) e.fotos = [];
   const pg = $('#pagina');
   const times = [...new Set(S.produtos.map((p) => p.time).filter(Boolean))].sort();
@@ -849,7 +930,7 @@ async function editor(id, base = null) {
     <div class="pg-top"><button class="icon-btn" data-x="fechar" aria-label="Fechar">${ico('fechar')}</button><b>${orig ? 'Editar produto' : base ? 'Produto parecido' : 'Novo produto'}</b><span style="width:44px"></span></div>
     <div class="cnt">
       ${orig ? `<button class="btn sec" data-x="parecido" style="margin-bottom:14px">${ico('copiar', 18)} Cadastrar outro parecido</button>` : ''}
-      ${base ? `<p class="muted" style="font-size:14px;margin-bottom:12px">Copiei categoria, marca, preço, custo e tamanhos de "${esc(base.nome)}". Coloque a foto e o nome.</p>` : ''}
+      ${base ? `<p class="muted" style="font-size:14px;margin-bottom:12px">Copiei categoria, marca, preço, custo${e.modelos.length ? ', versões' : ''} e tamanhos de "${esc(base.nome)}". Coloque a foto e o nome.</p>` : ''}
       <div class="campo"><span>Fotos</span><div class="fotos" id="eFotos">${fotosHtml()}</div></div>
       <label class="campo"><span>Nome</span><input class="in" data-k="nome" value="${esc(e.nome)}" placeholder="Ex.: Camisa Flamengo I 25/26"></label>
       <div class="campo"><span>Categoria</span><div class="seg" id="eCat">${CATEGORIAS.map((c) => `<button class="${e.categoria === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}</div></div>
@@ -871,6 +952,11 @@ async function editor(id, base = null) {
         <label class="campo"><span>Promoção</span><input class="in" data-k="promo" inputmode="decimal" value="${fmtNum(e.promo)}" placeholder="Opcional"></label>
       </div>
       <div class="lucro" id="eLucro"></div>
+
+      <div class="campo"><span>Versões <small class="muted">(opcional)</small></span>
+        <p class="muted" style="font-size:13px;margin:2px 0 0">Ex.: chuteira Futsal, Society e Campo. Cada versão tem os seus tamanhos e o seu estoque.</p>
+        <div class="chips" id="eModelos" role="group" aria-label="Versões" style="padding:8px 0 0;flex-wrap:wrap"></div>
+      </div>
 
       <div class="campo"><span>Tamanhos e estoque</span>
         <div class="vars" id="eVars"></div>
@@ -899,7 +985,8 @@ async function editor(id, base = null) {
     return ['', ...LIGAS].map((l) => `<option value="${esc(l)}" ${(e.liga || '') === l ? 'selected' : ''}>${l ? esc(l) : `Automática${auto ? ` (${esc(auto)})` : e.time ? ' (Outras)' : ''}`}</option>`).join('');
   }
   function fotosHtml() {
-    return e.fotos.map((f, i) => `<div class="foto" data-i="${i}"><img src="${f.thumb}" alt="">${i === 0 ? '<span class="capa">Capa</span>' : ''}<button class="x" data-rm="${i}" aria-label="Remover foto">${ico('fechar', 14)}</button></div>`).join('') +
+    // enquanto as fotos grandes não chegam, a 1ª mostra a capa leve do produto
+    return e.fotos.map((f, i) => `<div class="foto" data-i="${i}">${!f.thumb && !i && orig ? capaImg(orig) : `<img src="${esc(f.thumb)}" alt="">`}${i === 0 ? '<span class="capa">Capa</span>' : ''}<button class="x" data-rm="${i}" aria-label="Remover foto">${ico('fechar', 14)}</button></div>`).join('') +
       (e.fotos.length < 6 ? `<label class="foto add">${ico('camera', 24)}<input type="file" accept="image/*" multiple id="eFile"></label>` : '');
   }
   function lucroHtml() {
@@ -908,20 +995,65 @@ async function editor(id, base = null) {
     const l = preco - e.custo;
     return `Lucro por peça: <b class="${l < 0 ? 'neg' : ''}">${brl(l)}</b> · margem de ${pct(l, preco)}%${e.promo && e.promo < e.preco ? ' (no preço de promoção)' : ''}`;
   }
-  function varsHtml() {
-    const ordem = TAMANHOS[e.categoria];
-    e.variacoes.sort((a, b) => (ordem.indexOf(a.tam) + 1 || 99) - (ordem.indexOf(b.tam) + 1 || 99));
-    $('#eVars', pg).innerHTML = e.variacoes.length ? e.variacoes.map((v, i) => `
+  // uma linha de tamanho (stepper − / +); i é a posição em e.variacoes
+  const linhaVar = (v, i) => `
       <div class="var"><span class="tm">${esc(v.tam)}</span><span class="st">${v.qtd <= 0 ? 'Esgotado' : v.qtd === 1 ? 'Última peça' : ''}</span>
         <div class="step"><button data-st="${i}" data-d="-1" aria-label="Menos">−</button><input data-q="${i}" inputmode="numeric" value="${v.qtd}"><button data-st="${i}" data-d="1" aria-label="Mais">+</button></div>
-        <button class="icon-btn rm" data-rmt="${i}" aria-label="Remover tamanho">${ico('fechar', 18)}</button></div>`).join('') : '<p class="muted" style="font-size:14px">Toque nos tamanhos que você tem.</p>';
-    const usados = new Set(e.variacoes.map((v) => v.tam));
-    $('#eAddTam', pg).innerHTML = TAMANHOS[e.categoria].filter((t) => !usados.has(t)).map((t) => `<button class="chip" data-addt="${t}">+ ${t}</button>`).join('') + `<button class="chip" data-addt="?">Outro</button>`;
+        <button class="icon-btn rm" data-rmt="${i}" aria-label="Remover tamanho">${ico('fechar', 18)}</button></div>`;
+  // chips "+ tamanho" (mod: versão do grupo; sem versão fica como sempre)
+  const chipsTam = (usados, mod) => TAMANHOS[e.categoria].filter((t) => !usados.has(t)).map((t) => `<button class="chip" data-addt="${t}"${mod ? ` data-mod="${esc(mod)}"` : ''}>+ ${t}</button>`).join('') + `<button class="chip" data-addt="?"${mod ? ` data-mod="${esc(mod)}"` : ''}>Outro</button>`;
+  function varsHtml() {
+    const ordem = TAMANHOS[e.categoria];
+    const posMod = (v) => (e.modelos.indexOf(v.modelo || '') + 1 || 99);
+    e.variacoes.sort((a, b) => posMod(a) - posMod(b) || (ordem.indexOf(a.tam) + 1 || 99) - (ordem.indexOf(b.tam) + 1 || 99));
+    if (!e.modelos.length) {
+      $('#eVars', pg).innerHTML = e.variacoes.length ? e.variacoes.map(linhaVar).join('') : '<p class="muted" style="font-size:14px">Toque nos tamanhos que você tem.</p>';
+      $('#eAddTam', pg).innerHTML = chipsTam(new Set(e.variacoes.map((v) => v.tam)));
+      return;
+    }
+    // com versões: um grupo por versão, cada um com os seus tamanhos e os chips "+ tamanho"
+    $('#eVars', pg).innerHTML = e.modelos.map((m) => {
+      const doGrupo = e.variacoes.map((v, i) => [v, i]).filter(([v]) => v.modelo === m);
+      const pecas = doGrupo.reduce((t, [v]) => t + Math.max(0, v.qtd), 0);
+      return `<div class="var-g"><div class="var-gt"><b>${esc(m)}</b><small>${pecas} ${pecas === 1 ? 'peça' : 'peças'}</small></div>
+        ${doGrupo.length ? doGrupo.map(([v, i]) => linhaVar(v, i)).join('') : '<p class="muted" style="font-size:14px;padding:4px 0">Toque nos tamanhos desta versão.</p>'}
+        <div class="chips" style="padding:8px 0 0;flex-wrap:wrap">${chipsTam(new Set(doGrupo.map(([v]) => v.tam)), m)}</div></div>`;
+    }).join('');
+    $('#eAddTam', pg).innerHTML = '';
+  }
+  // botões de versão: os padrão da categoria (chuteira: Futsal, Society, Campo) ligam e desligam;
+  // "+ Outra" cria uma versão com nome livre (qualquer categoria)
+  function modelosHtml() {
+    const padrao = MODELOS_PADRAO[e.categoria] || [];
+    const todos = [...padrao, ...e.modelos.filter((m) => !padrao.includes(m))];
+    $('#eModelos', pg).innerHTML = todos.map((m) => { const on = e.modelos.includes(m); return `<button class="chip ${on ? 'on' : ''}" data-tmod="${esc(m)}" aria-pressed="${on}">${on ? ico('check', 16) : ''}${esc(m)}</button>`; }).join('') +
+      `<button class="chip" data-outra>+ Outra</button>`;
+  }
+  function ligarModelo(m) {
+    // 1ª versão num produto que já tem tamanhos: eles passam para ela
+    const soltos = e.variacoes.filter((v) => !v.modelo);
+    if (!e.modelos.length && soltos.length) { soltos.forEach((v) => (v.modelo = m)); toast(`Os tamanhos que já estavam passaram para a versão ${m}`); }
+    e.modelos.push(m);
+  }
+  function desligarModelo(m) {
+    const dela = e.variacoes.filter((v) => v.modelo === m);
+    if (e.modelos.length === 1) {
+      // última versão: os tamanhos dela continuam, agora sem versão
+      dela.forEach((v) => delete v.modelo);
+      if (dela.length) toast('Os tamanhos continuam, agora sem versão');
+    } else {
+      const pecas = dela.reduce((t, v) => t + Math.max(0, v.qtd), 0);
+      if (pecas > 0 && !confirm(`Desligar a versão ${m}? Os tamanhos dela saem do produto (${pecas} ${pecas === 1 ? 'peça' : 'peças'} em estoque).`)) return false;
+      e.variacoes = e.variacoes.filter((v) => v.modelo !== m);
+    }
+    e.modelos = e.modelos.filter((x) => x !== m);
+    return true;
   }
 
   pg.innerHTML = html();
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
   $('#eLucro', pg).innerHTML = lucroHtml();
+  modelosHtml();
   varsHtml();
 
   // fotos em alta resolução do produto existente
@@ -956,18 +1088,34 @@ async function editor(id, base = null) {
     if (d.i !== undefined && +d.i > 0) { const [f] = e.fotos.splice(+d.i, 1); e.fotos.unshift(f); $('#eFotos', pg).innerHTML = fotosHtml(); toast('Nova capa escolhida'); return; }
     if (d.cat) {
       if (e.categoria !== d.cat && e.variacoes.some((v) => v.qtd > 0) && !confirm('Trocar a categoria apaga os tamanhos já preenchidos. Continuar?')) return;
-      if (e.categoria !== d.cat) e.variacoes = [];
+      if (e.categoria !== d.cat) { e.variacoes = []; e.modelos = []; } // as versões também saem
       e.categoria = d.cat;
       pg.querySelectorAll('#eCat button').forEach((b) => b.classList.toggle('on', b.dataset.cat === d.cat));
       $('#eLigaW', pg).hidden = d.cat !== 'camisa';
-      varsHtml(); return;
+      modelosHtml(); varsHtml(); return;
+    }
+    if (d.tmod !== undefined) {
+      const m = d.tmod;
+      if (e.modelos.includes(m)) { if (!desligarModelo(m)) return; } else ligarModelo(m);
+      modelosHtml(); varsHtml(); return;
+    }
+    if (d.outra !== undefined) {
+      const m = (prompt(`Nome da versão (até ${MAX_MODELO} letras)`) || '').trim().replace(/\s+/g, ' ');
+      if (!m) return;
+      if (m.length > MAX_MODELO) return toast(`Use no máximo ${MAX_MODELO} letras`);
+      // sem repetir (maiúscula e minúscula contam igual); "futsal" na chuteira liga o Futsal
+      const igual = [...(MODELOS_PADRAO[e.categoria] || []), ...e.modelos].find((x) => x.toLowerCase() === m.toLowerCase());
+      if (igual && e.modelos.includes(igual)) return toast('Essa versão já existe');
+      ligarModelo(igual || m);
+      modelosHtml(); varsHtml(); return;
     }
     if (d.st !== undefined) { const v = e.variacoes[+d.st]; v.qtd = Math.max(0, v.qtd + +d.d); varsHtml(); return; }
     if (d.rmt !== undefined) { e.variacoes.splice(+d.rmt, 1); varsHtml(); return; }
     if (d.addt) {
       let t = d.addt;
-      if (t === '?') { t = (prompt('Qual tamanho?') || '').trim(); if (!t || e.variacoes.some((v) => v.tam === t)) return; }
-      e.variacoes.push({ tam: t, qtd: 1 }); varsHtml(); return;
+      const mod = d.mod || '';
+      if (t === '?') { t = (prompt(mod ? `Qual tamanho da versão ${mod}?` : 'Qual tamanho?') || '').trim(); if (!t || e.variacoes.some((v) => mesmaVar(v, t, mod))) return; }
+      e.variacoes.push({ tam: t, qtd: 1, ...(mod ? { modelo: mod } : {}) }); varsHtml(); return;
     }
     const x = d.x;
     if (x === 'fechar') fecharPagina();
@@ -986,7 +1134,12 @@ async function editor(id, base = null) {
       try {
         const dados = {
           nome: e.nome.trim(), categoria: e.categoria, time: e.time.trim(), liga: e.categoria === 'camisa' ? e.liga || '' : '', versao: e.categoria === 'camisa' ? e.versao || '' : '', marca: e.marca.trim(), descricao: e.descricao.trim(),
-          preco: e.preco, promo: e.promo && e.promo < e.preco ? e.promo : null, variacoes: e.variacoes,
+          preco: e.preco, promo: e.promo && e.promo < e.preco ? e.promo : null,
+          // versões: lista na ordem marcada (ou []); cada variação leva a sua versão. Sem versão: como sempre.
+          modelos: [...e.modelos],
+          variacoes: e.modelos.length
+            ? e.variacoes.filter((v) => e.modelos.includes(v.modelo)).map((v) => ({ tam: v.tam, qtd: v.qtd, modelo: v.modelo }))
+            : e.variacoes.map(({ modelo, ...v }) => v),
           visivel: e.visivel !== false, destaque: !!e.destaque, esgotadoManual: !!e.esgotadoManual
         };
         await comPrazo(api.salvarProduto({ id: orig?.id, dados, custo: e.custo, fotos: e.fotos }), 40);
@@ -1013,9 +1166,11 @@ function fecharPagina() {
 function msgDivulgar(p) {
   const tams = p.variacoes.filter((v) => v.qtd > 0).map((v) => v.tam);
   const promo = p.promo && p.promo < p.preco;
+  // com versões: "Futsal: 39, 40 · Society: 40"
+  const porVersao = modelosDe(p).map((m) => [m, p.variacoes.filter((v) => v.modelo === m && v.qtd > 0).map((v) => v.tam)]).filter(([, t]) => t.length);
   return [
     `*${p.nome}*`,
-    tams.length && !p.esgotadoManual ? `Tamanhos: ${tams.join(', ')}` : 'Esgotado no momento. Me chama para encomendar.',
+    tams.length && !p.esgotadoManual ? (porVersao.length ? `Versões e tamanhos: ${porVersao.map(([m, t]) => `${m}: ${t.join(', ')}`).join(' · ')}` : `Tamanhos: ${tams.join(', ')}`) : 'Esgotado no momento. Me chama para encomendar.',
     promo ? `De ~${brl(p.preco)}~ por *${brl(p.promo)}*` : `Valor: *${brl(p.preco)}*`,
     '',
     `Veja as fotos: ${linkProduto(p.id)}`
@@ -1039,7 +1194,7 @@ function telaMovs() {
     const valor = m.tipo === 'venda'
       ? `${brl(m.preco * m.qtd)}<small style="color:var(--ok)">+${brl((m.preco - m.custo) * m.qtd)}</small>`
       : `${m.tipo === 'entrada' ? '+' : '−'}${m.qtd}<small>${m.tipo === 'entrada' ? 'peças' : 'peças'}</small>`;
-    return `${cab}<button class="linha" data-acao="desfazer" data-v="${m.id}">${p ? `<img src="${p.thumb}" alt="">` : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
+    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? capaImg(p) : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${m.modelo ? `${esc(m.modelo)} ` : ''}${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
   }).join('');
   return `
     <div class="adm-h"><h1>Vendas e estoque</h1></div>
@@ -1056,34 +1211,50 @@ async function desfazer(id) {
   const m = S.movs.find((x) => x.id === id);
   if (!m) return;
   const tipo = { venda: 'a venda', entrada: 'a entrada', saida: 'a saída' }[m.tipo];
-  if (!confirm(`Desfazer ${tipo} de ${m.qtd}x ${m.nome} (${m.tam})? O estoque volta como estava.`)) return;
+  if (!confirm(`Desfazer ${tipo} de ${m.qtd}x ${m.nome} (${m.modelo ? `${m.modelo} · ` : ''}${m.tam})? O estoque volta como estava.`)) return;
   await api.excluirMovimento(id);
   toast('Desfeito'); recarregar();
 }
 
 function formMov(tipo = 'venda', produtoId = '') {
-  const st = { tipo, produtoId, tam: '', qtd: 1, valor: 0, data: new Date().toISOString().slice(0, 10), obs: '', busca: '' };
+  const st = { tipo, produtoId, modelo: '', tam: '', qtd: 1, valor: 0, data: new Date().toISOString().slice(0, 10), obs: '', busca: '' };
   const folha = $('#folha');
   const prod = () => S.produtos.find((p) => p.id === st.produtoId);
   const valorPadrao = () => { const p = prod(); if (!p) return 0; return st.tipo === 'venda' ? precoAtual(p) : custoDe(p.id); };
-  if (produtoId) st.valor = valorPadrao();
+  // produto com versões: escolhe a versão antes do tamanho. Só os tamanhos da versão escolhida aparecem.
+  const mods = () => modelosDe(prod());
+  const tamsDaVez = (p) => p.variacoes.filter((x) => (x.modelo || '') === (mods().length ? st.modelo : ''));
+  // escolhe sozinho o que só tem uma opção com estoque (versão e depois tamanho)
+  const autoEscolher = () => {
+    const p = prod(); if (!p) return;
+    if (mods().length && !st.modelo) {
+      const comEst = mods().filter((m) => p.variacoes.some((x) => x.modelo === m && x.qtd > 0));
+      if (comEst.length === 1) st.modelo = comEst[0]; else if (mods().length === 1) st.modelo = mods()[0];
+    }
+    if (mods().length && !st.modelo) return;
+    const disp = tamsDaVez(p).filter((x) => x.qtd > 0);
+    if (disp.length === 1) st.tam = disp[0].tam;
+  };
+  if (produtoId) { st.valor = valorPadrao(); autoEscolher(); }
 
   const desenharF = () => {
     const p = prod();
     const achados = S.produtos.filter((x) => !st.busca || `${x.nome} ${x.time}`.toLowerCase().includes(st.busca.toLowerCase())).slice(0, 30);
-    const v = p?.variacoes.find((x) => x.tam === st.tam);
+    const v = p && varDe(p, st.tam, st.modelo);
+    const comMod = !!p && mods().length > 0;
     folha.innerHTML = `
       <div class="folha-h">${{ venda: 'Registrar venda', entrada: 'Entrada de estoque', saida: 'Saída de estoque' }[st.tipo]}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
       <div class="folha-c">
         <div class="seg">${[['venda', 'Venda'], ['entrada', 'Entrada'], ['saida', 'Saída']].map(([k, n]) => `<button class="${st.tipo === k ? 'on' : ''}" data-tipo="${k}">${n}</button>`).join('')}</div>
         ${st.tipo === 'saida' ? '<p class="muted" style="font-size:13px;margin-top:8px">Para troca, defeito, brinde ou perda. Não entra no faturamento.</p>' : ''}
         <div class="campo"><span>Produto</span>
-          ${p ? `<div class="linha" style="border:0;padding-top:0"><img src="${p.thumb}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque</div></div><button class="chip" data-f="trocar">Trocar</button></div>` : `
+          ${p ? `<div class="linha" style="border:0;padding-top:0">${capaImg(p)}<div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque</div></div><button class="chip" data-f="trocar">Trocar</button></div>` : `
             <input class="in" id="fBusca" type="search" placeholder="Buscar produto" value="${esc(st.busca)}">
-            <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${x.id}"><img src="${x.thumb}" alt=""><div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
+            <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${esc(x.id)}">${capaImg(x)}<div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
         </div>
         ${p ? `
-          <div class="campo"><span>Tamanho</span><div class="tams">${p.variacoes.map((x) => `<button class="tam ${st.tam === x.tam ? 'on' : ''}" data-tam="${esc(x.tam)}" ${st.tipo !== 'entrada' && x.qtd <= 0 ? 'disabled' : ''}>${esc(x.tam)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${x.qtd} un</small></button>`).join('')}</div></div>
+          ${comMod ? `<div class="campo"><span>Versão</span><div class="tams" style="grid-template-columns:repeat(auto-fill,minmax(100px,1fr))">${mods().map((m) => { const n = p.variacoes.filter((x) => x.modelo === m).reduce((t, x) => t + Math.max(0, x.qtd), 0); return `<button class="tam ${st.modelo === m ? 'on' : ''}" data-fmod="${esc(m)}" aria-pressed="${st.modelo === m}">${esc(m)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${n} un</small></button>`; }).join('')}</div></div>` : ''}
+          <div class="campo"><span>Tamanho</span>${comMod && !st.modelo ? '<p class="muted" style="font-size:14px">Escolha a versão para ver os tamanhos.</p>' : `<div class="tams">${tamsDaVez(p).map((x) => `<button class="tam ${st.tam === x.tam ? 'on' : ''}" data-tam="${esc(x.tam)}" ${st.tipo !== 'entrada' && x.qtd <= 0 ? 'disabled' : ''}>${esc(x.tam)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${x.qtd} un</small></button>`).join('')}</div>`}</div>
           <div class="dupla">
             <div class="campo"><span>Quantidade</span><div class="step" style="width:max-content"><button data-qd="-1">−</button><input id="fQtd" inputmode="numeric" value="${st.qtd}"><button data-qd="1">+</button></div></div>
             ${st.tipo !== 'saida' ? `<label class="campo"><span>${st.tipo === 'venda' ? 'Preço por peça' : 'Custo por peça'}</span><input class="in" id="fValor" inputmode="decimal" value="${fmtNum(st.valor)}"></label>` : '<span></span>'}
@@ -1094,7 +1265,7 @@ function formMov(tipo = 'venda', produtoId = '') {
             <label class="campo"><span>Observação</span><input class="in" id="fObs" value="${esc(st.obs)}" placeholder="${st.tipo === 'venda' ? 'Cliente, pagamento…' : 'Fornecedor, motivo…'}"></label>
           </div>` : ''}
       </div>
-      <div class="folha-f"><button class="btn" data-f="ok" ${p && st.tam ? '' : 'disabled'}>${st.tipo === 'venda' ? 'Registrar venda' : 'Salvar'}</button></div>`;
+      <div class="folha-f"><button class="btn" data-f="ok" ${p && st.tam && v && (!comMod || st.modelo) ? '' : 'disabled'}>${st.tipo === 'venda' ? 'Registrar venda' : 'Salvar'}</button></div>`;
     if (!p) setTimeout(() => $('#fBusca')?.focus(), 50);
     if (v && st.tipo !== 'entrada' && st.qtd > v.qtd) toast(`Só tem ${v.qtd} no estoque`);
   };
@@ -1118,20 +1289,24 @@ function formMov(tipo = 'venda', produtoId = '') {
     if (!b) return;
     const d = b.dataset;
     if (d.f === 'fechar') return fechar();
-    if (d.tipo) { st.tipo = d.tipo; st.valor = valorPadrao(); const v = prod()?.variacoes.find((x) => x.tam === st.tam); if (st.tipo !== 'entrada' && v && v.qtd <= 0) st.tam = ''; }
-    if (d.prod) { st.produtoId = d.prod; st.tam = ''; st.valor = valorPadrao(); const disp = prod().variacoes.filter((x) => x.qtd > 0); if (disp.length === 1) st.tam = disp[0].tam; }
-    if (d.f === 'trocar') { st.produtoId = ''; st.tam = ''; }
+    if (d.tipo) { st.tipo = d.tipo; st.valor = valorPadrao(); const v = prod() && varDe(prod(), st.tam, st.modelo); if (st.tipo !== 'entrada' && v && v.qtd <= 0) st.tam = ''; }
+    if (d.prod) { st.produtoId = d.prod; st.modelo = ''; st.tam = ''; st.valor = valorPadrao(); autoEscolher(); }
+    if (d.f === 'trocar') { st.produtoId = ''; st.modelo = ''; st.tam = ''; }
+    if (d.fmod !== undefined) { st.modelo = d.fmod; st.tam = ''; autoEscolher(); }
     if (d.tam) st.tam = d.tam;
     if (d.qd) st.qtd = Math.max(1, st.qtd + +d.qd);
     if (d.f === 'ok') {
       const p = prod();
-      const v = p.variacoes.find((x) => x.tam === st.tam);
-      if (st.tipo !== 'entrada' && st.qtd > v.qtd && !confirm(`O estoque de ${st.tam} é ${v.qtd}. Registrar mesmo assim?`)) return;
+      const modelo = mods().length ? st.modelo : '';
+      const v = varDe(p, st.tam, modelo);
+      if (!v || (mods().length && !modelo)) return toast('Escolha a versão e o tamanho');
+      const nomeVar = `${modelo ? `${modelo} ` : ''}${st.tam}`;
+      if (st.tipo !== 'entrada' && st.qtd > v.qtd && !confirm(`O estoque de ${nomeVar} é ${v.qtd}. Registrar mesmo assim?`)) return;
       b.disabled = true;
       const hora = new Date(); const [y, mo, di] = st.data.split('-').map(Number);
       const data = new Date(y, mo - 1, di, hora.getHours(), hora.getMinutes()).getTime();
       await api.registrar({
-        produtoId: p.id, nome: p.nome, tam: st.tam, tipo: st.tipo, qtd: st.qtd,
+        produtoId: p.id, nome: p.nome, tam: st.tam, ...(modelo ? { modelo } : {}), tipo: st.tipo, qtd: st.qtd,
         preco: st.tipo === 'venda' ? st.valor : 0,
         custo: st.tipo === 'entrada' && st.valor ? st.valor : custoDe(p.id),
         data, obs: st.obs.trim()
@@ -1179,7 +1354,7 @@ function recursosHtml(c) {
         <p class="muted" style="font-size:13px;margin-top:6px">No "leve 3, pague 2" a peça mais barata sai de graça.</p>
         <label class="sw"><span>Selo do combo nos produtos do combo<small>Ex.: "Leve 3, pague 2" no card e "sai R$ X cada" na página</small></span><input type="checkbox" id="cProgSelo" ${prog.selo !== false ? 'checked' : ''}></label>`)}
 
-      ${rec('rcPix', 'Selo de desconto no Pix', `"${Number(c.pixDesconto) || 'X'}% OFF no Pix" no card de cada produto. O desconto em si é o de Pagamento online.`, v.pixSelo)}
+      ${rec('rcPix', 'Selo de desconto no Pix', `"no Pix ${Number(c.pixDesconto) || 'X'}% off" ao lado do preço do Pix, no card de cada produto. O desconto em si é o de Pagamento online.`, v.pixSelo)}
 
       ${rec('cPers', 'Personalização (nome e número)', 'Upsell de maior margem do nicho. Toda camisa ganha a opção de personalizar.', pers, `
         <div class="dupla">
@@ -1221,7 +1396,7 @@ function recursosHtml(c) {
       ${rec('rcCol', 'Coleções (retrô por memória)', 'Atalhos no início do site, como "Copa de 2002" ou "Ídolos". Cada linha: nome da coleção, dois-pontos e as palavras que acham as camisas.', v.colecoes, `
         <label class="campo"><span>Coleções (uma por linha)</span><textarea class="in" id="rcColTxt" placeholder="Copa de 2002: 2002&#10;Anos 90: 1990, 1994, 1998&#10;Ídolos: Ronaldo, Romário, Zico">${esc(v.colecoes?.texto || '')}</textarea></label>`)}
 
-      ${rec('rcEsc', 'Avisos de estoque', '"Últimas unidades" e "restam só 2 nesse tamanho". Sempre com o estoque real.', { ativo: v.escassez?.ativo !== false }, '', false)}
+      ${rec('rcEsc', 'Avisos de estoque', '"Só 2 no tamanho M" quando o tamanho escolhido tem 2 peças ou menos. Sempre com o estoque real.', { ativo: v.escassez?.ativo !== false }, '', false)}
 
       <h2 style="margin-top:28px">Visual da vitrine</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Melhorias de aparência escolhidas pela loja. Cada uma liga e desliga aqui.</p>
@@ -1255,7 +1430,7 @@ function recursosHtml(c) {
         <label class="campo"><span>Garantias (uma por linha, só o que a loja cumpre)</span><textarea class="in" id="rcGarTxt" placeholder="Pagamento seguro pela InfinitePay&#10;Código de rastreio de todo pedido&#10;1ª troca de tamanho grátis em 7 dias">${esc((v.garantias?.itens || []).join('\n'))}</textarea></label>`, false)}
 
       ${rec('rcCupomP', 'Cupom visível no produto', 'Mostra o cupom na página de cada produto, com o preço que sai com ele. O cliente toca e o cupom já vai para o pagamento.', v.cupomProduto, `
-        <label class="campo"><span>Cupom</span><select class="in" id="rcCupomPCod"><option value="">Escolha um cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${v.cupomProduto?.codigo === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}% off</option>`).join('')}</select></label>
+        <label class="campo"><span>Cupom</span><select class="in" id="rcCupomPCod"><option value="">Escolha um cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${v.cupomProduto?.codigo === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}% off</option>`).join('')}</select></label>
         ${S.cupons.length ? '' : '<p class="muted" style="font-size:13px">Crie o cupom em Cupons de desconto, mais acima.</p>'}`)}
 
       ${rec('rcBanner', 'Banner com foto', 'Primeiro cartão do início do site com uma foto de alguém vestindo a camisa, título e botão.', v.banner, `
@@ -1274,14 +1449,14 @@ function escListHtml() {
   if (!times.length) return '<p class="muted" style="font-size:13px">Cadastre produtos com o time preenchido para aparecerem aqui.</p>';
   return times.map((t) => {
     const f = S.provaFotos?.[mapa[t]];
-    return `<div class="esc-it"><span class="esc-c">${f ? `<img src="${f.thumb}" alt="">` : `<b>${esc(siglaTime(t))}</b>`}</span><span class="esc-n">${esc(t)}</span>
+    return `<div class="esc-it"><span class="esc-c">${f ? `<img src="${esc(f.thumb)}" alt="">` : `<b>${esc(siglaTime(t))}</b>`}</span><span class="esc-n">${esc(t)}</span>
       ${mapa[t] ? `<button class="btn sec mini" data-l="tirarEscudo" data-v="${esc(t)}">Tirar</button>` : `<label class="btn sec mini">${ico('camera', 16)} Escudo<input type="file" accept="image/*" hidden data-escudo="${esc(t)}"></label>`}</div>`;
   }).join('');
 }
 function bannerFotoHtml() {
   const id = S.loja.vendas?.banner?.fotoId;
   const f = id && S.provaFotos?.[id];
-  if (f) return `<div class="foto" style="aspect-ratio:4/5"><img src="${f.thumb}" alt=""><button class="x" data-l="tirarBanner" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`;
+  if (f) return `<div class="foto" style="aspect-ratio:4/5"><img src="${esc(f.thumb)}" alt=""><button class="x" data-l="tirarBanner" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`;
   return `<label class="foto add" style="aspect-ratio:4/5">${ico('camera', 22)}<span>${id ? 'Carregando…' : 'Adicionar'}</span><input type="file" accept="image/*" id="bannerInput"></label>`;
 }
 function linksBanner(atual) {
@@ -1301,7 +1476,7 @@ async function salvarVendas(mudar) {
 function provaFotosHtml() {
   const ids = S.loja.vendas?.prova?.fotoIds || [];
   const fs = ids.map((id) => S.provaFotos?.[id]).filter(Boolean);
-  return fs.map((f) => `<div class="foto"><img src="${f.thumb}" alt=""><button class="x" data-l="tirarFotoProva" data-v="${f.id}" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`).join('') +
+  return fs.map((f) => `<div class="foto"><img src="${esc(f.thumb)}" alt=""><button class="x" data-l="tirarFotoProva" data-v="${esc(f.id)}" aria-label="Tirar foto">${ico('fechar', 14)}</button></div>`).join('') +
     (ids.length < 12 ? `<label class="foto add">${ico('camera', 22)}<span>Adicionar</span><input type="file" accept="image/*" multiple id="provaInput"></label>` : '');
 }
 function lerRecursos(v) {
@@ -1347,14 +1522,14 @@ function sugerirFaixa() {
   const ideias = [];
   const bv = c.boasVindas;
   const k = S.cupons.find((x) => x.codigo === bv?.cupom && x.ativo !== false);
-  if (k) ideias.push(`${k.pct}% OFF na 1ª compra com o cupom ${k.codigo}`);
+  if (k) ideias.push(`${Number(k.pct) || 0}% OFF na 1ª compra com o cupom ${k.codigo}`);
   const fx = (parseInt(v('cProgQ0')) || 0) > 1 && $('#rcComboOn').checked ? { qtd: parseInt(v('cProgQ0')), tipo: $('#cProgT0').value, val: parseInt(v('cProgV0')) } : null;
   if (fx) ideias.push(fx.tipo === 'pague' ? `Leve ${fx.qtd}, pague ${fx.val} (peças do mesmo tipo)` : `Leve ${fx.qtd} peças e ganhe ${fx.val}% de desconto`);
   if (Number(c.pixDesconto)) ideias.push(`${c.pixDesconto}% de desconto no Pix`);
   if (Number(c.freteGratisAcima)) ideias.push(`Frete grátis acima de ${brl(Number(c.freteGratisAcima))}`);
   if ($('#rcPrazoOn').checked && v('rcPrazoTxt')) ideias.push(v('rcPrazoTxt'));
   if ($('#rcTrocasOn').checked && v('rcTrocasTxt')) ideias.push(v('rcTrocasTxt'));
-  ideias.push(`Parcele em até ${Number(c.parcelasMax) || 12}x no cartão`);
+  ideias.push(`Cartão: ${TXT_PARC}`);
   [0, 1, 2].forEach((i) => ($('#rcFaixaM' + i).value = ideias[i] || ''));
   $('#rcFaixaOn').checked = true;
   toast('Frases sugeridas. Confira e salve.');
@@ -1390,11 +1565,83 @@ function cuponsHtml() {
   if (!S.cupons.length) return '<p class="muted" style="font-size:14px;padding:4px 0 10px">Nenhum cupom criado ainda.</p>';
   return S.cupons.map((k) => `
     <div class="cupom-it ${k.ativo === false ? 'off' : ''}">
-      <b>${esc(k.codigo)}</b><span class="pct">${k.pct}% off</span>
+      <b>${esc(k.codigo)}</b><span class="pct">${Number(k.pct) || 0}% off</span>
       <label class="sw mini" title="Ligado"><input type="checkbox" data-cupomliga="${esc(k.codigo)}" ${k.ativo === false ? '' : 'checked'}></label>
       <button class="icon-btn" data-l="apagarCupom" data-cod="${esc(k.codigo)}" aria-label="Apagar cupom">${ico('lixo', 18)}</button>
     </div>`).join('');
 }
+/* ---------- Otimizar fotos da vitrine (migração, só o lojista roda, quando quiser) ----------
+   Produto antigo guarda a miniatura pesada (thumb, ~45 KB) dentro do documento: toda visita baixava todas.
+   Aqui cada uma vira a capa leve em capas/{id} (~15 KB, assets/data.js capaDe). Só depois de a capa estar
+   gravada o produto ganha capaV e perde o thumb. Lotes de até 20; pode rodar de novo (pula quem já tem capaV). */
+const LOTE_CAPAS = 20;
+const tamTxt = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function otimizarFotosHtml() {
+  if (api.modo !== 'firebase') return `<h2 style="margin-top:28px">Otimizar fotos da vitrine</h2><p class="muted" style="font-size:14px">Disponível com o Firebase ligado.</p>`;
+  const falta = S.produtos.filter((p) => p.thumb && !p.capaV).length;
+  return `<h2 style="margin-top:28px">Otimizar fotos da vitrine</h2>
+    <p class="muted" style="font-size:14px;margin-bottom:10px">Deixa a vitrine abrir mais rápido no celular: a foto de capa de cada produto vira uma versão leve (cerca de 15 KB). As fotos grandes da página do produto não mudam. Antes, baixe a cópia de segurança.</p>
+    <p id="capasSt" style="font-size:14px;margin-bottom:10px" aria-live="polite">${falta ? `${falta} ${falta === 1 ? 'produto ainda tem' : 'produtos ainda têm'} a foto antiga.` : 'Todas as fotos da vitrine já estão otimizadas.'}</p>
+    <button class="btn sec" data-l="capasCopia">${ico('caixa', 18)} Baixar cópia de segurança</button>
+    <button class="btn sec" data-l="capasSimular" style="margin-top:10px">Simular</button>
+    <button class="btn" data-l="capasOtimizar" style="margin-top:10px">Otimizar agora</button>`;
+}
+async function otimizarFotos(acao, botao) {
+  if (api.modo !== 'firebase' || S.otimizando) return;
+  const st = $('#capasSt');
+  const msg = (t) => { if (st) st.textContent = t; };
+  const botoes = [...document.querySelectorAll('[data-l^="capas"]')];
+  S.otimizando = true; botoes.forEach((x) => (x.disabled = true));
+  try {
+    const todos = await api.produtos(); // sempre do banco, com o thumb antigo
+    const falta = todos.filter((p) => p.thumb && !p.capaV);
+    if (acao === 'capasCopia') {
+      // { id, thumb } de todos os produtos que ainda têm a miniatura antiga, baixado neste aparelho
+      const dados = todos.filter((p) => p.thumb).map(({ id, thumb }) => ({ id, thumb }));
+      const blob = new Blob([JSON.stringify({ geradoEm: new Date().toISOString(), produtos: dados })], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `b13-copia-fotos-capa-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      S.copiaCapas = true;
+      return msg(`Cópia baixada: ${dados.length} ${dados.length === 1 ? 'foto' : 'fotos'} (${tamTxt(dados.reduce((t, d) => t + d.thumb.length, 0))}). Guarde o arquivo.`);
+    }
+    if (!falta.length) return msg('Todas as fotos da vitrine já estão otimizadas. Nada para fazer.');
+    if (acao === 'capasSimular') {
+      // gera as capas só na memória do aparelho para medir: nada é gravado
+      let antes = 0, depois = 0, erros = 0;
+      for (let i = 0; i < falta.length; i++) {
+        msg(`Simulando ${i + 1} de ${falta.length}…`);
+        antes += falta[i].thumb.length;
+        try { depois += (await capaDe(falta[i].thumb)).length; } catch { erros++; }
+      }
+      const pct = antes ? Math.round((1 - depois / antes) * 100) : 0;
+      return msg(`${falta.length} ${falta.length === 1 ? 'produto tem' : 'produtos têm'} a foto antiga. Hoje a vitrine baixa ${tamTxt(antes)} dessas fotos; depois, só as capas que aparecem na tela, ${tamTxt(depois)} no total. Economia de ${tamTxt(antes - depois)} (${pct}%).${erros ? ` ${erros} não deu para converter e vão ficar como estão.` : ''} Nada foi gravado.`);
+    }
+    // Otimizar agora
+    if (!S.copiaCapas && !confirm('Você ainda não baixou a cópia de segurança neste aparelho. Continuar mesmo assim?')) return msg('Baixe a cópia de segurança antes de otimizar.');
+    if (!confirm(`Otimizar as fotos de ${falta.length} ${falta.length === 1 ? 'produto' : 'produtos'} agora?`)) return;
+    let ok = 0, erros = 0;
+    for (let i = 0; i < falta.length; i += LOTE_CAPAS) {
+      const lote = [];
+      for (const p of falta.slice(i, i + LOTE_CAPAS)) {
+        msg(`Preparando ${ok + erros + lote.length + 1} de ${falta.length}…`);
+        try { lote.push({ id: p.id, img: await capaDe(p.thumb) }); } catch (e) { console.error(e); erros++; }
+      }
+      if (!lote.length) continue;
+      msg(`Gravando ${ok + erros + lote.length} de ${falta.length}…`);
+      try { await comPrazo(api.gravarCapas(lote), 60); ok += lote.length; } catch (e) { console.error(e); erros += lote.length; }
+    }
+    msg(`${ok} ${ok === 1 ? 'foto otimizada' : 'fotos otimizadas'}.${erros ? ` ${erros} não deu: toque em "Otimizar agora" de novo para tentar só essas.` : ' Abra o site no celular e confira.'}`);
+    S.produtos = await api.produtos();
+  } catch (e) {
+    console.error(e); msg(msgErro(e));
+  } finally {
+    S.otimizando = false; botoes.forEach((x) => (x.disabled = false)); botao?.focus?.();
+  }
+}
+
 function telaLoja() {
   const c = S.loja;
   const cpg = c.campanha || {};
@@ -1403,6 +1650,18 @@ function telaLoja() {
   const bv = c.boasVindas || {};
   const r = S.rem || {};
   setTimeout(() => {
+    // CEPs da entrega própria: mostra na hora como o campo foi entendido
+    const cepsIn = $('#cCepsLocais'), cepsLido = $('#cCepsLido');
+    const lerCampoCeps = () => {
+      const { texto, erros, juntou } = descreverCeps(cepsIn.value);
+      cepsLido.textContent = erros.length ? `Não entendi: ${erros.join(', ')}` : texto ? `Entendi: ${texto}` : '';
+      cepsLido.style.color = erros.length ? 'var(--promo)' : '';
+      // dois CEPs completos seguidos viram a faixa entre eles: avisa para o lojista conferir
+      const aviso = $('#cCepsJuntou');
+      aviso.textContent = !erros.length && juntou.length ? `Atenção: os dois CEPs completos seguidos ${juntou.join('; ')}. Confira se é isso mesmo.` : '';
+      aviso.style.display = aviso.textContent ? 'block' : 'none';
+    };
+    if (cepsIn && cepsLido) { cepsIn.addEventListener('input', lerCampoCeps); lerCampoCeps(); }
     $('#listaCupons').addEventListener('change', async (ev) => {
       const cod = ev.target.dataset.cupomliga;
       if (!cod) return;
@@ -1461,10 +1720,11 @@ function telaLoja() {
       if (a === 'msg') copiar(`Olá! Esse é o catálogo da ${c.nome}, com camisas, chuteiras e tênis. Escolhe o seu e me chama por aqui:\n${catalogo}`, 'Mensagem copiada');
       if (a === 'salvar') {
         const v = (id) => $('#' + id).value.trim();
-        const nova = { nome: v('cNome') || 'B13 Multimarcas', slogan: v('cSlogan'), whatsapp: v('cWhats').replace(/\D/g, ''), instagram: v('cInsta').replace('@', ''), cidade: v('cCidade'), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
+        const nova = { nome: v('cNome') || 'B13 Multimarcas', slogan: v('cSlogan'), whatsapp: v('cWhats').replace(/\D/g, ''), instagram: v('cInsta').replace('@', ''), cidade: v('cCidade'),
+          endereco: v('cEndereco').slice(0, 160), horario: v('cHorario').slice(0, 80), razaoSocial: v('cRazao').slice(0, 120), cnpj: v('cCnpj').slice(0, 18), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
           cepOrigem: soDigitos(v('cCepOrigem')), retirada: $('#cRetirada').checked, enderecoRetirada: v('cEndRet'), entregaLocal: $('#cLocal').checked,
-          valorEntregaLocal: num(v('cValLocal')), cepsLocais: v('cCepsLocais'), freteGratisAcima: num(v('cGratis')), parcelasSemJuros: Math.min(12, Math.max(0, parseInt(v('cParcelas')) || 0)),
-          pixDesconto: Math.min(30, Math.max(0, parseInt(v('cPix')) || 0)), parcelasMax: Math.min(12, Math.max(1, parseInt(v('cParcMax')) || 12)),
+          valorEntregaLocal: num(v('cValLocal')), cepsLocais: v('cCepsLocais'), freteGratisAcima: num(v('cGratis')), parcelasSemJuros: PARC_SEM_JUROS,
+          pixDesconto: Math.min(30, Math.max(0, parseInt(v('cPix')) || 0)), parcelasMax: PARC_MAX,
           ...lerRecursos(v),
           boasVindas: { ativo: $('#cBvOn').checked, cupom: $('#cBvCupom').value, titulo: v('cBvTitulo'), texto: v('cBvTexto') },
           pixelMeta: soDigitos(v('cPixel')) };
@@ -1485,7 +1745,9 @@ function telaLoja() {
         if (nova.campanha.ativa && !nova.campanha.alvo) return toast('Escolha o time ou a liga da campanha');
         if (nova.whatsapp.length < 12) return toast('Coloque o WhatsApp com DDI e DDD, ex.: 5573999999999');
         if (nova.cepOrigem && nova.cepOrigem.length !== 8) return toast('O CEP de origem precisa ter 8 números');
-        if (nova.entregaLocal && !soDigitos(nova.cepsLocais)) return toast('Diga o começo dos CEPs da cidade para a entrega própria');
+        if (nova.entregaLocal && !soDigitos(nova.cepsLocais)) return toast('Diga os CEPs da cidade para a entrega própria (ex.: 45820-001-45833-999)');
+        const errosCep = lerCeps(nova.cepsLocais).erros;
+        if (errosCep.length) { $('#cCepsLocais').focus(); return toast(`CEP da entrega própria não entendido: "${errosCep[0]}". Use o começo do CEP (4582) ou uma faixa (45820-001-45833-999), separados por vírgula ou ponto e vírgula.`, 9000); }
         const rem = { nome: v('rNome'), documento: soDigitos(v('rDoc')), ie: v('rIE'), telefone: soDigitos(v('rTel')), email: v('rEmail'), cep: soDigitos(v('rCep')),
           rua: v('rRua'), numero: v('rNum'), complemento: v('rComp'), bairro: v('rBairro'), cidade: v('rCidade'), uf: v('rUf').toUpperCase() };
         const remMudou = Object.keys(rem).some((k) => rem[k] !== (S.rem?.[k] ?? ''));
@@ -1544,6 +1806,7 @@ function telaLoja() {
         return toast('Foto do banner tirada');
       }
       if (a === 'copiarLeads') return copiar(S.leads.map((l) => `${l.nome || 'Sem nome'}\t${l.whats}\t${new Date(l.criadoEm).toLocaleDateString('pt-BR')}`).join('\n'), `${S.leads.length} contatos copiados. Cole numa planilha.`);
+      if (a === 'capasCopia' || a === 'capasSimular' || a === 'capasOtimizar') return otimizarFotos(a, b);
       if (a === 'sair') api.sair();
       if (a === 'reset' && confirm('Voltar os dados de exemplo? O que foi mexido na demonstração se perde.')) { await api.resetarDemo(); location.reload(); }
     });
@@ -1563,6 +1826,13 @@ function telaLoja() {
         <label class="campo"><span>Instagram</span><input class="in" id="cInsta" value="${esc(c.instagram)}" placeholder="sem @"></label>
         <label class="campo"><span>Cidade</span><input class="in" id="cCidade" value="${esc(c.cidade)}" placeholder="Opcional"></label>
       </div>
+      <p class="muted" style="font-size:13px;margin:14px 0 8px">Rodapé do site: horário, razão social e CNPJ aparecem em todas as páginas da loja. Campo vazio não aparece.</p>
+      <label class="campo"><span>Endereço da loja</span><input class="in" id="cEndereco" maxlength="160" value="${esc(c.endereco || '')}" placeholder="Opcional. Ex.: Rua tal, 100, Centro"><small class="muted" style="font-size:12px">Não aparece no site público (fica só na política de privacidade).</small></label>
+      <div class="dupla">
+        <label class="campo"><span>Horário de atendimento</span><input class="in" id="cHorario" maxlength="80" value="${esc(c.horario || '')}" placeholder="Opcional. Ex.: Seg a sáb, 9h às 18h"></label>
+        <label class="campo"><span>CNPJ</span><input class="in" id="cCnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="Opcional"></label>
+      </div>
+      <label class="campo"><span>Razão social</span><input class="in" id="cRazao" maxlength="120" value="${esc(c.razaoSocial || '')}" placeholder="Opcional. Aparece junto do CNPJ"></label>
       <h2 style="margin-top:28px">Entrega</h2>
       <label class="campo"><span>CEP de onde os pacotes saem</span><input class="in" id="cCepOrigem" inputmode="numeric" value="${esc(c.cepOrigem || '')}" placeholder="Usado no cálculo do Melhor Envio"></label>
       <label class="sw"><span>Retirada na loja<small>Grátis, o cliente busca</small></span><input type="checkbox" id="cRetirada" ${c.retirada ? 'checked' : ''}></label>
@@ -1570,8 +1840,9 @@ function telaLoja() {
       <label class="sw"><span>Entrega própria na cidade<small>Valor fixo, sem transportadora</small></span><input type="checkbox" id="cLocal" ${c.entregaLocal ? 'checked' : ''}></label>
       <div class="dupla">
         <label class="campo"><span>Valor da entrega</span><input class="in" id="cValLocal" inputmode="decimal" value="${fmtNum(Number(c.valorEntregaLocal) || 0)}" placeholder="0,00"></label>
-        <label class="campo"><span>CEPs da cidade começam com</span><input class="in" id="cCepsLocais" value="${esc(c.cepsLocais || '')}" placeholder="Ex.: 45600, 45601"></label>
+        <label class="campo"><span>CEPs da cidade</span><input class="in" id="cCepsLocais" value="${esc(c.cepsLocais || '')}" placeholder="Ex.: 45820-001-45833-999" aria-describedby="cCepsAjuda"></label>
       </div>
+      <p class="muted" id="cCepsAjuda" style="font-size:13px;margin:-4px 0 12px">Começo do CEP (ex.: <b>4582, 4583</b>) ou faixa de CEP completo (ex.: <b>45820-001-45833-999</b>). Separe com vírgula ou ponto e vírgula. <b id="cCepsLido" style="display:block;margin-top:4px;font-weight:600"></b><b id="cCepsJuntou" role="status" style="display:none;margin-top:4px;font-weight:600;color:var(--promo)"></b></p>
       <label class="campo"><span>Frete grátis em compras acima de</span><input class="in" id="cGratis" inputmode="decimal" value="${fmtNum(Number(c.freteGratisAcima) || 0)}" placeholder="Deixe vazio para não ter"></label>
       <h2 style="margin-top:28px">Etiquetas (remetente)</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Quem envia o pacote. Vai impresso na etiqueta do Melhor Envio. Só o painel vê esses dados.</p>
@@ -1597,18 +1868,15 @@ function telaLoja() {
       </div>
       <h2 style="margin-top:28px">Pagamento online</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">${pagamentoReal ? 'Ligado: o cliente paga com Pix ou cartão pela InfinitePay.' : 'Simulado por enquanto. Liga quando o servidor for configurado (servidor/LEIA-ME.md).'}</p>
-      <div class="dupla">
-        <label class="campo"><span>Desconto no Pix (%)</span><input class="in" id="cPix" inputmode="numeric" value="${Number(c.pixDesconto) || ''}" placeholder="Ex.: 5"></label>
-        <label class="campo"><span>Parcelas no cartão (máx.)</span><input class="in" id="cParcMax" inputmode="numeric" value="${Number(c.parcelasMax) || 12}"></label>
-      </div>
-      <p class="muted" style="font-size:12px;margin:-4px 0 12px">O site mostra "R$ X no Pix" e "ou R$ Y em até 12x" em todos os produtos. 0 = sem desconto no Pix.</p>
-      <label class="campo"><span>Parcelas sem juros para o cliente</span><input class="in" id="cParcelas" inputmode="numeric" value="${Number(c.parcelasSemJuros) || 0}" placeholder="0"><small class="muted" style="font-size:12px">A loja paga a taxa dessas parcelas. Precisa da chave de API da InfinitePay. 0 = o cliente paga os juros.</small></label>
+      <label class="campo"><span>Desconto no Pix (%)</span><input class="in" id="cPix" inputmode="numeric" value="${Number(c.pixDesconto) || ''}" placeholder="Ex.: 5"></label>
+      <p class="muted" style="font-size:12px;margin:-4px 0 12px">O site mostra "R$ X no Pix" e "ou R$ Y ${TXT_PARC}". 0 = sem desconto no Pix. O desconto vale só pago no Pix: se o cliente escolher Pix e pagar no cartão, o pedido fica em vermelho como "Pago no cartão com preço de Pix".</p>
+      <p class="muted" style="font-size:13px;margin:0 0 12px"><b>Parcelamento:</b> até ${PARC_SEM_JUROS}x sem juros (a loja paga a taxa) e de ${PARC_SEM_JUROS + 1}x a ${PARC_MAX}x com juros (o cliente paga a taxa da InfinitePay). Regra fixa da loja. Na InfinitePay, deixe "Parcelamento e taxas" do checkout em ${PARC_SEM_JUROS}x.</p>
       ${recursosHtml(c)}
 
       <h2 style="margin-top:28px">Cupom de primeira compra</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">Uma janela aparece uma vez para quem entra no site: a pessoa deixa o WhatsApp e ganha o cupom. Crie o cupom antes, aqui embaixo em "Cupons de desconto".</p>
       <label class="sw"><span>Janela de primeira compra ligada</span><input type="checkbox" id="cBvOn" ${bv.ativo ? 'checked' : ''}></label>
-      <label class="campo"><span>Cupom que a pessoa ganha</span><select class="in" id="cBvCupom"><option value="">Escolha…</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${bv.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>
+      <label class="campo"><span>Cupom que a pessoa ganha</span><select class="in" id="cBvCupom"><option value="">Escolha…</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${bv.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>
       <label class="campo"><span>Título da janela</span><input class="in" id="cBvTitulo" value="${esc(bv.titulo || '')}" placeholder="Ex.: Ganhe 10% na primeira compra"></label>
       <label class="campo"><span>Frase</span><input class="in" id="cBvTexto" value="${esc(bv.texto || '')}" placeholder="Ex.: Deixe seu WhatsApp e receba o cupom agora."></label>
       <div class="kpi" style="display:flex;align-items:center;gap:12px;margin-top:6px"><div style="flex:1"><span>Contatos recebidos</span><b style="font-size:22px">${S.leads.length}</b></div>${S.leads.length ? `<button class="btn sec mini" data-l="copiarLeads" style="width:auto;padding:0 16px">${ico('copiar', 16)} Copiar lista</button>` : ''}</div>
@@ -1623,13 +1891,13 @@ function telaLoja() {
       <label class="campo"><span>Destacar</span><select class="in" id="cpgAlvo"><option value="">Escolha…</option>${alvosCampanha(cpg.alvo)}</select></label>
       <label class="campo"><span>Título do banner</span><input class="in" id="cpgTitulo" value="${esc(cpg.titulo || '')}" placeholder="Ex.: Semana do Flamengo"></label>
       <label class="campo"><span>Frase</span><input class="in" id="cpgTexto" value="${esc(cpg.texto || '')}" placeholder="Ex.: Todas as camisas com 15% off"></label>
-      <label class="campo"><span>Cupom no banner (opcional)</span><select class="in" id="cpgCupom"><option value="">Sem cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${cpg.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${k.pct}%</option>`).join('')}</select></label>
+      <label class="campo"><span>Cupom no banner (opcional)</span><select class="in" id="cpgCupom"><option value="">Sem cupom</option>${S.cupons.filter((k) => k.ativo !== false).map((k) => `<option value="${esc(k.codigo)}" ${cpg.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>
       <h2 style="margin-top:28px">Cupons de desconto</h2>
       <p class="muted" style="font-size:14px;margin-bottom:10px">O cliente digita o cupom na hora de pagar. O desconto vale sobre os produtos (o frete não entra).</p>
       <div id="listaCupons">${cuponsHtml()}</div>
       <div class="cupom-novo">
-        <input class="in" id="cpCod" placeholder="Código, ex.: FLA15" autocapitalize="characters" autocomplete="off">
-        <div class="cupom-pct"><input class="in" id="cpPct" inputmode="numeric" placeholder="10"><span>%</span></div>
+        <input class="in" id="cpCod" aria-label="Código do cupom" placeholder="Código, ex.: FLA15" autocapitalize="characters" autocomplete="off">
+        <div class="cupom-pct"><input class="in" id="cpPct" aria-label="Desconto do cupom em porcentagem" inputmode="numeric" placeholder="10"><span>%</span></div>
         <button class="btn mini" data-l="criarCupom">Criar</button>
       </div>
       <h2 style="margin-top:28px">Alertas</h2>
@@ -1638,6 +1906,7 @@ function telaLoja() {
         <label class="campo"><span>Parado depois de (dias)</span><input class="in" id="cParado" inputmode="numeric" value="${c.diasParado}"></label>
       </div>
       <button class="btn" data-l="salvar" style="margin-top:20px">Salvar</button>
+      ${otimizarFotosHtml()}
       ${api.modo === 'demo' ? '<button class="btn sec" data-l="reset" style="margin-top:10px">Restaurar dados de exemplo</button>' : ''}
       <button class="perigo" data-l="sair" style="color:var(--tx2)">${ico('sair', 18)} Sair</button>
     </div>

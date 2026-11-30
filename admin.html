@@ -2,17 +2,24 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<!-- CSP: mesma lista de index.html (login do Google abre o firebaseapp.com e o apis.google.com) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:8080 http://127.0.0.1:9099 https://b13-loja.b13multimarcass.workers.dev https://viacep.com.br https://www.facebook.com https://connect.facebook.net; frame-src https://b13-multimarcas.firebaseapp.com https://accounts.google.com https://www.facebook.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>B13 Multimarcas | Painel da loja</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/marca/icone-32.png">
 <link rel="apple-touch-icon" href="assets/marca/icone-180.png">
+<!-- o painel começa pelo login: já baixa o firebase-auth junto (a vitrine não baixa) -->
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=20261126c">
-<link rel="stylesheet" href="assets/admin.css?v=20261129b">
+<link rel="stylesheet" href="assets/app.css?v=20261129n">
+<link rel="stylesheet" href="assets/admin.css?v=20261129n">
 </head>
 <body>
 <div id="app"></div>
@@ -20,6 +27,6 @@
 <div class="veu" id="veu"></div>
 <aside class="folha" id="folha"></aside>
 <div class="toast" id="toast"></div>
-<script type="module" src="assets/admin.js?v=20261129b"></script>
+<script type="module" src="assets/admin.js?v=20261129n"></script>
 </body>
 </html>

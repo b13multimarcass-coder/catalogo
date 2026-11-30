@@ -9,7 +9,13 @@ Pré-requisito: o Firebase já ligado (README principal).
 ## 1. InfinitePay (conta da B13)
 1. No app da InfinitePay, ativar **Checkout integrado** ("Habilitar checkout integrado").
 2. Anotar a **InfiniteTag** da loja, sem o `$`. Exemplo: `$b13multimarcas` vira `b13multimarcas`.
-3. Opcional: gerar a **chave de API** (começa com `inchk_`, aparece uma vez só). Ela libera "parcelas sem juros", em que a loja paga a taxa.
+3. Gerar a **chave de API** (começa com `inchk_`, aparece uma vez só). Ela é **necessária para ter desconto no Pix**: sem ela o site vende só a preço de cartão. Com ela o servidor também manda em cada link "até 3x sem juros" (a loja paga a taxa de 1x a 3x; de 4x a 12x o cliente paga). A chave entra só como segredo do Worker na Cloudflare (nunca em arquivo do site).
+4. **Parcelamento** (regra da loja: até 3x sem juros, até 12x com juros): na Conta Web da InfinitePay, em Configurações do Checkout > Parcelamento e taxas, deixar a loja pagando a taxa **até 3x**. Sem a chave de API, é essa configuração que vale.
+
+Desconto do Pix: a InfinitePay não deixa abrir um link só com Pix (o cartão fica sempre ligado; só o Pix pode ser desligado).
+- **Com a chave de API** (`INFINITEPAY_API_KEY`): o link sai a preço de cartão, aceita um pagamento só e a própria InfinitePay dá o desconto do Pix (`options.discounts.pix`) se o cliente pagar no Pix. O servidor confere: Pix com o valor pago (`paid_amount`) de pelo menos o preço do Pix, ou cartão com o valor (`amount`) de pelo menos o preço de cartão. O pedido fica com o preço do meio usado.
+- **Sem a chave**: o desconto do Pix **não é dado**. O servidor avisa o site (`pixNoCheckout: false` na resposta do frete), o checkout não oferece "Pix com desconto" e mostra só o preço de cartão; o pedido e o link saem a preço de cartão, mesmo que chegue um pedido marcado como Pix. O cliente ainda pode pagar no Pix na página da InfinitePay, só que sem desconto.
+- O aviso em vermelho no painel **"Pago no cartão com preço de Pix"** (`pago_meio_divergente`) fica como reserva: aparece se a InfinitePay não informar o meio ou se o valor não bater com nenhum dos dois preços. A loja decide: cobrar a diferença, enviar assim ou cancelar e devolver.
 
 A InfinitePay não tem ambiente de teste. O teste final é uma compra real de R$ 1,00 (passo 7).
 
@@ -20,11 +26,14 @@ A InfinitePay não tem ambiente de teste. O teste final é uma compra real de R$
    | Permissão | Para quê |
    |---|---|
    | `shipping-calculate` | cotar o frete no site |
-   | `cart-read`, `cart-write` | montar a etiqueta |
+   | `cart-read`, `cart-write` | montar a etiqueta e tirar do carrinho a etiqueta ainda não paga (Cancelar envio) |
    | `shipping-checkout` | pagar a etiqueta com o saldo da carteira |
    | `shipping-generate` | gerar a etiqueta |
    | `shipping-print` | abrir o PDF para imprimir |
    | `shipping-tracking`, `orders-read` | pegar o código de rastreio |
+   | `shipping-cancel` | cancelar a etiqueta já paga pelo botão **Cancelar envio** do painel |
+
+   **O token atual precisa ser gerado de novo: gere um novo com todas as permissões acima (incluindo `shipping-cancel` e `cart-write`) e troque `MELHOR_ENVIO_TOKEN` no Worker.** Sem elas, o Cancelar envio avisa que o token não tem permissão.
 
    Se essa opção não aparecer, o token sai por um "aplicativo" na Área Dev e eu configuro.
 3. Anotar a validade do token e renovar antes de vencer. Com o token vencido, o site mostra só retirada e entrega na cidade, e o botão de etiqueta avisa o erro.
@@ -39,6 +48,12 @@ Isso baixa um arquivo `.json`. Dele saem só dois valores: `client_email` e `pri
 1. Criar a conta grátis em dash.cloudflare.com.
 2. Workers & Pages > Create > Create Worker. Nome: `b13-loja`. Clicar em Deploy.
 3. Edit code: apagar o que estiver lá, colar todo o `worker.js` e clicar em Deploy.
+   - **Copie do jeito certo, senão os acentos estragam** (o cliente vê símbolos estranhos no lugar das letras com acento, como "pr" + símbolo de raiz quadrada + "pria" em vez de "própria"):
+     - Jeito mais fácil: abrir o `servidor/worker.js` no GitHub e clicar no botão **Copy raw file** (o ícone de copiar, no canto de cima do arquivo). Depois é só colar no editor da Cloudflare.
+     - No Mac, pelo Terminal, dentro da pasta do projeto: `LANG=en_US.UTF-8 pbcopy < servidor/worker.js` e colar.
+     - Não copie abrindo o arquivo em outro programa (TextEdit, Word, Notas): eles podem trocar a codificação.
+   - O `worker.js` é escrito todo sem acento de propósito (os acentos das mensagens ficam como `ó`, `ã` etc.). Isso é normal e deixa o arquivo à prova desse problema. Não troque por letras acentuadas.
+   - Depois do Deploy, conferir: abrir o checkout do site com um CEP da entrega local e ver se aparece **"Entrega da própria loja"** com acento. Se aparecer com símbolos estranhos, copie de novo pelo GitHub e faça Deploy outra vez.
 4. O endereço fica parecido com `https://b13-loja.SUACONTA.workers.dev`. Abrir no navegador deve mostrar `{"ok":true,...}`.
 
 ## 5. Variáveis do Worker
@@ -52,9 +67,20 @@ Em Settings > Variables and Secrets, criar uma por uma. O cadeado indica "Secret
 | `FIREBASE_PRIVATE_KEY` 🔒 | `private_key` do arquivo do passo 3, inteiro, com o BEGIN e o END |
 | `FIREBASE_API_KEY` | o `apiKey` que está em `assets/config.js` (confere o login do painel na hora de gerar etiqueta) |
 | `INFINITEPAY_HANDLE` | InfiniteTag sem `$` |
-| `INFINITEPAY_API_KEY` 🔒 | opcional, a chave `inchk_...` |
+| `INFINITEPAY_API_KEY` 🔒 | a chave `inchk_...`; necessária para ter desconto no Pix (sem ela, só preço de cartão) |
 | `MELHOR_ENVIO_TOKEN` 🔒 | token do passo 2 |
 | `MELHOR_ENVIO_EMAIL` | e-mail de contato da loja (o Melhor Envio exige) |
+| `TURNSTILE_SECRET` 🔒 | opcional, o "Secret Key" do Turnstile (parte 5.1) |
+
+### 5.1 Proteção contra robôs (Cloudflare Turnstile, grátis)
+1. dash.cloudflare.com > **Turnstile** (menu da esquerda; em algumas contas fica em "Application security") > **Add widget**.
+2. Nome: `B13 checkout`. Hostnames: `b13multimarcas.com.br`, `www.b13multimarcas.com.br` e `b13multimarcass-coder.github.io`. Widget mode: **Managed**. Pré-autorização: não. Criar.
+3. Copiar a **Site Key** e colar em `assets/config.js`, em `TURNSTILE_SITE_KEY = '...'`. Publicar o site.
+4. Só depois, copiar a **Secret Key** e criar no Worker o secret `TURNSTILE_SECRET` (Settings > Variables and Secrets > Add > tipo **Secret**). Deploy.
+
+A ordem importa: com o secret no Worker e o site ainda sem a Site Key, o servidor recusa o pagamento. Sem o secret, o servidor só registra um aviso no log e a loja vende normalmente.
+
+O servidor também limita as chamadas por IP (por minuto: 6 pagamentos, 10 cupons, 30 fretes). Não precisa configurar nada.
 
 Para testar o frete sem mexer na conta real, `MELHOR_ENVIO_URL` = `https://sandbox.melhorenvio.com.br`. Isso exige uma conta e um token criados no sandbox.
 
@@ -87,7 +113,9 @@ Para testar o frete sem mexer na conta real, `MELHOR_ENVIO_URL` = `https://sandb
 
 Sem nota fiscal, a etiqueta vai com **declaração de conteúdo** (o Melhor Envio gera junto). O cliente informa o CPF no checkout porque as transportadoras pedem.
 
-Se algo falhar no meio (sem saldo, token vencido), o painel mostra o motivo. Tocar de novo continua de onde parou, sem pagar duas vezes. Para cancelar uma etiqueta paga e ainda não postada, é pelo site do Melhor Envio (o valor volta para a carteira).
+Se algo falhar no meio (sem saldo, token vencido), o painel mostra o motivo. Tocar de novo continua de onde parou, sem pagar duas vezes.
+
+**Cancelar envio:** no pedido, o botão **Cancelar envio** cancela a etiqueta no Melhor Envio (e o **Cancelar pedido** pergunta se cancela a etiqueta antes). Só funciona se a etiqueta ainda não foi postada e a coleta ainda não foi avisada; se não der, o painel avisa e nada muda. O valor volta para a carteira do Melhor Envio em até 12 h. O dinheiro do cliente não volta sozinho: devolva pela InfinitePay.
 
 ## Como funciona
 1. O cliente digita o CEP. O servidor lê os produtos no Firestore e cota no Melhor Envio. Ele soma a retirada e a entrega na cidade conforme a aba Loja.
