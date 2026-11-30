@@ -41,6 +41,17 @@ Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir htt
 - `visitantes/{id}`: ficha de quem navega (o que viu, sacola, etapa e, se a pessoa digitou, nome e WhatsApp). Base da aba Clientes e da recuperação de carrinho. O público escreve a própria ficha e não lê nada.
 - `interno/remetente`: quem envia o pacote (nome, CPF/CNPJ, endereço), usado na etiqueta do Melhor Envio. Só o lojista lê.
 
+## Otimizar fotos da vitrine (migração, uma vez)
+Não roda sozinha. Quem roda em produção é o lojista ou o Carlson, depois do deploy e do ok do Carlson. Ordem:
+1. Publicar `firestore.rules` (com a coleção `capas`) no console do Firebase.
+2. Publicar o site.
+3. Painel > Loja > "Otimizar fotos da vitrine" > **Baixar cópia de segurança** (JSON com `{id, thumb}` de cada produto, fica no aparelho).
+4. **Simular**: mostra quantos produtos têm a foto antiga e quanto vai economizar. Não grava nada.
+5. **Otimizar agora**: gera a capa leve, grava `capas/{id}` e só depois troca o `thumb` do produto por `capaV`. Lotes de 20, com progresso. Pode rodar de novo: pula quem já tem `capaV`.
+6. Abrir o site no celular e conferir as fotos.
+
+Teste no emulador (nunca em produção): `firebase emulators:start --only firestore,auth --project demo-b13`, depois `node testes/emulador-semear.mjs` (66 produtos de exemplo no formato antigo e o lojista `lojista@b13.teste` / `senha123`), `python3 -m http.server 8000` e abrir `http://localhost:8000/admin.html?emulador`.
+
 ## Identidade visual
 - Originais enviados pela B13 em `identidade/`. Azul da marca: `#4055A2`.
 - Recortes com fundo transparente em `assets/marca/` (logo, símbolo e nome, em azul e branco), ícone do site e `compartilhar.jpg` (prévia do link no WhatsApp).

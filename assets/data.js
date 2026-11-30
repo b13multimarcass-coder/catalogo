@@ -207,6 +207,19 @@ async function firebaseApi() {
     },
     // capa leve da vitrine (capas/{produtoId}); assets/capas.js chama só quando o card chega perto da tela
     async capa(id) { const d = await getDoc(doc(db, 'capas', id)); return d.exists() ? d.data().img || '' : ''; },
+    // migração (painel > Loja > Otimizar fotos da vitrine). lote: até 20 [{ id, img }].
+    // 1º grava as capas; só depois de confirmada essa gravação o produto ganha capaV e perde o thumb antigo.
+    async gravarCapas(lote) {
+      if (!lote.length) return;
+      if (lote.length > 20) throw new Error('No máximo 20 capas por lote');
+      const v = Date.now();
+      const bc = writeBatch(db);
+      lote.forEach(({ id, img }) => bc.set(doc(db, 'capas', id), { img, v }));
+      await bc.commit();
+      const bp = writeBatch(db);
+      lote.forEach(({ id }) => bp.update(doc(db, 'produtos', id), { capaV: v, thumb: F.deleteField() }));
+      await bp.commit();
+    },
     async contar(id, campo) {
       try { await setDoc(doc(db, 'stats', id), { [campo]: increment(1) }, { merge: true }); } catch {}
     },

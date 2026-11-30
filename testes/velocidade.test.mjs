@@ -249,6 +249,42 @@ test('emulador: só em localhost com ?emulador, projeto demo-b13, portas 8080/90
   for (const f of ['index.html', 'admin.html', 'privacidade.html']) assert.match(ler(f), /connect-src 'self' https:\/\/\*\.googleapis\.com http:\/\/127\.0\.0\.1:8080 http:\/\/127\.0\.0\.1:9099/, f);
 });
 
+/* ---------- item 5: migração das fotos existentes (o lojista roda no painel) ---------- */
+test('gravarCapas: lote de até 20; grava as capas, espera confirmar e só então capaV + apaga o thumb', () => {
+  const d = ler('assets/data.js');
+  const ini = d.indexOf('async gravarCapas');
+  const g = d.slice(ini, d.indexOf('async contar', ini));
+  assert.match(g, /lote\.length > 20/);
+  const iCapas = g.indexOf("bc.set(doc(db, 'capas', id), { img, v })"), iConf = g.indexOf('await bc.commit()'), iProd = g.indexOf("bp.update(doc(db, 'produtos', id), { capaV: v, thumb: F.deleteField() })");
+  assert.ok(iCapas > 0 && iConf > iCapas && iProd > iConf, 'ordem: capas → confirma → produto');
+  assert.match(g, /await bp\.commit\(\)/);
+});
+test('painel: Otimizar fotos com cópia de segurança, Simular (não grava) e Otimizar agora (lotes de 20, idempotente)', () => {
+  const a = ler('assets/admin.js');
+  const h = a.slice(a.indexOf('function otimizarFotosHtml'), a.indexOf('async function otimizarFotos'));
+  for (const t of ['Otimizar fotos da vitrine', 'data-l="capasCopia"', 'Baixar cópia de segurança', 'data-l="capasSimular"', 'Simular', 'data-l="capasOtimizar"', 'Otimizar agora']) assert.ok(h.includes(t), t);
+  const f = a.slice(a.indexOf('async function otimizarFotos'), a.indexOf('function telaLoja'));
+  assert.match(a, /const LOTE_CAPAS = 20;/);
+  assert.match(f, /filter\(\(p\) => p\.thumb && !p\.capaV\)/, 'pula quem já tem capaV');
+  assert.match(f, /map\(\(\{ id, thumb \}\) => \(\{ id, thumb \}\)\)/, 'cópia com {id, thumb}');
+  assert.match(f, /a\.download = /);
+  const sim = f.slice(f.indexOf("if (acao === 'capasSimular')"), f.indexOf('// Otimizar agora'));
+  assert.doesNotMatch(sim, /gravarCapas|salvar|update/, 'Simular não grava nada');
+  assert.match(sim, /Nada foi gravado/);
+  assert.match(f, /falta\.slice\(i, i \+ LOTE_CAPAS\)/);
+  assert.match(f, /api\.gravarCapas\(lote\)/);
+  assert.match(f, /capaDe\(p\.thumb\)/);
+  assert.match(a, /\$\{otimizarFotosHtml\(\)\}/, 'bloco na aba Loja');
+  // só dentro do painel (que exige admins/{uid}); nada roda sozinho ao abrir
+  assert.doesNotMatch(a.slice(0, a.indexOf('function otimizarFotosHtml')), /otimizarFotos\(/);
+});
+test('script do emulador recusa qualquer coisa que não seja 127.0.0.1 e projeto demo-*', () => {
+  const s = ler('testes/emulador-semear.mjs');
+  assert.match(s, /projeto\.startsWith\('demo-'\)/);
+  assert.match(s, /127\\\.0\\\.0\\\.1\|localhost/);
+  assert.doesNotMatch(s, /googleapis\.com\/v1\/projects|b13-multimarcas'/);
+});
+
 test('regras: capas/{id} público lê e só o lojista grava', () => {
   assert.match(ler('firestore.rules'), /match \/capas\/\{id\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
 });

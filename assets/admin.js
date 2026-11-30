@@ -1,4 +1,4 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129j';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129j';
 import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129j';
 import { ORIGENS } from './rastreio.js?v=20261129j';
 import { lerCeps, descreverCeps } from './cep.js?v=20261129j';
@@ -1473,6 +1473,78 @@ function cuponsHtml() {
       <button class="icon-btn" data-l="apagarCupom" data-cod="${esc(k.codigo)}" aria-label="Apagar cupom">${ico('lixo', 18)}</button>
     </div>`).join('');
 }
+/* ---------- Otimizar fotos da vitrine (migração, só o lojista roda, quando quiser) ----------
+   Produto antigo guarda a miniatura pesada (thumb, ~45 KB) dentro do documento: toda visita baixava todas.
+   Aqui cada uma vira a capa leve em capas/{id} (~15 KB, assets/data.js capaDe). Só depois de a capa estar
+   gravada o produto ganha capaV e perde o thumb. Lotes de até 20; pode rodar de novo (pula quem já tem capaV). */
+const LOTE_CAPAS = 20;
+const tamTxt = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function otimizarFotosHtml() {
+  if (api.modo !== 'firebase') return `<h2 style="margin-top:28px">Otimizar fotos da vitrine</h2><p class="muted" style="font-size:14px">Disponível com o Firebase ligado.</p>`;
+  const falta = S.produtos.filter((p) => p.thumb && !p.capaV).length;
+  return `<h2 style="margin-top:28px">Otimizar fotos da vitrine</h2>
+    <p class="muted" style="font-size:14px;margin-bottom:10px">Deixa a vitrine abrir mais rápido no celular: a foto de capa de cada produto vira uma versão leve (cerca de 15 KB). As fotos grandes da página do produto não mudam. Antes, baixe a cópia de segurança.</p>
+    <p id="capasSt" style="font-size:14px;margin-bottom:10px" aria-live="polite">${falta ? `${falta} ${falta === 1 ? 'produto ainda tem' : 'produtos ainda têm'} a foto antiga.` : 'Todas as fotos da vitrine já estão otimizadas.'}</p>
+    <button class="btn sec" data-l="capasCopia">${ico('caixa', 18)} Baixar cópia de segurança</button>
+    <button class="btn sec" data-l="capasSimular" style="margin-top:10px">Simular</button>
+    <button class="btn" data-l="capasOtimizar" style="margin-top:10px">Otimizar agora</button>`;
+}
+async function otimizarFotos(acao, botao) {
+  if (api.modo !== 'firebase' || S.otimizando) return;
+  const st = $('#capasSt');
+  const msg = (t) => { if (st) st.textContent = t; };
+  const botoes = [...document.querySelectorAll('[data-l^="capas"]')];
+  S.otimizando = true; botoes.forEach((x) => (x.disabled = true));
+  try {
+    const todos = await api.produtos(); // sempre do banco, com o thumb antigo
+    const falta = todos.filter((p) => p.thumb && !p.capaV);
+    if (acao === 'capasCopia') {
+      // { id, thumb } de todos os produtos que ainda têm a miniatura antiga, baixado neste aparelho
+      const dados = todos.filter((p) => p.thumb).map(({ id, thumb }) => ({ id, thumb }));
+      const blob = new Blob([JSON.stringify({ geradoEm: new Date().toISOString(), produtos: dados })], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `b13-copia-fotos-capa-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      S.copiaCapas = true;
+      return msg(`Cópia baixada: ${dados.length} ${dados.length === 1 ? 'foto' : 'fotos'} (${tamTxt(dados.reduce((t, d) => t + d.thumb.length, 0))}). Guarde o arquivo.`);
+    }
+    if (!falta.length) return msg('Todas as fotos da vitrine já estão otimizadas. Nada para fazer.');
+    if (acao === 'capasSimular') {
+      // gera as capas só na memória do aparelho para medir: nada é gravado
+      let antes = 0, depois = 0, erros = 0;
+      for (let i = 0; i < falta.length; i++) {
+        msg(`Simulando ${i + 1} de ${falta.length}…`);
+        antes += falta[i].thumb.length;
+        try { depois += (await capaDe(falta[i].thumb)).length; } catch { erros++; }
+      }
+      const pct = antes ? Math.round((1 - depois / antes) * 100) : 0;
+      return msg(`${falta.length} ${falta.length === 1 ? 'produto tem' : 'produtos têm'} a foto antiga. Hoje a vitrine baixa ${tamTxt(antes)} dessas fotos; depois, só as capas que aparecem na tela, ${tamTxt(depois)} no total. Economia de ${tamTxt(antes - depois)} (${pct}%).${erros ? ` ${erros} não deu para converter e vão ficar como estão.` : ''} Nada foi gravado.`);
+    }
+    // Otimizar agora
+    if (!S.copiaCapas && !confirm('Você ainda não baixou a cópia de segurança neste aparelho. Continuar mesmo assim?')) return msg('Baixe a cópia de segurança antes de otimizar.');
+    if (!confirm(`Otimizar as fotos de ${falta.length} ${falta.length === 1 ? 'produto' : 'produtos'} agora?`)) return;
+    let ok = 0, erros = 0;
+    for (let i = 0; i < falta.length; i += LOTE_CAPAS) {
+      const lote = [];
+      for (const p of falta.slice(i, i + LOTE_CAPAS)) {
+        msg(`Preparando ${ok + erros + lote.length + 1} de ${falta.length}…`);
+        try { lote.push({ id: p.id, img: await capaDe(p.thumb) }); } catch (e) { console.error(e); erros++; }
+      }
+      if (!lote.length) continue;
+      msg(`Gravando ${ok + erros + lote.length} de ${falta.length}…`);
+      try { await comPrazo(api.gravarCapas(lote), 60); ok += lote.length; } catch (e) { console.error(e); erros += lote.length; }
+    }
+    msg(`${ok} ${ok === 1 ? 'foto otimizada' : 'fotos otimizadas'}.${erros ? ` ${erros} não deu: toque em "Otimizar agora" de novo para tentar só essas.` : ' Abra o site no celular e confira.'}`);
+    S.produtos = await api.produtos();
+  } catch (e) {
+    console.error(e); msg(msgErro(e));
+  } finally {
+    S.otimizando = false; botoes.forEach((x) => (x.disabled = false)); botao?.focus?.();
+  }
+}
+
 function telaLoja() {
   const c = S.loja;
   const cpg = c.campanha || {};
@@ -1637,6 +1709,7 @@ function telaLoja() {
         return toast('Foto do banner tirada');
       }
       if (a === 'copiarLeads') return copiar(S.leads.map((l) => `${l.nome || 'Sem nome'}\t${l.whats}\t${new Date(l.criadoEm).toLocaleDateString('pt-BR')}`).join('\n'), `${S.leads.length} contatos copiados. Cole numa planilha.`);
+      if (a === 'capasCopia' || a === 'capasSimular' || a === 'capasOtimizar') return otimizarFotos(a, b);
       if (a === 'sair') api.sair();
       if (a === 'reset' && confirm('Voltar os dados de exemplo? O que foi mexido na demonstração se perde.')) { await api.resetarDemo(); location.reload(); }
     });
@@ -1736,6 +1809,7 @@ function telaLoja() {
         <label class="campo"><span>Parado depois de (dias)</span><input class="in" id="cParado" inputmode="numeric" value="${c.diasParado}"></label>
       </div>
       <button class="btn" data-l="salvar" style="margin-top:20px">Salvar</button>
+      ${otimizarFotosHtml()}
       ${api.modo === 'demo' ? '<button class="btn sec" data-l="reset" style="margin-top:10px">Restaurar dados de exemplo</button>' : ''}
       <button class="perigo" data-l="sair" style="color:var(--tx2)">${ico('sair', 18)} Sair</button>
     </div>
