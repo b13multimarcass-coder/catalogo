@@ -46,7 +46,9 @@ const pesado = (svgUrl, alvo = 45000) => {
 };
 
 const s = seedDemo(LOJA_PADRAO);
-const modelos = Object.values(s.produtos);
+// os N produtos no formato antigo (sem versão) e, além deles, a chuteira de exemplo com versões (Futsal e Society)
+const modelos = Object.values(s.produtos).filter((p) => !p.modelos?.length);
+const comVersoes = Object.values(s.produtos).find((p) => p.modelos?.length);
 await por('config/loja', { ...LOJA_PADRAO, whatsapp: '5573999999999' });
 let bytes = 0;
 for (let i = 0; i < N; i++) {
@@ -59,6 +61,14 @@ for (let i = 0; i < N; i++) {
   await por(`produtos/${id}`, { ...dados, nome: i < modelos.length ? m.nome : `${m.nome} ${Math.floor(i / modelos.length) + 1}`, fotoIds: [fid], thumb, criadoEm: m.criadoEm + i });
   await por(`priv/${id}`, { custo: s.priv[m.id]?.custo || 0 });
 }
+if (comVersoes) {
+  const id = 'p' + String(N + 1).padStart(3, '0'), fid = 'f' + String(N + 1).padStart(3, '0');
+  const { id: _, ...dados } = comVersoes;
+  const thumb = pesado(comVersoes.thumb);
+  await por(`fotos/${fid}`, { full: pesado(comVersoes.thumb, 120000), thumb, produtoId: id });
+  await por(`produtos/${id}`, { ...dados, fotoIds: [fid], thumb });
+  await por(`priv/${id}`, { custo: s.priv[comVersoes.id]?.custo || 0 });
+}
 
 // conta do lojista no emulador de Auth + admins/{uid}
 const conta = await (await fetch(`http://${au}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulador`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'lojista@b13.teste', password: 'senha123', returnSecureToken: true }) })).json();
@@ -69,4 +79,4 @@ if (!uid) { // já existia: entra para pegar o uid
 }
 if (!uid) throw new Error('Não deu para criar a conta no emulador de Auth');
 await por(`admins/${uid}`, { nome: 'B13 (emulador)' });
-console.log(`${N} produtos no emulador (${(bytes / 1048576).toFixed(2)} MB de thumb). Lojista: lojista@b13.teste / senha123 (uid ${uid}).`);
+console.log(`${N} produtos no emulador${comVersoes ? ' + 1 chuteira com versões' : ''} (${(bytes / 1048576).toFixed(2)} MB de thumb). Lojista: lojista@b13.teste / senha123 (uid ${uid}).`);

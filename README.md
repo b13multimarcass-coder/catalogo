@@ -31,6 +31,7 @@ Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir htt
   - `vendas`: recursos de venda ligáveis no painel (faixa do topo, selo do Pix, prova social, prazo, trocas, dúvida no WhatsApp, dica de tamanho, coleções, avisos de estoque). Cada um tem `ativo` e, quando faz sentido, `ate` (AAAA-MM-DD): passa da data, desliga sozinho.
   - `progressivo` (combo: leve 3 pague 2 ou % por quantidade) e `pers` (nome, número e patch) mexem no preço: a regra é a mesma em `assets/data.js` e `servidor/worker.js`.
 - `produtos/{id}`: nome, categoria, time, marca, preço, promoção, variações (tamanho e quantidade) e `capaV` (versão da capa). Produtos antigos, ainda não otimizados, guardam a miniatura em `thumb`.
+  - Versões da chuteira (opcional, qualquer categoria): no cadastro, "Versões" liga Futsal, Society e Campo (ou "+ Outra"). O produto guarda `modelos` (ex.: `['Futsal', 'Society']`) e cada variação ganha `modelo` (`{ tam: '40', qtd: 2, modelo: 'Society' }`): o estoque fica por versão + tamanho e o cliente escolhe a versão antes do tamanho. Sem `modelos` o produto é como sempre (não precisa migrar). Não confundir com `versao` (Torcedor/Jogador das camisas). O cadastro em lote continua sem versão.
 - `capas/{id}` (mesmo id do produto): capa leve da vitrine, `{ img, v }` (1ª foto, 400 px, WebP 0,7; JPEG no Safari)
 - `fotos/{id}`: foto grande e miniatura
 - `priv/{id}`: custo (só o lojista lê)

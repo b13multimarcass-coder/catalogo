@@ -417,6 +417,37 @@ test('pedido, lista de pedidos, estoque zerado e recuperação mostram a versão
   assert.match(a, /\(\$\{i\.modelo \? `\$\{i\.modelo\}, ` : ''\}\$\{i\.tam\}\)/, 'linha do cliente para recuperar');
 });
 
+/* ---------- 7. demonstração e emulador ---------- */
+test('demonstração: "Chuteira Pro Touch" com Futsal e Society (estoques diferentes) e histórico que fecha por versão', async () => {
+  const { seedDemo, pedidosDemo } = await import('../assets/seed.js');
+  const s = seedDemo({});
+  const ps = Object.values(s.produtos);
+  const pro = ps.find((p) => p.nome === 'Chuteira Pro Touch');
+  assert.deepEqual(pro.modelos, ['Futsal', 'Society']);
+  assert.ok(pro.variacoes.every((v) => ['Futsal', 'Society'].includes(v.modelo)));
+  const tot = (m) => pro.variacoes.filter((v) => v.modelo === m).reduce((t, v) => t + v.qtd, 0);
+  assert.notEqual(tot('Futsal'), tot('Society'), 'estoques diferentes por versão');
+  assert.equal(estoqueDe(pro, '40', 'Society'), 3);
+  assert.equal(estoqueDe(pro, '40', 'Futsal'), 1);
+  // entradas - vendas = estoque, em cada versão + tamanho
+  for (const v of pro.variacoes) {
+    const ms = s.movimentos.filter((m) => m.produtoId === pro.id && mesmaVar(m, v.tam, v.modelo));
+    assert.equal(ms.reduce((t, m) => t + (m.tipo === 'entrada' ? m.qtd : -m.qtd), 0), v.qtd, `${v.modelo} ${v.tam}`);
+  }
+  // os outros exemplos continuam iguais (sem versão)
+  const fla = ps.find((p) => p.nome === 'Camisa Flamengo I 25/26');
+  assert.deepEqual(fla.variacoes, [{ tam: 'P', qtd: 2 }, { tam: 'M', qtd: 6 }, { tam: 'G', qtd: 5 }, { tam: 'GG', qtd: 3 }, { tam: 'XG', qtd: 1 }]);
+  assert.equal(ps.filter((p) => p.modelos).length, 1);
+  assert.equal(ps.indexOf(pro), ps.length - 1, 'fica no fim (os índices dos exemplos antigos não mudam)');
+  assert.ok(pedidosDemo(s).length === 2);
+});
+test('emulador: a chuteira com versões entra além dos produtos antigos (que continuam sem versão)', () => {
+  const e = ler('testes/emulador-semear.mjs');
+  assert.match(e, /const modelos = Object\.values\(s\.produtos\)\.filter\(\(p\) => !p\.modelos\?\.length\);/);
+  assert.match(e, /const id = 'p' \+ String\(N \+ 1\)\.padStart\(3, '0'\)/);
+  assert.match(ler('README.md'), /Versões da chuteira[^\n]*`modelos`[^\n]*`modelo`/);
+});
+
 test('cadastro em lote continua sem versão', () => {
   const lote = adm.slice(adm.indexOf('/* ---------- cadastro em lote'), adm.indexOf('/* ---------- editor de produto'));
   assert.doesNotMatch(lote, /modelo/);
