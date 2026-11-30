@@ -183,6 +183,12 @@ test('foto do item do carrinho com aria-label do nome do produto (escapado)', ()
 });
 
 /* ---------- 12. alvos de toque ---------- */
+test('sacola: botões − / + (38x36 no visual) com área de toque de 44 px ou mais por pseudo-elemento', () => {
+  assert.match(css, /\.qtd button \{ width: 38px; height: 36px;[^}]*position: relative;/, 'visual igual');
+  const m = css.match(/\.qtd button::after \{ content: ''; position: absolute; inset: -(\d+)px; \}/);
+  assert.ok(m, 'camada invisível no botão');
+  assert.ok(38 + 2 * m[1] >= 44 && 36 + 2 * m[1] >= 44, 'largura e altura do toque ≥ 44');
+});
 test('alvos de toque com 44 px: Ver tudo, Ordenar, Guia, Dúvida, Não sei meu CEP, Carrinho', () => {
   for (const sel of ['.faixa h2 a', '.lnk-guia', '.lnk-duvida', '.lnk-p', '.voltar-lnk'])
     assert.match(css, new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*min-height: 44px'), sel);

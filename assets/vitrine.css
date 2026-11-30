@@ -82,7 +82,9 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 .item .sb { color: var(--tx2); font-size: 14px; margin-top: 2px; }
 .item .rod { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
 .qtd { display: inline-flex; align-items: center; border: 1px solid var(--ln); border-radius: 999px; height: 38px; }
-.qtd button { width: 38px; height: 36px; display: grid; place-items: center; }
+.qtd button { width: 38px; height: 36px; display: grid; place-items: center; position: relative; }
+/* área de toque de 46x44 sem mudar o visual: a camada invisível passa 4 px de cada lado do botão */
+.qtd button::after { content: ''; position: absolute; inset: -4px; }
 .qtd button:disabled { color: var(--tx3); }
 .qtd span { min-width: 22px; text-align: center; font-weight: 600; }
 .resumo { margin: 8px 16px 0; padding: 18px 0; }
