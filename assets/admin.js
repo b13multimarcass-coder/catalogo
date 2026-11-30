@@ -1,5 +1,5 @@
 import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129i';
-import { real as pagamentoReal, gerarEtiqueta, buscarEndereco } from './servidor.js?v=20261129i';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129i';
 import { ORIGENS } from './rastreio.js?v=20261129i';
 import { lerCeps, descreverCeps } from './cep.js?v=20261129i';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
@@ -556,7 +556,7 @@ function telaPedidos() {
     <div class="chips" style="padding-top:4px">${FILTROS_PED.map(([v, n]) => `<button class="chip ${S.filtroPed === v ? 'on' : ''}" data-acao="filtroPed" data-v="${v}">${n}</button>`).join('')}</div>
     <div class="lista2" style="padding:0 16px 24px">${l.length ? l.map((p) => {
       const capa = S.produtos.find((x) => x.id === p.itens[0]?.id)?.thumb || '';
-      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}"><img src="${esc(capa)}" alt=""><div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
+      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}"><img src="${esc(capa)}" alt=""><div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
     }).join('') : '<p class="muted" style="padding:30px 0;text-align:center">Nenhum pedido aqui.</p>'}</div>`;
 }
 
@@ -572,22 +572,31 @@ function abrirPedido(id) {
   const et = p.etiqueta || {};
   // etiqueta só para "pago" ou "enviado" (o servidor também bloqueia); sem estoque ou Pix pago no cartão: resolver antes
   const etiquetaTravada = ['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status);
-  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status) ? `
+  // etiqueta ativa: existe no Melhor Envio (meId) e não foi cancelada. Dá para cancelar até o pedido ser entregue.
+  const etCancelada = et.status === 'cancelada';
+  const etAtiva = !!et.meId && !etCancelada;
+  const podeCancelarEnvio = etAtiva && p.status !== 'entregue';
+  const etLiberada = ['pago', 'pago_sem_estoque', 'pago_meio_divergente', 'enviado'].includes(p.status);
+  const dataHora = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const blocoEtiqueta = p.frete?.tipo === 'transportadora' && (etLiberada || et.meId) ? `
       <div class="ped-b"><span>Etiqueta do Melhor Envio</span>
-        ${et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
+        ${etCancelada ? `<b>Etiqueta cancelada${et.canceladaEm ? ` em ${dataHora(et.canceladaEm)}` : ''}</b><div class="muted" style="font-size:14px">${et.demo ? 'Simulação.' : `${et.custo ? `O valor (${brl(et.custo)}) volta` : 'Se ela já estava paga, o valor volta'} para a carteira do Melhor Envio em até 12 h.`}</div>`
+        : !etLiberada ? `<div class="muted" style="font-size:14px">Este pedido tem etiqueta no Melhor Envio${et.rastreio ? ` (rastreio ${esc(et.rastreio)})` : ''}. Se o pacote não vai sair, cancele o envio para o valor voltar para a carteira.</div>`
+        : et.url ? `<b>Pronta${et.custo ? ` · paga ${brl(et.custo)}` : ''}</b>${et.rastreio ? `<div class="muted">Rastreio ${esc(et.rastreio)}</div>` : ''}
           <a class="btn sec mini" href="${esc(et.url)}" target="_blank" rel="noopener" style="margin-top:10px">${ico('caixa', 18)} Imprimir etiqueta</a>`
         : et.demo ? `<b>Gerada (simulação)</b><div class="muted" style="font-size:14px">Rastreio ${esc(et.rastreio)}. Com o servidor ligado, aqui aparece o botão para imprimir.</div>`
         : etiquetaTravada ? `<div class="muted" style="font-size:14px">${p.status === 'pago_sem_estoque' ? 'Faltou estoque para este pedido.' : 'O cliente pagou no cartão com o preço do Pix.'} Resolva com o cliente (veja o aviso abaixo) antes de gerar a etiqueta.</div>
           <button class="btn mini" disabled aria-disabled="true" style="margin-top:10px">${ico('caixa', 18)} Gerar etiqueta</button>`
         : `<div class="muted" style="font-size:14px">Compra a etiqueta ${esc(p.frete.nome)} com o saldo da carteira do Melhor Envio, gera o PDF para imprimir e já preenche o rastreio.${et.meId ? ' Da última vez ficou pela metade: tocar de novo continua de onde parou, sem pagar duas vezes.' : ''}</div>
           <button class="btn mini" data-x="etiqueta" style="margin-top:10px">${ico('caixa', 18)} ${et.meId ? 'Continuar etiqueta' : 'Gerar etiqueta'}</button>`}
+        ${podeCancelarEnvio ? `<button class="perigo" data-x="cancelarEnvio" style="margin:14px 0 0">Cancelar envio</button>` : ''}
       </div>` : '';
   pg.innerHTML = `
     <div class="pg-top"><button class="icon-btn" data-x="fechar" aria-label="Fechar">${ico('fechar')}</button><b>Pedido ${esc(p.id)}</b><span style="width:44px"></span></div>
     <div class="cnt">
       ${p.obs ? `<div class="alerta" style="margin:0 0 12px"><span class="ic a">${ico('alerta')}</span><span class="m">${esc(p.obs)}</span></div>` : ''}
       ${p.itens.some((i) => i.pers) ? `<div class="alerta" style="margin:0 0 12px"><span class="ic k">${ico('camisa')}</span><span class="m">Tem peça para personalizar<small>Confira nome e número nos itens</small></span></div>` : ''}
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0 14px">${badgeSt(p.status)}<span class="muted" style="font-size:14px">${new Date(p.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0 14px"><span>${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</span><span class="muted" style="font-size:14px">${new Date(p.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>
       <div class="ped-b"><span>Cliente</span><b>${esc(p.cliente.nome)}</b><div class="muted">${esc(fmtTel(p.cliente.telefone))}</div>
         <a class="btn sec mini" style="margin-top:10px" href="${wa(`Olá, ${nome1}! Aqui é da ${S.loja.nome}, sobre o seu pedido ${p.id}.`)}" target="_blank" rel="noopener">${icoWhats(18)} Chamar no WhatsApp</a></div>
       <div class="ped-b"><span>Entrega</span><b>${esc(p.frete?.nome || '')}${p.frete?.empresa ? ` · ${esc(p.frete.empresa)}` : ''}</b>
@@ -606,7 +615,7 @@ function abrirPedido(id) {
       ${p.status === 'pago_meio_divergente' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Preço de Pix, pago no cartão<small>O cliente escolheu Pix no site e ganhou ${brl(p.descontoPix || 0)} de desconto, mas ${p.pagamento?.metodo === 'credit_card' ? `pagou no cartão${p.pagamento.parcelas > 1 ? ` em ${p.pagamento.parcelas}x` : ''}` : 'a InfinitePay não informou o meio'}. O desconto do Pix vale só no Pix. Fale com o cliente: cobrar a diferença de ${brl(p.descontoPix || 0)}, enviar assim mesmo ou cancelar e devolver o dinheiro pela InfinitePay.</small></span></div>` : ''}
       ${STATUS_LIBERAR.includes(p.status) ? '<button class="btn sec" data-x="liberar" style="margin-bottom:10px">Resolvido: liberar para envio</button>' : ''}
       ${aEnviarSt(p) ? `
-        ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || et.rastreio || '')}" placeholder="Ex.: AA123456789BR"></label>`}
+        ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || (etCancelada ? '' : et.rastreio) || '')}" placeholder="Ex.: AA123456789BR"></label>`}
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
       ${p.status === 'enviado' ? '<button class="btn" data-x="entregue">Marcar como entregue</button>' : ''}
       ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
@@ -624,6 +633,15 @@ function abrirPedido(id) {
       if (!et.meId && !confirm(`Comprar a etiqueta ${p.frete.nome} no Melhor Envio?\nO valor sai do saldo da carteira do Melhor Envio${p.frete.preco ? ` (o cliente pagou ${brl(p.frete.preco)} de frete)` : ''}.`)) return;
       b.disabled = true; b.textContent = 'Gerando a etiqueta…';
       try { await gerarEtiqueta(api, p.id); toast('Etiqueta pronta'); }
+      catch (err) { alert(err.message); }
+      await recarregar();
+      return abrirPedido(p.id);
+    }
+    if (x === 'cancelarEnvio') {
+      if (!confirm(`Cancelar a etiqueta do pedido ${p.id} no Melhor Envio?\nSó funciona se ainda não foi postada. O valor volta para a carteira do Melhor Envio em até 12 h.`)) return;
+      b.disabled = true; b.textContent = 'Cancelando o envio…';
+      // erro: avisa e fica na página (nada mudou no pedido)
+      try { await cancelarEnvio(api, p.id); toast('Envio cancelado'); }
       catch (err) { alert(err.message); }
       await recarregar();
       return abrirPedido(p.id);

@@ -124,6 +124,13 @@ export async function gerarEtiqueta(api, pedido) {
   return et;
 }
 
+// Cancela a etiqueta do Melhor Envio (painel). O servidor só cancela se ainda não foi postada; o valor
+// volta para a carteira do Melhor Envio em até 12 h. Em erro, a mensagem do servidor vem no throw.
+export async function cancelarEnvio(api, pedido) {
+  if (real) return chamar('/cancelar-envio', { pedido }, { Authorization: `Bearer ${await api.token()}` });
+  throw new Error('Cancelar envio só funciona com o servidor ligado (servidor/LEIA-ME.md).');
+}
+
 // Endereço pelo CEP (ViaCEP, serviço público e gratuito)
 export async function buscarEndereco(cep) {
   try {
