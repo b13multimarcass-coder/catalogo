@@ -3,7 +3,7 @@
 // Modo gerenciado com appearance "interaction-only": quase sempre ninguém vê nada; só aparece a
 // caixinha "Confirme que é humano" quando a Cloudflare desconfia.
 // Sem TURNSTILE_SITE_KEY em config.js, não carrega nada e manda token vazio.
-import { TURNSTILE_SITE_KEY } from './config.js?v=20261129h';
+import { TURNSTILE_SITE_KEY } from './config.js?v=20261129i';
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 let carregando = null;
