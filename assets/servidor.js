@@ -128,7 +128,14 @@ export async function gerarEtiqueta(api, pedido) {
 // volta para a carteira do Melhor Envio em até 12 h. Em erro, a mensagem do servidor vem no throw.
 export async function cancelarEnvio(api, pedido) {
   if (real) return chamar('/cancelar-envio', { pedido }, { Authorization: `Bearer ${await api.token()}` });
-  throw new Error('Cancelar envio só funciona com o servidor ligado (servidor/LEIA-ME.md).');
+  // demonstração (sem Worker): só marca a etiqueta como cancelada aqui, sem falar com o Melhor Envio
+  await espera(600);
+  const p = (await api.pedidos()).find((x) => x.id === pedido);
+  if (!p?.etiqueta?.meId) throw new Error('Esse pedido não tem etiqueta');
+  if (p.etiqueta.status === 'cancelada') return p.etiqueta;
+  const et = { ...p.etiqueta, status: 'cancelada', canceladaEm: Date.now() };
+  await api.atualizarPedido(pedido, { etiqueta: et, envioCancelado: true });
+  return et;
 }
 
 // Endereço pelo CEP (ViaCEP, serviço público e gratuito)
