@@ -310,6 +310,8 @@ function render() {
   document.body.classList.toggle('fundo', aba === 'inicio');
   // checkout no celular: some a barra de abas e entra a barra fixa com o total e o botão de pagar
   document.body.classList.toggle('no-ck', aba === 'finalizar' && sacola.length > 0);
+  // checkout enxuto: no topo só o logo (sem o seletor "Tudo" e sem a lupa); o voltar fica no título
+  document.body.classList.toggle('ck-enxuto', aba === 'finalizar');
   desenharMenu();
   desenharAbas();
   const tela = $('#tela');
@@ -700,6 +702,8 @@ function opcoesFreteHtml() {
 // % do Pix no checkout: 0 quando o Worker avisa que a InfinitePay não pode dar o desconto só no Pix
 // (sem a chave de API ele cobra o preço de cartão). Sem resposta do Worker (demonstração) vale o do painel.
 const pixCk = () => (ck.pixNoCheckout === false ? 0 : pixPct());
+// texto do botão de pagar conforme a forma escolhida (o valor aparece ao lado)
+const rotuloPagar = (metodo) => (metodo === 'pix' ? 'Pagar no Pix' : metodo === 'cartao' ? 'Pagar no cartão' : 'Pagar');
 function telaFinalizar() {
   if (!sacola.length) return telaSacola();
   if (!pixCk()) ck.metodo = 'cartao';
@@ -711,6 +715,7 @@ function telaFinalizar() {
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
   const totalFinal = conta.total + (op?.preco || 0);
   const noPixTxt = ck.metodo === 'pix' && pixCk() ? ' no Pix' : '';
+  const pagarTxt = rotuloPagar(ck.metodo);
   const cupomSugerido = camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : '';
   return `
     <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Carrinho</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
@@ -755,14 +760,14 @@ function telaFinalizar() {
         ${ck.metodo === 'pix' && pixCk() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto do Pix é aplicado na próxima tela, ao pagar no Pix. No cartão vale o preço de cartão.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
-        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(totalFinal)}${noPixTxt}</button>
+        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">${pagarTxt} · ${brl(totalFinal)}</button>
         ${SELO}
         <button class="btn sec" data-whatsfin style="margin-top:14px">${icoWhats()} Prefiro combinar pelo WhatsApp</button>
       </section>
     </div>
     <div class="ck-barra" role="region" aria-label="Total e pagamento">
       <div class="ck-tot"><small>Total${noPixTxt}${op ? '' : ' sem frete'}</small><b>${brl(totalFinal)}</b></div>
-      <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>Pagar</button>
+      <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>${pagarTxt}</button>
     </div>`;
 }
 // cupom recolhido atrás de "Tenho um cupom": abre sozinho quando já tem código digitado, sugerido ou com erro

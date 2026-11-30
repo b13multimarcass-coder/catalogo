@@ -598,6 +598,9 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* Rodada 4: checkout com total fixo no rodapé do celular e cupom recolhido */
 .lnk-cupom { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .ck-barra { display: none; }
+/* rodada 6: checkout enxuto, no topo só o logo (o "Carrinho" de voltar fica no título) */
+body.ck-enxuto .vtop .sel-w, body.ck-enxuto .vtop .busca, body.ck-enxuto #btnBusca { display: none !important; }
+body.ck-enxuto .vtop .vlogo { display: flex !important; }
 @media (max-width: 1023px) {
   body.no-ck .abas { display: none; }
   body.no-ck .ck-barra { display: flex; align-items: center; gap: 14px; position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.98); border-top: 1px solid var(--ln); box-shadow: 0 -6px 20px rgba(0,0,0,.06); }
