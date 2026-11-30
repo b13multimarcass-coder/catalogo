@@ -1,11 +1,11 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar } from './data.js?v=20261129m';
-import { prepararTurnstile } from './turnstile.js?v=20261129m';
-import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129m';
-import { criarRastreio } from './rastreio.js?v=20261129m';
-import { ESCUDOS, BRASOES } from './escudos.js?v=20261129m';
-import { rodapeHtml } from './rodape.js?v=20261129m';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar } from './data.js?v=20261129n';
+import { prepararTurnstile } from './turnstile.js?v=20261129n';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129n';
+import { criarRastreio } from './rastreio.js?v=20261129n';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261129n';
+import { rodapeHtml } from './rodape.js?v=20261129n';
 // capaImg(p, attrs): capa leve (capas/{id}) que só carrega perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261129m';
+import { capaImg, ligarCapas } from './capas.js?v=20261129n';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
