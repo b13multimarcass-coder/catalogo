@@ -1,4 +1,4 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar } from './data.js?v=20261129n';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico } from './data.js?v=20261129n';
 import { prepararTurnstile } from './turnstile.js?v=20261129n';
 import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129n';
 import { criarRastreio } from './rastreio.js?v=20261129n';
@@ -1078,7 +1078,8 @@ async function abrirProduto(id, soAtualizar = false) {
   const temEstMod = (m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0);
   const comEst = mods.filter(temEstMod);
   let modelo = comEst.length === 1 ? comEst[0] : ''; // só uma versão com estoque: já vem escolhida
-  const botaoTam = (v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}</button>`;
+  tam = tamUnico(p, modelo); // só um tamanho com estoque (na versão escolhida): já vem marcado também
+  const botaoTam = (v) => { const on = !!tam && v.tam === tam && v.qtd > 0 && !p.esgotadoManual; return `<button class="tam${on ? ' on' : ''}" data-t="${esc(v.tam)}" aria-pressed="${on}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}</button>`; };
   // tamanhos da versão escolhida (sem versão escolhida: o aviso para escolher)
   const tamsHtml = () => (!comMod ? p.variacoes.map(botaoTam).join('')
     : !modelo ? '<p class="sem-mod">Escolha a versão para ver os tamanhos</p>'
@@ -1210,6 +1211,15 @@ async function abrirProduto(id, soAtualizar = false) {
     const q = tam ? estoqueDe(p, tam, modelo) : 0;
     pg.querySelector('#restam').textContent = avisoEstoque(tam, q);
   };
+  if (tam) marcarEscolha(); // tamanho único já marcado: barra fixa e "Só N no tamanho X" desde a abertura
+  // celular: depois de escolher a versão, os tamanhos sobem para cima da barra fixa (não ficam escondidos atrás dela)
+  const mostrarTams = () => {
+    const barra = pg.querySelector('.pd-barra');
+    const hBarra = barra && getComputedStyle(barra).display !== 'none' ? barra.getBoundingClientRect().height : 0;
+    const fim = (pg.querySelector('#restam:not(:empty)') || tamsEl).getBoundingClientRect().bottom;
+    const limite = innerHeight - hBarra - 12;
+    if (fim > limite) pg.scrollBy({ top: fim - limite, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
   tamsEl.onclick = (e) => {
     const b = e.target.closest('.tam');
     if (!b || b.disabled) return;
@@ -1224,9 +1234,11 @@ async function abrirProduto(id, soAtualizar = false) {
     modelo = b.dataset.m;
     modsEl.querySelectorAll('.mod').forEach((x) => { x.classList.toggle('on', x.dataset.m === modelo); x.setAttribute('aria-pressed', x.dataset.m === modelo); });
     if (tam && estoqueDe(p, tam, modelo) <= 0) tam = '';
+    if (!tam) tam = tamUnico(p, modelo);
     tamsEl.innerHTML = tamsHtml();
     tamsEl.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
     marcarEscolha();
+    mostrarTams();
   };
   pg.querySelector('#btnWhats').onclick = () => {
     const url = location.href.split('#')[0] + '#p/' + p.id;

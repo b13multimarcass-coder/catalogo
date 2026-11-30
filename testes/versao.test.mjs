@@ -220,7 +220,8 @@ test('produto sem versão: botão de tamanho com o mesmo HTML de antes', () => {
   // rodada 6: sem o ponto vermelho (.ult) nos tamanhos; o aviso "Só N no tamanho X" continua
   const antigo = (p) => p.variacoes.map((v) => `<button class="tam" data-t="${data.esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${data.esc(v.tam)}</button>`).join('');
   for (const escassez of [true, false]) for (const p of [camisa, { ...camisa, esgotadoManual: true }, { variacoes: [{ tam: '<x>', qtd: 2 }, { tam: 'G', qtd: 0 }] }]) {
-    const novo = new Function('esc', 'escassez', 'p', `${linha}; return p.variacoes.map(botaoTam).join('');`)(data.esc, escassez, p);
+    // tam '' = nenhum tamanho marcado (com tamanho único marcado, o botão dele ganha on/aria-pressed: testes/rodada6)
+    const novo = new Function('esc', 'escassez', 'p', 'tam', `${linha}; return p.variacoes.map(botaoTam).join('');`)(data.esc, escassez, p, '');
     assert.equal(novo, antigo(p, escassez));
   }
   assert.match(pagina, /const tamsHtml = \(\) => \(!comMod \? p\.variacoes\.map\(botaoTam\)\.join\(''\)/, 'sem versão: todos os tamanhos, como hoje');

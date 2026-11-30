@@ -42,6 +42,15 @@ export const mesmaVar = (v, tam, modelo) => !!v && v.tam === tam && (v.modelo ||
 export const modelosDe = (p) => [...new Set((Array.isArray(p?.modelos) ? p.modelos : []).map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean))];
 export const varDe = (p, tam, modelo) => (p?.variacoes || []).find((v) => mesmaVar(v, tam, modelo));
 export const estoqueDe = (p, tam, modelo) => (p.esgotadoManual ? 0 : Number(varDe(p, tam, modelo)?.qtd) || 0);
+// tamanho que já vem marcado na página do produto: o único com estoque na versão escolhida (ou no produto
+// sem versão). Produto com versão e nenhuma escolhida, esgotado ou com 2+ tamanhos: '' (o cliente escolhe).
+export function tamUnico(p, modelo = '') {
+  if (!p || p.esgotadoManual) return '';
+  const comMod = modelosDe(p).length > 0;
+  if (comMod && !modelo) return '';
+  const tams = new Set((p.variacoes || []).filter((v) => Number(v.qtd) > 0 && (!comMod || (v.modelo || '') === modelo)).map((v) => v.tam));
+  return tams.size === 1 ? [...tams][0] : '';
+}
 // texto da linha: "Versão Society · Tamanho 40" (sem versão: "Tamanho 40")
 export const rotuloVar = (tam, modelo) => `${modelo ? `Versão ${modelo} · ` : ''}Tamanho ${tam}`;
 
