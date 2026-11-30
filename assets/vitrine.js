@@ -16,10 +16,43 @@ const pendentes = [];
 const quandoPronto = (fn) => (...a) => (iniciado ? fn(...a) : pendentes.push(() => fn(...a)));
 const api = await abrir();
 ligarCapas((id) => api.capa(id));
+// foto do banner guardada no aparelho por fotoId: { id, src }. Uma só chave: banner novo no painel troca a
+// cópia e a antiga some junto. Foto grande demais para o localStorage não é guardada (só vem da rede).
+const BANNER_KEY = 'b13-banner-v1', BANNER_MAX = 1200000;
+const bannerDe = (c) => (ligado(c?.vendas?.banner) && c.vendas.banner.fotoId ? c.vendas.banner : null);
+const bannerGuardado = (id) => { try { const b = JSON.parse(localStorage.getItem(BANNER_KEY)); return b && b.id === id && typeof b.src === 'string' ? b.src : ''; } catch { return ''; } };
+const guardarBanner = (id, src) => {
+  try {
+    if (id && src && src.length <= BANNER_MAX) localStorage.setItem(BANNER_KEY, JSON.stringify({ id, src }));
+    else localStorage.removeItem(BANNER_KEY);
+  } catch { try { localStorage.removeItem(BANNER_KEY); } catch {} }
+};
+let fotoBanner = null; // null: ainda não pedida; '': pedida (ou sem foto); texto: a imagem
+let pedidoBanner = '';
+// mostrar = true: é o banner desta abertura (pinta na tela). false: banner novo vindo da config fresca,
+// só baixa e guarda para a próxima abertura.
+function buscarBanner(b, mostrar = true) {
+  if (!b) { guardarBanner(); if (mostrar) fotoBanner = ''; return; } // banner desligado: apaga a cópia
+  const salvo = bannerGuardado(b.fotoId);
+  if (mostrar && fotoBanner === null) fotoBanner = salvo;
+  if (salvo || pedidoBanner === b.fotoId) return;
+  pedidoBanner = b.fotoId;
+  api.fotosLoja([b.fotoId]).then(([ft]) => {
+    const src = ft?.full || '';
+    guardarBanner(b.fotoId, src);
+    if (!mostrar) return;
+    fotoBanner = src;
+    document.querySelectorAll('.banner-img').forEach((i) => (i.src = src));
+  }).catch(() => {});
+}
 // segunda visita abre na hora: config e catálogo vêm da cópia do aparelho e o fresco chega por trás
 // (assets/cache.js). As duas buscas saem juntas na primeira visita.
+const pConfig = api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) });
+// banner (painel > Loja > Banner): a foto sai assim que a config chega, junto com o catálogo, sem esperar
+// os produtos. Na 2ª visita vem da cópia do aparelho (b13-banner-v1) e pinta na hora.
+pConfig.then((c) => buscarBanner(bannerDe(c))).catch(() => {});
 const [loja, catalogo] = await Promise.all([
-  api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) }),
+  pConfig,
   api.produtos({ cache: true, aoMudar: quandoPronto(trocarProdutos) })
 ]);
 let produtos = catalogo.filter((p) => p.visivel !== false);
@@ -66,6 +99,7 @@ function trocarLoja(nova) {
   Object.keys(loja).forEach((k) => { if (!(k in nova)) delete loja[k]; });
   Object.assign(loja, nova);
   ligarAvisos(nova, true);
+  buscarBanner(bannerDe(nova), false); // banner trocado no painel: já baixa e guarda para a próxima abertura
   if (aba === 'finalizar' || aba === 'pedido') return;
   $('#rodape').innerHTML = rodapeHtml(loja);
   render();
@@ -140,7 +174,7 @@ const ESC = tem('escudos') ? V.escudos : null;
 const BEN = tem('beneficios') ? V.beneficios || {} : null;
 const GAR = tem('garantias') ? V.garantias || {} : null;
 const CUPOMP = tem('cupomProduto') && V.cupomProduto.codigo && V.cupomProduto.pct > 0 ? V.cupomProduto : null;
-const BANNER = tem('banner') && V.banner.fotoId ? V.banner : null;
+const BANNER = bannerDe(loja);
 document.body.classList.toggle('r-cartao', CARTAO);
 document.body.classList.toggle('r-titulos', tem('titulos'));
 document.body.classList.toggle('r-pagina', PAGINA);
@@ -336,11 +370,8 @@ function telaInicio() {
       <div class="camp-txt"><small>${camp.tipo === 'liga' ? esc(camp.valor) : 'Campanha'}</small><b>${esc(camp.titulo || (camp.tipo === 'time' ? `Semana ${camp.valor}` : camp.valor))}</b>${camp.texto ? `<p>${esc(camp.texto)}</p>` : ''}
         <div class="camp-acoes"><i>Ver as peças</i>${camp.cupom ? `<span class="camp-cupom">Cupom <b>${esc(camp.cupom)}</b></span>` : ''}</div></div></a>` : '';
   const linkBanner = BANNER && /^#[\w/%.-]*$/.test(BANNER.link || '') ? BANNER.link : '#comprar';
-  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || '')}" alt=""><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
-  if (BANNER && fotoBanner === null) {
-    fotoBanner = '';
-    api.fotosLoja([BANNER.fotoId]).then(([f]) => { fotoBanner = f?.full || ''; document.querySelectorAll('.banner-img').forEach((i) => (i.src = fotoBanner)); }).catch(() => {});
-  }
+  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || '')}" alt="" fetchpriority="high" decoding="async"><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
+  if (BANNER && fotoBanner === null) buscarBanner(BANNER); // garantia: normalmente já saiu no boot
   // carrossel: banner com foto, campanha e destaques (o slide azul fixo da marca saiu na rodada 6).
   // Sem nenhum slide, não há carrossel nem pontinhos.
   const slides = [
@@ -467,7 +498,6 @@ function beneficiosHtml(dentro) {
 }
 // escudos dos times: carrossel no início. Sem escudo enviado, mostra a sigla.
 let fotosEsc = null;
-let fotoBanner = null;
 function escudoDe(time) {
   const id = ESC?.fotos?.[time];
   const src = (id && fotosEsc?.[id]) || (ESCUDOS[time] && 'assets/escudos/' + ESCUDOS[time]);
