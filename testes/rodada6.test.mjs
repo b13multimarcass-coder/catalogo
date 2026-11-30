@@ -323,7 +323,7 @@ test('vitrine: ligarAvisos grava [] quando a config não tem faixa e esconde o e
 /* ---------- 4. banner ---------- */
 test('banner: busca logo que a config chega (antes de esperar o catálogo), cópia por fotoId e img com prioridade', () => {
   const iConfig = vit.indexOf('const pConfig = api.config(');
-  const iBusca = vit.indexOf('pConfig.then((c) => buscarBanner(bannerDe(c)))');
+  const iBusca = vit.indexOf('pConfig.then((c) => { esq?.config(c?.vendas?.banner); buscarBanner(bannerDe(c)); })');
   const iAwait = vit.indexOf('const [loja, catalogo] = await Promise.all([');
   assert.ok(iConfig > 0 && iConfig < iBusca && iBusca < iAwait, 'a foto sai antes de esperar os produtos');
   assert.ok(vit.indexOf('let fotoBanner = null;') < iConfig, 'estado do banner declarado antes do await (sem TDZ)');
@@ -332,7 +332,7 @@ test('banner: busca logo que a config chega (antes de esperar o catálogo), cóp
   assert.match(vit, /src\.length <= BANNER_MAX\) localStorage\.setItem\(BANNER_KEY, JSON\.stringify\(\{ id, src \}\)\)/);
   assert.match(vit, /if \(!b\) \{ guardarBanner\(\);/, 'banner desligado apaga a cópia');
   assert.match(vit, /buscarBanner\(bannerDe\(nova\), false\);/, 'banner trocado no painel: baixa para a próxima abertura');
-  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
+  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| esq\?\.pintado\(BANNER\.fotoId\) \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
   assert.match(css, /\.slide \{[^}]*aspect-ratio: 5 \/ 4\.6/, 'espaço do slide reservado (sem CLS)');
   assert.doesNotMatch(vit, /assets\/banner|banner\.(jpg|png|webp)/, 'nenhum banner fixo no repositório');
 });

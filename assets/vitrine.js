@@ -27,6 +27,8 @@ const guardarBanner = (id, src) => {
     else localStorage.removeItem(BANNER_KEY);
   } catch { try { localStorage.removeItem(BANNER_KEY); } catch {} }
 };
+// esqueleto do index.html (window.__b13Esq, criado pelo banner-cedo.js): pinta o banner antes de o catálogo chegar
+const esq = globalThis.__b13Esq;
 let fotoBanner = null; // null: ainda não pedida; '': pedida (ou sem foto); texto: a imagem
 let pedidoBanner = '';
 // mostrar = true: é o banner desta abertura (pinta na tela). false: banner novo vindo da config fresca,
@@ -35,17 +37,20 @@ function buscarBanner(b, mostrar = true) {
   if (!b) { guardarBanner(); if (mostrar) fotoBanner = ''; return; } // banner desligado: apaga a cópia
   const salvo = bannerGuardado(b.fotoId);
   if (mostrar && fotoBanner === null) fotoBanner = salvo;
+  if (mostrar && salvo) esq?.foto(b.fotoId, salvo); // pinta no esqueleto (se a config bater), sem esperar o catálogo
   if (salvo || pedidoBanner === b.fotoId) return;
   pedidoBanner = b.fotoId;
   // 1º a versão leve (config/banner, WebP 800 px) que o banner-cedo.js já pediu antes do Firebase carregar;
-  // se não houve busca cedo, a mesma versão leve pelo SDK; se não for deste fotoId ou falhar, a foto grande de sempre
+  // se não houve busca cedo, a mesma versão leve pelo SDK (só se o painel marcou que ela existe: vendas.banner.leve);
+  // se não for deste fotoId ou falhar, a foto grande de sempre
   fotoDoBanner(b.fotoId, {
     cedo: globalThis.__b13Banner,
-    leve: api.banner ? () => api.banner() : null,
+    leve: b.leve && api.banner ? () => api.banner() : null,
     grande: () => api.fotosLoja([b.fotoId]).then(([ft]) => ft)
   }).then((src) => {
     guardarBanner(b.fotoId, src);
     if (!mostrar) return;
+    esq?.foto(b.fotoId, src); // catálogo ainda não chegou: a foto já entra no esqueleto
     fotoBanner = src; // slide ainda não existe: ele já nasce com a foto (render usa fotoBanner)
     document.querySelectorAll('.banner-img').forEach((i) => (i.src = src));
   }).catch(() => {});
@@ -55,7 +60,7 @@ function buscarBanner(b, mostrar = true) {
 const pConfig = api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) });
 // banner (painel > Loja > Banner): a foto sai assim que a config chega, junto com o catálogo, sem esperar
 // os produtos. Na 2ª visita vem da cópia do aparelho (b13-banner-v1) e pinta na hora.
-pConfig.then((c) => buscarBanner(bannerDe(c))).catch(() => {});
+pConfig.then((c) => { esq?.config(c?.vendas?.banner); buscarBanner(bannerDe(c)); }).catch(() => {});
 const [loja, catalogo] = await Promise.all([
   pConfig,
   api.produtos({ cache: true, aoMudar: quandoPronto(trocarProdutos) })
@@ -355,6 +360,8 @@ function render() {
   desenharMenu();
   desenharAbas();
   const tela = $('#tela');
+  // banner já pintado no esqueleto: o slide real entra no lugar dele sem a animação de entrada (não pisca)
+  const doEsq = !!tela.querySelector(':scope > .esq .banner-img');
   if (aba === 'inicio') tela.innerHTML = telaInicio();
   else if (aba === 'comprar') tela.innerHTML = telaComprar();
   else if (aba === 'favoritos') tela.innerHTML = telaFavoritos();
@@ -364,6 +371,7 @@ function render() {
   else if (aba === 'trocas') tela.innerHTML = telaTrocas();
   else tela.innerHTML = telaLoja();
   if (aba === 'inicio') ligarHero();
+  if (doEsq && $('#hero')) $('#hero').style.animation = 'none';
 }
 
 function telaInicio() {
@@ -375,7 +383,7 @@ function telaInicio() {
       <div class="camp-txt"><small>${camp.tipo === 'liga' ? esc(camp.valor) : 'Campanha'}</small><b>${esc(camp.titulo || (camp.tipo === 'time' ? `Semana ${camp.valor}` : camp.valor))}</b>${camp.texto ? `<p>${esc(camp.texto)}</p>` : ''}
         <div class="camp-acoes"><i>Ver as peças</i>${camp.cupom ? `<span class="camp-cupom">Cupom <b>${esc(camp.cupom)}</b></span>` : ''}</div></div></a>` : '';
   const linkBanner = BANNER && /^#[\w/%.-]*$/.test(BANNER.link || '') ? BANNER.link : '#comprar';
-  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || '')}" alt="" fetchpriority="high" decoding="async"><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
+  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || esq?.pintado(BANNER.fotoId) || '')}" alt="" fetchpriority="high" decoding="async"><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
   if (BANNER && fotoBanner === null) buscarBanner(BANNER); // garantia: normalmente já saiu no boot
   // carrossel: banner com foto, campanha e destaques (o slide azul fixo da marca saiu na rodada 6).
   // Sem nenhum slide, não há carrossel nem pontinhos.

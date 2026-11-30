@@ -189,7 +189,7 @@ test('index.html já vem com o esqueleto (logo, banner e 4 cards) dentro de #tel
   const tela = h.match(/<main class="wrap" id="tela">([\s\S]*?)<\/main>/)[1];
   assert.match(tela, /class="esq" role="status"/);
   assert.match(tela, /class="esq-logo"/);
-  assert.match(tela, /class="esq-banner"/);
+  assert.match(tela, /class="slide esq-banner"/);
   assert.equal((tela.match(/class="esq-card"/g) || []).length, 4);
   // some quando a vitrine é desenhada: render() troca o innerHTML de #tela; e o link direto de produto também troca
   assert.match(v, /const tela = \$\('#tela'\);[\s\S]*?tela\.innerHTML = /);

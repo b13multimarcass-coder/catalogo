@@ -527,15 +527,20 @@ body.r-pagina .pers-c { margin-top: 12px; }
 
 /* Rodada 4: esqueleto do carregamento (fica no index.html até os produtos chegarem) */
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.esq { padding: 8px 16px 24px; }
-.esq-logo { display: block; width: 110px; height: auto; margin: 4px auto 14px; }
+.esq { padding: 0 0 24px; }
 .esq-banner, .esq-card i, .esq-card b, .esq-card s { display: block; background: linear-gradient(90deg, #ececec 0%, #f6f6f6 50%, #ececec 100%); background-size: 200% 100%; animation: esq-brilho 1.4s linear infinite; border-radius: 14px; }
-.esq-banner { aspect-ratio: 16 / 10; max-height: 420px; width: 100%; }
-.esq-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 10px; margin-top: 20px; }
+/* banner do esqueleto = 1º slide do carrossel (usa .hero e .slide: mesma largura, proporção, cantos e posição no
+   celular, tablet e computador). O logo fica no meio; a foto do banner (banner-cedo.js) cobre tudo, sem pular nada */
+.esq-hero { overflow: hidden; }
+.esq-banner { border-radius: 6px; }
+.esq-banner .esq-logo { position: absolute; left: 50%; top: 50%; width: 110px; height: auto; transform: translate(-50%, -50%); object-fit: contain; }
+.esq-banner .banner-img { position: absolute; inset: 0; z-index: 1; }
+.esq-banner.com-foto { animation: none; background: #1b1b1b; }
+.esq-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 10px; margin: 20px 16px 0; }
 .esq-card i { aspect-ratio: 1; border-radius: 10px; }
 .esq-card b { height: 14px; width: 85%; margin-top: 10px; border-radius: 6px; }
 .esq-card s { height: 14px; width: 45%; margin-top: 8px; border-radius: 6px; }
-@media (min-width: 720px) { .esq-grid { grid-template-columns: repeat(4, 1fr); } .esq-banner { aspect-ratio: 21 / 8; } }
+@media (min-width: 720px) { .esq-grid { grid-template-columns: repeat(4, 1fr); } }
 @keyframes esq-brilho { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .esq-banner, .esq-card i, .esq-card b, .esq-card s { animation: none; } }
 

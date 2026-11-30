@@ -66,8 +66,132 @@ test('banner-cedo: com a cópia do banner no aparelho, ou a cópia da config sem
   assert.equal(rodarCedo({ guardado: { 'b13-banner-v1': JSON.stringify({ id: 'f1', src: 'data:image/webp;base64,AA' }) } }).chamadas.length, 0);
   assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: {} } }) } }).chamadas.length, 0);
   assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: { banner: { ativo: false, fotoId: 'f1' } } } }) } }).chamadas.length, 0);
-  assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: { banner: { ativo: true, fotoId: 'f1' } } } }) } }).chamadas.length, 1);
+  assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: { banner: { ativo: true, fotoId: 'f1', leve: 5 } } } }) } }).chamadas.length, 1);
   assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': '{quebrado' } }).chamadas.length, 1, 'cópia estragada: busca');
+});
+test('banner-cedo: cópia da config sem versão leve (vendas.banner.leve) não busca: sem 404 antes da migração', () => {
+  const cfg = (b) => ({ 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: { banner: b } } }) });
+  assert.equal(rodarCedo({ guardado: cfg({ ativo: true, fotoId: 'f1' }) }).chamadas.length, 0, 'ainda não otimizado');
+  assert.equal(rodarCedo({ guardado: cfg({ ativo: true, fotoId: 'f1', leve: 5 }) }).chamadas.length, 1, 'otimizado');
+  assert.equal(rodarCedo({ guardado: cfg({ ativo: true, fotoId: 'f1', leve: 5, ate: '2020-01-01' }) }).chamadas.length, 0, 'banner vencido');
+  // cópia do banner de OUTRO fotoId (banner trocado no painel): busca a versão leve do novo
+  assert.equal(rodarCedo({ guardado: { ...cfg({ ativo: true, fotoId: 'f2', leve: 5 }), 'b13-banner-v1': JSON.stringify({ id: 'f1', src: 'data:image/webp;base64,AA' }) } }).chamadas.length, 1);
+  assert.equal(rodarCedo({ guardado: { ...cfg({ ativo: true, fotoId: 'f1', leve: 5 }), 'b13-banner-v1': JSON.stringify({ id: 'f1', src: 'data:image/webp;base64,AA' }) } }).chamadas.length, 0, 'a cópia já é deste banner');
+});
+
+/* ---------- esqueleto: o banner pinta antes do catálogo ---------- */
+// navegador falso com o .esq-banner do index.html (existe = já lido pelo navegador)
+function domFalso({ existe = true } = {}) {
+  const filhos = [], classes = new Set();
+  const esqBanner = { appendChild: (n) => filhos.push(n), classList: { add: (c) => classes.add(c) } };
+  const obs = [];
+  const document = {
+    readyState: 'loading',
+    documentElement: {},
+    querySelector: (s) => (s === '#tela > .esq .esq-banner' && dom.existe ? esqBanner : null),
+    createElement: (t) => ({ tag: t, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }),
+    addEventListener: () => {}
+  };
+  class MutationObserver { constructor(fn) { this.fn = fn; obs.push(this); } observe() {} disconnect() { this.fn = null; } }
+  const dom = { existe, document, MutationObserver, filhos, classes, lerHtml: () => { dom.existe = true; obs.forEach((o) => o.fn && o.fn()); } };
+  return dom;
+}
+function cedoComDom({ host = 'b13multimarcas.com.br', guardado = {}, fetch, dom = domFalso() } = {}) {
+  const ctx = { location: { hostname: host }, localStorage: { getItem: (k) => (k in guardado ? guardado[k] : null) }, JSON, Number, Date, String, document: dom.document, MutationObserver: dom.MutationObserver };
+  ctx.window = ctx;
+  ctx.fetch = fetch || (() => Promise.resolve({ ok: false }));
+  vm.runInNewContext(cedo, ctx);
+  return { ctx, dom, pintou: () => dom.filhos.filter((n) => n.className === 'banner-img') };
+}
+const copiaCfg = (b) => JSON.stringify({ em: 1, d: { vendas: { banner: b } } });
+const copiaFoto = (id, src = 'data:image/webp;base64,COPIA') => JSON.stringify({ id, src });
+const docBanner = (fotoId, img = 'data:image/webp;base64,LEVE') => ({ ok: true, json: () => Promise.resolve({ fields: { img: { stringValue: img }, fotoId: { stringValue: fotoId } } }) });
+test('esqueleto: 2ª visita pinta a cópia na hora quando a config do aparelho tem banner ligado com o mesmo fotoId', () => {
+  const r = cedoComDom({ guardado: { 'b13-cfg-v1': copiaCfg({ ativo: true, fotoId: 'f1' }), 'b13-banner-v1': copiaFoto('f1') } });
+  const [img] = r.pintou();
+  assert.ok(img, 'pintou');
+  assert.equal(img.src, 'data:image/webp;base64,COPIA');
+  assert.equal(img.attrs.fetchpriority, 'high');
+  assert.equal(img.decoding, 'async');
+  assert.equal(img.alt, '');
+  assert.ok(r.dom.classes.has('com-foto'));
+  assert.equal(r.ctx.__b13Esq.pintado('f1'), 'data:image/webp;base64,COPIA', 'o slide real reaproveita o mesmo src');
+  assert.equal(r.ctx.__b13Esq.pintado('f2'), '');
+});
+test('esqueleto: fotoId diferente, banner desligado, vencido ou sem foto não pinta nada', () => {
+  const casos = [
+    { ativo: true, fotoId: 'f2' },
+    { ativo: false, fotoId: 'f1' },
+    { ativo: true, fotoId: 'f1', ate: '2020-01-01' },
+    { ativo: true, fotoId: '' },
+    {}
+  ];
+  for (const b of casos) {
+    const r = cedoComDom({ guardado: { 'b13-cfg-v1': copiaCfg(b), 'b13-banner-v1': copiaFoto('f1') } });
+    assert.equal(r.pintou().length, 0, JSON.stringify(b));
+  }
+  // 1ª visita: config que chega desligada (vitrine.js) também não pinta, mesmo com a foto leve pronta
+  const r = cedoComDom({ fetch: () => Promise.resolve(docBanner('f1')) });
+  r.ctx.__b13Esq.foto('f1', 'data:image/webp;base64,LEVE');
+  r.ctx.__b13Esq.config({ ativo: false, fotoId: 'f1' });
+  assert.equal(r.pintou().length, 0);
+  // foto que não é imagem não entra
+  const r2 = cedoComDom({ guardado: { 'b13-cfg-v1': copiaCfg({ ativo: true, fotoId: 'f1' }) } });
+  r2.ctx.__b13Esq.foto('f1', 'javascript:alert(1)');
+  assert.equal(r2.pintou().length, 0);
+});
+test('esqueleto: 1ª visita pinta quando chegam a foto leve (config/banner) e a config, sem esperar o catálogo', async () => {
+  const r = cedoComDom({ fetch: () => Promise.resolve(docBanner('f1')) });
+  await r.ctx.__b13Banner;
+  assert.equal(r.pintou().length, 0, 'sem a config ainda não pinta');
+  r.ctx.__b13Esq.config({ ativo: true, fotoId: 'f1', leve: 5 }); // o que o vitrine.js chama quando pConfig chega
+  assert.equal(r.pintou().length, 1);
+  assert.equal(r.pintou()[0].src, 'data:image/webp;base64,LEVE');
+  // ordem inversa: config primeiro, foto depois
+  const r2 = cedoComDom({ fetch: () => Promise.resolve(docBanner('f1')) });
+  r2.ctx.__b13Esq.config({ ativo: true, fotoId: 'f1' });
+  assert.equal(r2.pintou().length, 0);
+  await r2.ctx.__b13Banner;
+  assert.equal(r2.pintou().length, 1);
+  // config/banner de outro fotoId (banner trocado e ainda não otimizado): não pinta
+  const r3 = cedoComDom({ fetch: () => Promise.resolve(docBanner('f0')) });
+  await r3.ctx.__b13Banner;
+  r3.ctx.__b13Esq.config({ ativo: true, fotoId: 'f1' });
+  assert.equal(r3.pintou().length, 0);
+});
+test('esqueleto: se o HTML do esqueleto ainda não foi lido, pinta assim que ele aparece (e só uma vez)', () => {
+  const dom = domFalso({ existe: false });
+  const r = cedoComDom({ dom, guardado: { 'b13-cfg-v1': copiaCfg({ ativo: true, fotoId: 'f1' }), 'b13-banner-v1': copiaFoto('f1') } });
+  assert.equal(r.pintou().length, 0);
+  dom.lerHtml();
+  assert.equal(r.pintou().length, 1);
+  r.ctx.__b13Esq.foto('f1', 'data:image/webp;base64,OUTRA');
+  r.ctx.__b13Esq.config({ ativo: true, fotoId: 'f1' });
+  assert.equal(r.pintou().length, 1, 'não pinta de novo');
+});
+test('esqueleto: vitrine avisa a config logo que ela chega (antes do Promise.all do catálogo) e passa a foto que baixou', () => {
+  const iCfg = vit.indexOf('esq?.config(c?.vendas?.banner)'), iAll = vit.indexOf('const [loja, catalogo] = await Promise.all([');
+  assert.ok(iCfg > 0 && iCfg < iAll, 'não espera o catálogo');
+  assert.ok(vit.indexOf('const esq = globalThis.__b13Esq;') < iCfg);
+  const f = trecho(vit, 'buscarBanner');
+  assert.match(f, /if \(mostrar && salvo\) esq\?\.foto\(b\.fotoId, salvo\);/);
+  assert.match(f, /if \(!mostrar\) return;\s*esq\?\.foto\(b\.fotoId, src\);/, 'banner novo para a próxima abertura não pinta');
+  // troca do esqueleto pelo slide real: mesmo src e sem a animação de entrada (não pisca)
+  const r = trecho(vit, 'render');
+  assert.match(r, /const doEsq = !!tela\.querySelector\(':scope > \.esq \.banner-img'\);[\s\S]*tela\.innerHTML = telaInicio\(\)/);
+  assert.match(r, /if \(doEsq && \$\('#hero'\)\) \$\('#hero'\)\.style\.animation = 'none';/);
+});
+test('esqueleto: .esq-banner tem o layout do 1º slide (.hero .slide) no celular e no computador', () => {
+  const tela = idx.match(/<main class="wrap" id="tela">([\s\S]*?)<\/main>/)[1];
+  assert.match(tela, /<div class="hero esq-hero" aria-hidden="true"><div class="slide esq-banner"><img class="esq-logo"[^>]*><\/div><\/div>/);
+  const css = ler('assets/vitrine.css');
+  const esqCss = css.slice(css.indexOf('/* Rodada 4: esqueleto'));
+  // nada no esqueleto muda largura, proporção, padding ou margem do .hero/.slide
+  assert.doesNotMatch(esqCss, /\.esq-banner \{[^}]*(aspect-ratio|width|max-height|flex|margin|padding)/);
+  assert.doesNotMatch(esqCss, /\.esq-hero \{[^}]*(padding|margin|gap)/);
+  assert.match(esqCss, /\.esq \{ padding: 0 0 24px; \}/, 'sem padding em volta: o .hero fica no mesmo lugar do slide real');
+  assert.match(esqCss, /\.esq-banner \.banner-img \{ position: absolute; inset: 0;/);
+  assert.match(esqCss, /\.esq-banner \.esq-logo \{ position: absolute;/, 'o logo fica dentro do banner e não empurra nada');
 });
 test('banner-cedo: lê os campos do documento; 404 ou erro de rede viram null', async () => {
   const doc = { fields: { img: { stringValue: 'data:image/webp;base64,LEVE' }, fotoId: { stringValue: 'f9' }, v: { integerValue: '1764460000000' }, w: { integerValue: '640' }, h: { integerValue: '800' } } };
@@ -121,13 +245,13 @@ test('vitrine: buscarBanner usa a cópia do aparelho, depois __b13Banner / confi
   const iCopia = f.indexOf('bannerGuardado(b.fotoId)'), iLeve = f.indexOf('fotoDoBanner(b.fotoId');
   assert.ok(iCopia > 0 && iLeve > iCopia, 'cópia do aparelho primeiro');
   assert.match(f, /cedo: globalThis\.__b13Banner/);
-  assert.match(f, /leve: api\.banner \? \(\) => api\.banner\(\) : null/);
+  assert.match(f, /leve: b\.leve && api\.banner \? \(\) => api\.banner\(\) : null/, 'pelo SDK só se o painel marcou a versão leve');
   assert.match(f, /grande: \(\) => api\.fotosLoja\(\[b\.fotoId\]\)/);
   assert.match(f, /guardarBanner\(b\.fotoId, src\)/);
   assert.match(f, /fotoBanner = src;/, 'slide criado depois já nasce com a foto');
   assert.match(f, /querySelectorAll\('\.banner-img'\)\.forEach\(\(i\) => \(i\.src = src\)\)/, 'slide que já existe é pintado na hora');
   // o <img> do banner continua igual (prioridade alta, sem CLS)
-  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
+  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| esq\?\.pintado\(BANNER\.fotoId\) \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
 });
 
 /* ---------- navegador falso: canvas que gera (ou não) WebP ---------- */
@@ -214,7 +338,7 @@ test('demonstração: o mesmo fluxo do banner leve guardado no localStorage', as
 test('painel: subir foto do banner grava fotos/{id} como antes e também config/banner com o mesmo fotoId', () => {
   const ini = adm.indexOf("// escudo de um time e foto do banner: salvam na hora");
   const h = adm.slice(ini, adm.indexOf('$(\'#rCep\')', ini));
-  const iFoto = h.indexOf('api.salvarFotoLoja({ full, thumb })'), iLeve = h.indexOf('bannerLeve(f)'), iCfg = h.indexOf('api.salvarBanner({ img: leve.img, fotoId: id, v: Date.now(), w: leve.w, h: leve.h })'), iVendas = h.indexOf('await salvarVendas(');
+  const iFoto = h.indexOf('api.salvarFotoLoja({ full, thumb })'), iLeve = h.indexOf('bannerLeve(f)'), iCfg = h.indexOf('api.salvarBanner({ img: leve.img, fotoId: id, v, w: leve.w, h: leve.h })'), iVendas = h.indexOf('await salvarVendas(');
   assert.ok(iFoto > 0 && iLeve > iFoto && iCfg > iLeve && iVendas > iCfg, 'foto de sempre → leve → config/banner → config/loja');
   assert.match(h, /comprimir\(f, 1200, 0\.74\), comprimir\(f, 500, 0\.72\)/, 'foto grande e miniatura continuam');
   assert.match(h, /if \(!leve\.webp\) aviso = ' ' \+ AVISO_JPEG_BANNER/);
@@ -224,6 +348,14 @@ test('painel: tirar a foto do banner apaga config/banner', () => {
   const t = adm.slice(adm.indexOf("if (a === 'tirarBanner')"), adm.indexOf("if (a === 'copiarLeads')"));
   assert.match(t, /api\.apagarBanner\(\)/);
   assert.match(t, /fotoId: ''/);
+  assert.match(t, /delete vd\.banner\.leve;/, 'sem foto, a vitrine não busca a versão leve');
+});
+test('painel: marca vendas.banner.leve só quando config/banner foi gravado; salvar a aba Loja não perde a marca', () => {
+  const ini = adm.indexOf("// escudo de um time e foto do banner: salvam na hora");
+  const h = adm.slice(ini, adm.indexOf('$(\'#rCep\')', ini));
+  assert.ok(h.indexOf('leveV = v;') > h.indexOf('await api.salvarBanner('), 'só depois de gravar config/banner');
+  assert.match(h, /if \(leveV\) vd\.banner\.leve = leveV; else delete vd\.banner\.leve;/);
+  assert.match(adm, /fotoId: vendas\.banner\?\.fotoId \|\| '', \.\.\.\(vendas\.banner\?\.leve \? \{ leve: vendas\.banner\.leve \} : \{\}\)/);
 });
 
 /* ---------- painel: "Banner mais rápido" (migração por botão) ---------- */
@@ -244,6 +376,7 @@ function painelBanner({ fotoId = 'f1', full = 'data:image/jpeg;base64,' + 'A'.re
   const deps = {
     S, api, esc, ico, tamTxt, eJpeg: data.eJpeg, AVISO_JPEG_BANNER: data.AVISO_JPEG_BANNER,
     $: (s) => (s === '#bannerRapido' ? el : null),
+    salvarVendas: async (mudar) => { const vendas = { ...S.loja.vendas }; mudar(vendas); log.push(['salvarConfig', vendas]); S.loja.vendas = vendas; },
     comPrazo: (p) => p, msgErro: (e) => 'erro: ' + e.message,
     bannerLeve: async () => ({ img: (webp ? 'data:image/webp;base64,' : 'data:image/jpeg;base64,') + 'B'.repeat(70000), w: 640, h: 800, webp }),
     baixarJson: (nome, dados) => baixados.push({ nome, dados })
@@ -277,12 +410,13 @@ test('Banner mais rápido: otimizar grava só config/banner (WebP) e não apaga 
   const p = painelBanner({ copia: true });
   await p.otimizarBanner('bannerOtimizar');
   const nomes = p.log.map((x) => x[0]);
-  assert.deepEqual(nomes, ['fotosLoja', 'salvarBanner']);
+  assert.deepEqual(nomes, ['fotosLoja', 'salvarBanner', 'salvarConfig'], 'config/banner e depois a marca leve em config/loja');
   const b = p.log[1][1];
   assert.equal(b.fotoId, 'f1');
   assert.match(b.img, /^data:image\/webp/);
   assert.deepEqual([b.w, b.h], [640, 800]);
   assert.equal(typeof b.v, 'number');
+  assert.deepEqual(p.log[2][1].banner, { ativo: true, fotoId: 'f1', titulo: 'Nova coleção', leve: b.v }, 'só acrescenta leve; o resto do banner fica igual');
   assert.match(p.S.bannerMsg, /^Pronto: o banner agora tem 68 KB \(antes 311 KB\)\. A foto original continua guardada\./);
   assert.match(p.html(), /Banner otimizado: 68 KB em WebP/);
   assert.equal(p.S.otimizandoBanner, false);

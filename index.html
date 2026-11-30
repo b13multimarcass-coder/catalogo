@@ -59,8 +59,9 @@
   <h1 class="sr">B13 Multimarcas</h1>
   <div class="esq" role="status">
     <span class="sr">Carregando o catálogo…</span>
-    <img class="esq-logo" src="assets/marca/logo-azul.png" alt="" width="110" height="72">
-    <div class="esq-banner" aria-hidden="true"></div>
+    <!-- mesmo tamanho e lugar do 1º slide do carrossel (.hero .slide): a foto do banner entra aqui antes do catálogo
+         (assets/banner-cedo.js) e o slide real nasce por cima sem pular nada -->
+    <div class="hero esq-hero" aria-hidden="true"><div class="slide esq-banner"><img class="esq-logo" src="assets/marca/logo-azul.png" alt="" width="110" height="72"></div></div>
     <div class="esq-grid" aria-hidden="true">
       <div class="esq-card"><i></i><b></b><s></s></div>
       <div class="esq-card"><i></i><b></b><s></s></div>
