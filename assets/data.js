@@ -2,15 +2,25 @@
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
 import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129j';
-import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js?v=20261129j';
 import { cepNaLista } from './cep.js?v=20261129j';
 import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261129j';
 
-export const modo = FB_CFG && FB_HOSTS.includes(location.hostname) ? 'firebase' : 'demo';
+// Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
+// projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
+// Nunca fala com o banco de produção.
+export const EMULADOR = (() => {
+  try {
+    if (!['localhost', '127.0.0.1'].includes(location.hostname)) return false;
+    if (new URLSearchParams(location.search).has('emulador')) sessionStorage.setItem('b13-emulador', '1');
+    return sessionStorage.getItem('b13-emulador') === '1';
+  } catch { return false; }
+})();
+export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname)) ? 'firebase' : 'demo';
 
 let api;
 export async function abrir() {
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi();
+  // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261129j'));
   return api;
 }
 
@@ -35,7 +45,7 @@ function ajustesDoCadastro(antes, depois, produtoId, nome, custo) {
 }
 
 /* ---------------- modo demonstração ---------------- */
-function demoApi() {
+function demoApi({ seedDemo, pedidosDemo, rastreioDemo }) {
   const KEY = 'b13-demo-v1';
   let s;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch { s = null; }
@@ -160,14 +170,18 @@ export async function capaDoCadastro(antes, fotos, gerar = capaDe, agora = Date.
 async function firebaseApi() {
   const V = '10.12.2';
   const base = `https://www.gstatic.com/firebasejs/${V}/`;
-  const [A, U, F] = await Promise.all([
-    import(base + 'firebase-app.js'),
-    import(base + 'firebase-auth.js'),
-    import(base + 'firebase-firestore.js')
-  ]);
-  const app = A.initializeApp(FB_CFG);
-  const auth = U.getAuth(app);
+  // a vitrine só precisa do app e do Firestore. O login (firebase-auth.js, ~100 KB) desce só quando alguém
+  // chama onAuth/entrar/entrarGoogle/sair/token (painel e etiqueta). O Firestore passa a usar o login
+  // assim que o Auth é registrado no mesmo app.
+  const [A, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js')]);
+  const app = A.initializeApp(EMULADOR ? { ...FB_CFG, projectId: 'demo-b13' } : FB_CFG);
   const db = F.getFirestore(app);
+  if (EMULADOR) F.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  let U, auth, carregandoAuth;
+  const comAuth = () => (carregandoAuth ||= import(base + 'firebase-auth.js').then((m) => {
+    U = m; auth = U.getAuth(app);
+    if (EMULADOR) U.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  }));
   const { doc, collection, getDoc, getDocs, setDoc, deleteDoc, writeBatch, runTransaction, increment, query, where } = F;
 
   const lista = async (nome) => (await getDocs(collection(db, nome))).docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -197,10 +211,10 @@ async function firebaseApi() {
       try { await setDoc(doc(db, 'stats', id), { [campo]: increment(1) }, { merge: true }); } catch {}
     },
 
-    onAuth(cb) { U.onAuthStateChanged(auth, cb); },
-    entrar(email, senha) { return U.signInWithEmailAndPassword(auth, email, senha); },
-    entrarGoogle() { return U.signInWithPopup(auth, new U.GoogleAuthProvider()); },
-    sair() { return U.signOut(auth); },
+    onAuth(cb) { comAuth().then(() => U.onAuthStateChanged(auth, cb)); },
+    async entrar(email, senha) { await comAuth(); return U.signInWithEmailAndPassword(auth, email, senha); },
+    async entrarGoogle() { await comAuth(); return U.signInWithPopup(auth, new U.GoogleAuthProvider()); },
+    async sair() { await comAuth(); return U.signOut(auth); },
 
     async privados() { return mapa('priv'); },
     async stats() { return mapa('stats'); },
@@ -269,7 +283,7 @@ async function firebaseApi() {
     async salvarCupom(c) { await setDoc(doc(db, 'cupons', c.codigo), { pct: c.pct, ativo: c.ativo !== false, criadoEm: c.criadoEm || Date.now() }); },
     async excluirCupom(codigo) { await deleteDoc(doc(db, 'cupons', codigo)); },
     async salvarRemetente(r) { await setDoc(doc(db, 'interno', 'remetente'), r); },
-    async token() { return auth.currentUser?.getIdToken(); },
+    async token() { await comAuth(); await auth.authStateReady(); return auth.currentUser?.getIdToken(); },
     // rastreio do site (regras: só soma +1, no máximo 4 contadores por vez)
     async somar(chaves) {
       try { await setDoc(doc(db, 'dias', diaDe()), Object.fromEntries(chaves.slice(0, 4).map((k) => [k, increment(1)])), { merge: true }); } catch {}

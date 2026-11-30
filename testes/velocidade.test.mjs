@@ -205,6 +205,50 @@ test('vitrine: usa a cópia para config e catálogo; no pagamento só atualiza o
   assert.doesNotMatch(ler('assets/admin.js'), /cache: true/, 'o painel sempre lê do banco');
 });
 
+/* ---------- item 4: cascata de scripts mais curta ---------- */
+test('index.html: preconnect do Firebase e modulepreload com a mesma versão dos imports', () => {
+  const h = ler('index.html');
+  const v = h.match(/assets\/vitrine\.js\?v=(\w+)/)[1];
+  assert.match(h, /<link rel="preconnect" href="https:\/\/www\.gstatic\.com" crossorigin>/);
+  assert.match(h, /<link rel="preconnect" href="https:\/\/firestore\.googleapis\.com" crossorigin>/);
+  for (const f of ['data', 'config', 'cep', 'cache', 'capas']) assert.match(h, new RegExp(`<link rel="modulepreload" href="assets/${f}\\.js\\?v=${v}">`), f);
+  for (const f of ['app', 'firestore']) assert.match(h, new RegExp(`modulepreload" href="https://www\\.gstatic\\.com/firebasejs/10\\.12\\.2/firebase-${f}\\.js"`));
+  assert.doesNotMatch(h, /href="[^"]*firebase-auth\.js"/, 'a vitrine não baixa o login');
+  // a versão do modulepreload é a mesma que o vitrine.js/data.js importam (senão o módulo baixa duas vezes)
+  for (const f of ['assets/vitrine.js', 'assets/data.js', 'assets/capas.js']) {
+    for (const m of ler(f).matchAll(/from '\.\/[\w-]+\.js\?v=(\w+)'/g)) assert.equal(m[1], v, f);
+  }
+  assert.match(ler('assets/data.js'), /import\('\.\/seed\.js\?v=(\w+)'\)/);
+  assert.equal(ler('assets/data.js').match(/import\('\.\/seed\.js\?v=(\w+)'\)/)[1], v);
+});
+test('data.js: seed.js só no modo demonstração e firebase-auth só quando o login é usado', () => {
+  const d = ler('assets/data.js');
+  assert.doesNotMatch(d, /^import .*seed\.js/m, 'seed.js não é import estático');
+  const fb = d.slice(d.indexOf('async function firebaseApi'));
+  const ini = fb.slice(0, fb.indexOf('const lista'));
+  assert.doesNotMatch(ini, /import\(base \+ 'firebase-auth\.js'\)\s*[,\]]/, 'auth fora do Promise.all inicial');
+  assert.match(ini, /const comAuth = \(\) => \(carregandoAuth \|\|= import\(base \+ 'firebase-auth\.js'\)/);
+  for (const f of ['onAuth(cb) { comAuth()', 'async entrar(email, senha) { await comAuth()', 'async entrarGoogle() { await comAuth()', 'async sair() { await comAuth()', 'async token() { await comAuth()']) assert.ok(fb.includes(f), f);
+  assert.match(ler('admin.html'), /modulepreload" href="https:\/\/www\.gstatic\.com\/firebasejs\/10\.12\.2\/firebase-auth\.js"/, 'painel pré-carrega o login');
+});
+test('demonstração continua abrindo com os produtos de exemplo (seed carregado sob demanda)', async () => {
+  const guard = new Map();
+  globalThis.localStorage = { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => guard.set(k, String(v)), removeItem: (k) => guard.delete(k) };
+  globalThis.sessionStorage = globalThis.localStorage;
+  const api = await data.abrir();
+  assert.equal(api.modo, 'demo');
+  assert.ok((await api.produtos()).length > 5);
+});
+test('emulador: só em localhost com ?emulador, projeto demo-b13, portas 8080/9099; CSP libera só o 127.0.0.1', () => {
+  const d = ler('assets/data.js');
+  assert.match(d, /\['localhost', '127\.0\.0\.1'\]\.includes\(location\.hostname\)/);
+  assert.match(d, /projectId: 'demo-b13'/);
+  assert.match(d, /connectFirestoreEmulator\(db, '127\.0\.0\.1', 8080\)/);
+  assert.match(d, /connectAuthEmulator\(auth, 'http:\/\/127\.0\.0\.1:9099'/);
+  assert.equal(data.EMULADOR, false);
+  for (const f of ['index.html', 'admin.html', 'privacidade.html']) assert.match(ler(f), /connect-src 'self' https:\/\/\*\.googleapis\.com http:\/\/127\.0\.0\.1:8080 http:\/\/127\.0\.0\.1:9099/, f);
+});
+
 test('regras: capas/{id} público lê e só o lojista grava', () => {
   assert.match(ler('firestore.rules'), /match \/capas\/\{id\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
 });

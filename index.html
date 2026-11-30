@@ -2,8 +2,9 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<!-- CSP: só carrega o que o site usa (Firebase/Google, fontes, Worker de frete/pagamento, ViaCEP, Meta Pixel e Cloudflare Turnstile no checkout). admin.html e privacidade.html usam a mesma lista, sem o Turnstile. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://connect.facebook.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://b13-loja.b13multimarcass.workers.dev https://viacep.com.br https://www.facebook.com https://connect.facebook.net; frame-src https://b13-multimarcas.firebaseapp.com https://accounts.google.com https://www.facebook.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<!-- CSP: só carrega o que o site usa (Firebase/Google, fontes, Worker de frete/pagamento, ViaCEP, Meta Pixel e Cloudflare Turnstile no checkout). admin.html e privacidade.html usam a mesma lista, sem o Turnstile.
+     http://127.0.0.1:8080 e :9099 são o emulador do Firebase no computador de quem testa (?emulador); não saem do aparelho. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://connect.facebook.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:8080 http://127.0.0.1:9099https://b13-loja.b13multimarcass.workers.dev https://viacep.com.br https://www.facebook.com https://connect.facebook.net; frame-src https://b13-multimarcas.firebaseapp.com https://accounts.google.com https://www.facebook.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>B13 Multimarcas | Catálogo</title>
 <meta name="description" content="Camisas de futebol, chuteiras e tênis. Veja o catálogo e peça pelo WhatsApp.">
@@ -18,6 +19,17 @@
 <meta property="og:description" content="Camisas de futebol, chuteiras e tênis. Peça pelo WhatsApp.">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/marca/icone-32.png">
 <link rel="apple-touch-icon" href="assets/marca/icone-180.png">
+<!-- velocidade: abre a conexão com o Firebase e baixa os módulos da vitrine junto com o HTML, sem esperar a cascata
+     vitrine.js → data.js → firebase. O login (firebase-auth.js) não entra: a vitrine não usa. -->
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="modulepreload" href="assets/data.js?v=20261129j">
+<link rel="modulepreload" href="assets/config.js?v=20261129j">
+<link rel="modulepreload" href="assets/cep.js?v=20261129j">
+<link rel="modulepreload" href="assets/cache.js?v=20261129j">
+<link rel="modulepreload" href="assets/capas.js?v=20261129j">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
