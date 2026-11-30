@@ -1512,7 +1512,7 @@ function lerRecursos(v) {
       beneficios: { ativo: on('rcBen'), itens: { prazo: v('rcBenPrazo').slice(0, 50), troca: v('rcBenTroca').slice(0, 50), pix: v('rcBenPix').slice(0, 50), frete: v('rcBenFrete').slice(0, 50) } },
       garantias: { ativo: on('rcGar'), titulo: v('rcGarTit').slice(0, 40), pedidos: v('rcGarPed').slice(0, 20), itens: v('rcGarTxt').split('\n').map((x) => x.trim().slice(0, 70)).filter(Boolean).slice(0, 6) },
       cupomProduto: (() => { const k = S.cupons.find((x) => x.codigo === $('#rcCupomPCod').value); return { ativo: on('rcCupomP'), ate: ate('rcCupomP'), codigo: k?.codigo || '', pct: k?.pct || 0 }; })(),
-      banner: { ativo: on('rcBanner'), ate: ate('rcBanner'), fotoId: vendas.banner?.fotoId || '', titulo: v('rcBanTit').slice(0, 40), botao: v('rcBanBot').slice(0, 24), texto: v('rcBanTxt').slice(0, 80), link: $('#rcBanLink').value }
+      banner: { ativo: on('rcBanner'), ate: ate('rcBanner'), fotoId: vendas.banner?.fotoId || '', ...(vendas.banner?.leve ? { leve: vendas.banner.leve } : {}), titulo: v('rcBanTit').slice(0, 40), botao: v('rcBanBot').slice(0, 24), texto: v('rcBanTxt').slice(0, 80), link: $('#rcBanLink').value }
     }
   };
 }
@@ -1746,8 +1746,11 @@ async function otimizarBanner(acao) {
     }
     // só lê fotos/{fotoId}; grava apenas config/banner
     const leve = await bannerLeve(foto.full);
-    await comPrazo(api.salvarBanner({ img: leve.img, fotoId, v: Date.now(), w: leve.w, h: leve.h }));
+    const v = Date.now();
+    await comPrazo(api.salvarBanner({ img: leve.img, fotoId, v, w: leve.w, h: leve.h }));
     S.bannerLeve = { img: leve.img, fotoId };
+    // marca na config/loja que a versão leve existe: a vitrine passa a buscá-la cedo (antes não busca, para não dar 404)
+    await comPrazo(salvarVendas((vd) => { if (vd.banner?.fotoId === fotoId) vd.banner = { ...vd.banner, leve: v }; }));
     msg(`Pronto: o banner agora tem ${tamTxt(leve.img.length)} (antes ${tamTxt(foto.full.length)}). A foto original continua guardada. Abra o site no celular e confira.${leve.webp ? '' : ' ' + AVISO_JPEG_BANNER}`);
   } catch (e) {
     console.error(e); msg(msgErro(e));
@@ -1814,17 +1817,20 @@ function telaLoja() {
         (S.provaFotos ||= {})[id] = { id, full, thumb };
         // banner: além da foto de sempre (fotos/{id}), a versão leve em config/banner (WebP 800 px) que a vitrine
         // busca antes do Firebase carregar. Se não der, o banner continua com a foto grande.
-        let aviso = '';
+        let aviso = '', leveV = 0;
         if (banner) {
           try {
             const leve = await bannerLeve(f);
-            await api.salvarBanner({ img: leve.img, fotoId: id, v: Date.now(), w: leve.w, h: leve.h });
+            const v = Date.now();
+            await api.salvarBanner({ img: leve.img, fotoId: id, v, w: leve.w, h: leve.h });
+            leveV = v;
             S.bannerLeve = { img: leve.img, fotoId: id };
             if (!leve.webp) aviso = ' ' + AVISO_JPEG_BANNER;
           } catch (e) { console.error(e); S.bannerLeve = null; aviso = ' A versão leve não deu: use "Otimizar banner agora" depois.'; }
         }
         await salvarVendas((vd) => {
-          if (banner) { const velho = vd.banner?.fotoId; vd.banner = { ...(vd.banner || {}), fotoId: id }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
+          // leve: a vitrine só busca config/banner quando ele existe (sem isso, o site não otimizado tomaria 404)
+          if (banner) { const velho = vd.banner?.fotoId; vd.banner = { ...(vd.banner || {}), fotoId: id }; if (leveV) vd.banner.leve = leveV; else delete vd.banner.leve; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
           else { const velho = vd.escudos?.fotos?.[time]; vd.escudos = { ...(vd.escudos || {}), fotos: { ...(vd.escudos?.fotos || {}), [time]: id } }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
         });
         toast(banner ? 'Foto do banner salva.' + aviso : `Escudo do ${time} salvo`, aviso ? 6000 : undefined);
@@ -1928,7 +1934,7 @@ function telaLoja() {
       }
       if (a === 'tirarBanner') {
         const id = S.loja.vendas?.banner?.fotoId;
-        await salvarVendas((vd) => { vd.banner = { ...(vd.banner || {}), fotoId: '' }; });
+        await salvarVendas((vd) => { vd.banner = { ...(vd.banner || {}), fotoId: '' }; delete vd.banner.leve; });
         if (id) api.excluirFotoLoja(id).catch(() => {});
         api.apagarBanner().catch(() => {}); // a versão leve (config/banner) sai junto
         S.bannerLeve = null; desenharBannerRapido();
