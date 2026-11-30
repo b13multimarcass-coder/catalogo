@@ -1,4 +1,4 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico } from './data.js?v=20261129n';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis } from './data.js?v=20261129n';
 import { prepararTurnstile } from './turnstile.js?v=20261129n';
 import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129n';
 import { criarRastreio } from './rastreio.js?v=20261129n';
@@ -684,7 +684,18 @@ const precoLinha = (i) => precoComPers(precoAtual(porId(i.id)), PERS, i);
 const persTxt = (pe) => [pe.nome, pe.numero, pe.patch && `patch ${pe.patch}`].filter(Boolean).join(' ');
 const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i, k) => ({ preco: precoLinha(i), qtd: i.qtd, categoria: porId(i.id).categoria, idx: k })), ck.cupom, metodo);
 const subtotalSacola = () => contaSacola().bruto;
-const detalheFrete = (o) => (o.tipo === 'transportadora' ? `${o.empresa ? o.empresa + ' · ' : ''}${o.prazo ? `até ${o.prazo} ${o.prazo === 1 ? 'dia útil' : 'dias úteis'}` : ''}` : o.detalhe || '');
+// transportadora: o nome já diz a empresa (nomeFrete); o detalhe é só o prazo
+const detalheFrete = (o) => (o.tipo === 'transportadora' ? (o.prazo ? `até ${o.prazo} ${Number(o.prazo) === 1 ? 'dia útil' : 'dias úteis'}` : '') : o.detalhe || '');
+// opções de frete: retirada, entrega local e 3 transportadoras à mostra; o resto atrás de "Ver mais opções (N)"
+function opcoesFreteHtml() {
+  const { visiveis, resto } = fretesVisiveis(ck.opcoes, ck.freteId);
+  const op = (o) => `
+          <label class="op ${o.id === ck.freteId ? 'on' : ''}"><input type="radio" name="frete" value="${esc(o.id)}" ${o.id === ck.freteId ? 'checked' : ''}>
+            <span class="m"><b>${esc(nomeFrete(o))}</b><small>${esc(detalheFrete(o))}</small></span><span class="v">${o.preco ? brl(o.preco) : 'Grátis'}</span></label>`;
+  const lista = ck.verMaisFrete ? [...visiveis, ...resto].sort((a, b) => ck.opcoes.indexOf(a) - ck.opcoes.indexOf(b)) : visiveis;
+  return `<div class="opcoes" id="fretesOp">${lista.map(op).join('')}</div>${resto.length
+    ? `<button type="button" class="lnk-mais" data-maisfrete aria-expanded="${!!ck.verMaisFrete}" aria-controls="fretesOp">${ck.verMaisFrete ? 'Ver menos opções' : `Ver mais opções (${resto.length})`}</button>` : ''}`;
+}
 
 // % do Pix no checkout: 0 quando o Worker avisa que a InfinitePay não pode dar o desconto só no Pix
 // (sem a chave de API ele cobra o preço de cartão). Sem resposta do Worker (demonstração) vale o do painel.
@@ -710,9 +721,7 @@ function telaFinalizar() {
         <a class="lnk-p" href="https://buscacepinter.correios.com.br/app/endereco/index.php" target="_blank" rel="noopener">Não sei meu CEP</a>
         ${ck.carregando ? '<p class="muted" style="padding:14px 0">Calculando o frete…</p>' : ''}
         ${ck.erro ? `<p class="erro-ck">${esc(ck.erro)}</p>` : ''}
-        ${ck.opcoes && !ck.carregando ? `<div class="opcoes">${ck.opcoes.map((o) => `
-          <label class="op ${o.id === ck.freteId ? 'on' : ''}"><input type="radio" name="frete" value="${esc(o.id)}" ${o.id === ck.freteId ? 'checked' : ''}>
-            <span class="m"><b>${esc(o.nome)}</b><small>${esc(detalheFrete(o))}</small></span><span class="v">${o.preco ? brl(o.preco) : 'Grátis'}</span></label>`).join('')}</div>
+        ${ck.opcoes && !ck.carregando ? `${opcoesFreteHtml()}
           ${ck.simulado ? '<p class="muted" style="font-size:13px;margin-top:8px">Valores simulados (modo demonstração).</p>' : ''}` : ''}
       </section>
       <section class="passo"><h2><b>2</b> Seus dados</h2>
@@ -776,6 +785,7 @@ async function cotarFrete() {
     // Worker sem a chave da InfinitePay: não oferece Pix com desconto (o link sai a preço de cartão)
     ck.pixNoCheckout = r.pixNoCheckout === false ? false : undefined;
     // CEP novo (ou escolha que não existe mais): marca a entrega local, ou a transportadora mais barata (assets/data.js)
+    if (ck.freteCep !== cep) ck.verMaisFrete = false; // CEP novo: lista curta de novo
     if (!freteEscolhido() || ck.freteCep !== cep) ck.freteId = freteInicial(r.opcoes);
     ck.freteCep = cep;
   } catch (e) { cacheFrete.delete(chave); ck.erro = e.message; ck.opcoes = null; }
@@ -906,6 +916,7 @@ $('#tela').addEventListener('click', (e) => {
   if ('esvaziar' in d) { sacola = []; salvarSacola(); return render(); }
   if ('pedir' in d) return pedirSacola();
   if ('cotar' in d) return cotarFrete();
+  if ('maisfrete' in d) { ck.verMaisFrete = !ck.verMaisFrete; render(); return $('[data-maisfrete]')?.focus(); }
   if ('pagar' in d) return pagarAgora(b);
   if ('whatsfin' in d) return pedirSacola(true);
   if ('cupom' in d) return aplicarCupom(b);
@@ -934,7 +945,7 @@ function pedirSacola(comEntrega) {
   const op = comEntrega && ck.opcoes?.find((o) => o.id === ck.freteId);
   if (op) {
     total += op.preco;
-    txt += `\n\nEntrega: ${op.nome}${op.empresa ? ' (' + op.empresa + ')' : ''} · ${op.preco ? brl(op.preco) : 'grátis'}`;
+    txt += `\n\nEntrega: ${nomeFrete(op)} · ${op.preco ? brl(op.preco) : 'grátis'}`;
     if (op.tipo !== 'retirada' && ck.rua) txt += `\n${ck.rua}, ${ck.numero}${ck.complemento ? ' ' + ck.complemento : ''} · ${ck.bairro} · ${ck.cidade}/${ck.uf} · CEP ${ck.cep}`;
   }
   if (comEntrega && ck.nome) txt += `\nNome: ${ck.nome}`;

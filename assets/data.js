@@ -370,6 +370,42 @@ export function freteInicial(opcoes) {
   const transp = l.filter((o) => o.tipo === 'transportadora').sort((a, b) => (Number(a.preco) || 0) - (Number(b.preco) || 0));
   return (transp[0] || l.find((o) => o.tipo === 'retirada') || l[0]).id;
 }
+// Nome da opção de frete na tela. Transportadora: "Empresa · serviço", sem o ponto que o Melhor Envio põe no
+// começo de alguns serviços (".Package" → "Jadlog · Package"). Não inventa serviço: só limpa o que veio.
+export function nomeFrete(o) {
+  if (!o) return '';
+  const serv = String(o.nome || '').trim();
+  if (o.tipo !== 'transportadora') return serv;
+  const limpo = serv.replace(/^[.\s]+/, '');
+  const emp = String(o.empresa || '').trim();
+  if (!emp) return limpo;
+  if (!limpo || limpo.toLowerCase() === emp.toLowerCase()) return emp;
+  return `${emp} · ${limpo}`;
+}
+// Quais opções de frete aparecem logo e quais ficam atrás de "Ver mais opções".
+// Sempre à mostra: retirada e entrega local. Das transportadoras, 3: a mais barata, a mais rápida
+// (empate no prazo: a mais barata) e uma dos Correios (PAC/SEDEX) se ainda não estiver; sem repetir.
+// Se essas coincidirem, completa até 3 com as próximas mais baratas.
+// A marcada (freteId) fica sempre à mostra. A ordem da lista original é mantida nos dois grupos.
+export function fretesVisiveis(opcoes, freteId = '') {
+  const l = Array.isArray(opcoes) ? opcoes.filter(Boolean) : [];
+  const transp = l.filter((o) => o.tipo === 'transportadora');
+  const preco = (o) => (Number.isFinite(Number(o.preco)) ? Number(o.preco) : Infinity);
+  const prazo = (o) => (Number(o.prazo) > 0 ? Number(o.prazo) : Infinity);
+  const menor = (lista, cmp) => lista.reduce((m, o) => (!m || cmp(o, m) < 0 ? o : m), null);
+  const ids = new Set();
+  const barata = menor(transp, (a, b) => preco(a) - preco(b));
+  const rapida = menor(transp, (a, b) => prazo(a) - prazo(b) || preco(a) - preco(b));
+  if (barata) ids.add(barata.id);
+  if (rapida) ids.add(rapida.id);
+  const correios = transp.filter((o) => /correios/i.test(o.empresa || '') || /^\.?\s*(pac|sedex)\b/i.test(o.nome || ''));
+  if (correios.length && !correios.some((o) => ids.has(o.id))) ids.add(menor(correios, (a, b) => preco(a) - preco(b)).id);
+  // a mais barata já é a mais rápida (ou não há Correios): completa até 3 com as próximas mais baratas
+  [...transp].sort((a, b) => preco(a) - preco(b)).forEach((o) => { if (ids.size < 3) ids.add(o.id); });
+  if (freteId && transp.some((o) => o.id === freteId)) ids.add(freteId);
+  const ve = (o) => o.tipo !== 'transportadora' || ids.has(o.id);
+  return { visiveis: l.filter(ve), resto: l.filter((o) => !ve(o)) };
+}
 // CPF do cliente vai na etiqueta. Mesma regra em servidor/worker.js.
 export function cpfValido(c) {
   c = soDigitos(c);

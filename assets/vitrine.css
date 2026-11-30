@@ -189,6 +189,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .op .m { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .op .m small { color: var(--tx2); font-size: 13px; }
 .op .v { font-weight: 600; white-space: nowrap; }
+.lnk-mais { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .cmp { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; color: var(--tx2); }
 /* width:100% + min-width:0: no celular (360–390 px) Número e UF não vazam da caixa */
 .cmp { min-width: 0; }
