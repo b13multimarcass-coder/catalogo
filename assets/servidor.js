@@ -1,6 +1,6 @@
 // Frete e pagamento: fala com o servidor (servidor/worker.js) ou simula tudo no modo demonstração.
 import { SERVIDOR_URL } from './config.js?v=20261129m';
-import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS } from './data.js?v=20261129m';
+import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS, varDe } from './data.js?v=20261129m';
 import { tokenTurnstile } from './turnstile.js?v=20261129m';
 
 export const real = !!SERVIDOR_URL && modo === 'firebase';
@@ -98,7 +98,7 @@ export function criar(api, loja, produtos) {
         const priv = await api.privados();
         const faltas = [];
         for (const i of p.itens) {
-          const v = (await api.produtos()).find((x) => x.id === i.id)?.variacoes.find((x) => x.tam === i.tam);
+          const v = varDe((await api.produtos()).find((x) => x.id === i.id), i.tam, i.modelo);
           const baixa = Math.min(i.qtd, Math.max(0, v?.qtd || 0));
           if (baixa < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixa} de ${i.qtd}`);
           if (baixa) await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: baixa, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });

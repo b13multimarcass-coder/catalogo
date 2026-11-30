@@ -1,4 +1,4 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial } from './data.js?v=20261129m';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar } from './data.js?v=20261129m';
 import { prepararTurnstile } from './turnstile.js?v=20261129m';
 import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129m';
 import { criarRastreio } from './rastreio.js?v=20261129m';
@@ -83,7 +83,6 @@ const salvarSacola = (novo) => {
   gravar('b13-sacola', sacola); desenharAbas(); rs.sacola(sacola, novo);
   const b = document.getElementById('pgSacN'); if (b) { b.textContent = nSacola(); b.hidden = !nSacola(); }
 };
-const estoqueDe = (p, tam) => (p.esgotadoManual ? 0 : p.variacoes.find((v) => v.tam === tam)?.qtd || 0);
 
 document.title = `${loja.nome} | Catálogo`;
 $('#rodape').innerHTML = rodapeHtml(loja); // links, endereço, horário e CNPJ do painel (vazio não aparece)

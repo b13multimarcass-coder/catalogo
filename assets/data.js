@@ -29,18 +29,39 @@ export const totalEstoque = (p) => p.variacoes.reduce((s, v) => s + Math.max(0, 
 export const precoAtual = (p) => (p.promo && p.promo < p.preco ? p.promo : p.preco);
 const sinal = (t) => (t === 'entrada' ? 1 : -1);
 
+/* ---------------- versão da chuteira (Futsal, Society, Campo) ---------------- */
+// Produto: modelos = lista de versões na ordem que o lojista marcou, ex.: ['Futsal', 'Society'].
+// Cada variação pode ter modelo: { tam: '40', qtd: 2, modelo: 'Society' }. Sem modelos (ou lista vazia)
+// o produto é como sempre foi (variações sem modelo). Na tela o rótulo é "Versão".
+// NÃO confundir com o campo versao (Torcedor/Jogador das camisas), que continua igual.
+// Mesma regra em servidor/worker.js (mesmaVar): mude nos dois lugares.
+export const MODELOS_PADRAO = { chuteira: ['Futsal', 'Society', 'Campo'] };
+export const MAX_MODELO = 20; // letras do nome de uma versão
+export const mesmaVar = (v, tam, modelo) => !!v && v.tam === tam && (v.modelo || '') === (modelo || '');
+// versões do produto: só textos preenchidos, sem repetir, na ordem do cadastro
+export const modelosDe = (p) => [...new Set((Array.isArray(p?.modelos) ? p.modelos : []).map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean))];
+export const varDe = (p, tam, modelo) => (p?.variacoes || []).find((v) => mesmaVar(v, tam, modelo));
+export const estoqueDe = (p, tam, modelo) => (p.esgotadoManual ? 0 : Number(varDe(p, tam, modelo)?.qtd) || 0);
+// texto da linha: "Versão Society · Tamanho 40" (sem versão: "Tamanho 40")
+export const rotuloVar = (tam, modelo) => `${modelo ? `Versão ${modelo} · ` : ''}Tamanho ${tam}`;
+
 // Diferença de estoque entre o cadastro antigo e o novo vira movimentação
-function ajustesDoCadastro(antes, depois, produtoId, nome, custo) {
+export function ajustesDoCadastro(antes, depois, produtoId, nome, custo) {
   const movs = [];
-  depois.variacoes.forEach((v) => {
-    const old = antes?.variacoes.find((o) => o.tam === v.tam)?.qtd || 0;
-    const d = v.qtd - old;
-    if (d !== 0)
-      movs.push({
-        produtoId, nome, tam: v.tam, tipo: d > 0 ? 'entrada' : 'saida', qtd: Math.abs(d),
-        preco: 0, custo, data: Date.now(), obs: antes ? 'Ajuste no cadastro' : 'Estoque inicial'
-      });
+  const mov = (v, d) => movs.push({
+    produtoId, nome, tam: v.tam, ...(v.modelo ? { modelo: v.modelo } : {}), tipo: d > 0 ? 'entrada' : 'saida', qtd: Math.abs(d),
+    preco: 0, custo, data: Date.now(), obs: antes ? 'Ajuste no cadastro' : 'Estoque inicial'
   });
+  depois.variacoes.forEach((v) => {
+    const old = antes?.variacoes.find((o) => mesmaVar(o, v.tam, v.modelo))?.qtd || 0;
+    const d = v.qtd - old;
+    if (d !== 0) mov(v, d);
+  });
+  // com versões: tamanho que saiu (ou mudou de versão) com estoque vira saída, para o histórico fechar.
+  // Produto sem versão continua como sempre: tirar um tamanho não lança nada.
+  const comVersao = (x) => !!x?.variacoes?.some((v) => v.modelo);
+  if (antes && (comVersao(antes) || comVersao(depois)))
+    antes.variacoes.forEach((o) => { if (o.qtd > 0 && !depois.variacoes.some((v) => mesmaVar(v, o.tam, o.modelo))) mov(o, -o.qtd); });
   return movs;
 }
 
@@ -65,7 +86,7 @@ function demoApi({ seedDemo, pedidosDemo, rastreioDemo }) {
   function aplicarMov(m) {
     const p = s.produtos[m.produtoId];
     if (!p) return;
-    const v = p.variacoes.find((x) => x.tam === m.tam);
+    const v = p.variacoes.find((x) => mesmaVar(x, m.tam, m.modelo));
     if (v) v.qtd += sinal(m.tipo) * m.qtd;
     if (m.tipo === 'venda') p.vendidos = Math.max(0, (p.vendidos || 0) + m.qtd);
   }
@@ -270,7 +291,7 @@ async function firebaseApi() {
         const snap = await t.get(ref);
         if (snap.exists()) {
           const variacoes = snap.data().variacoes.map((v) =>
-            v.tam === m.tam ? { ...v, qtd: v.qtd + sinal(m.tipo) * m.qtd * (inverter ? -1 : 1) } : v);
+            mesmaVar(v, m.tam, m.modelo) ? { ...v, qtd: v.qtd + sinal(m.tipo) * m.qtd * (inverter ? -1 : 1) } : v);
           const extra = m.tipo === 'venda' ? { vendidos: Math.max(0, (snap.data().vendidos || 0) + m.qtd * (inverter ? -1 : 1)) } : {};
           t.update(ref, { variacoes, ...extra });
         }
