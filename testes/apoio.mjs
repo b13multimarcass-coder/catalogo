@@ -13,7 +13,7 @@ export function bancoFalso() {
   const docs = new Map();
   // meio: o que a InfinitePay "responde" no payment_check; links: corpos enviados ao /links;
   // turnstile: resposta do siteverify; siteverify: o que o servidor mandou para lá
-  const falso = { docs, meio: 'pix', parcelas: 1, links: [], turnstile: { success: true }, siteverify: [] };
+  const falso = { docs, meio: 'pix', parcelas: 1, links: [], turnstile: { success: true }, siteverify: [], me: [], meResposta: null };
   Object.assign(falso, { por: (...a) => por(...a), tratar: (...a) => tratar(...a), ler: (...a) => ler(...a) });
   let relogio = 0, auto = 0;
   const valor = (v) => {
@@ -38,6 +38,20 @@ export function bancoFalso() {
     if (u.hostname === 'api.checkout.infinitepay.io' && u.pathname === '/links') {
       falso.links.push({ corpo: JSON.parse(init.body), headers: init.headers || {} });
       return Response.json({ url: 'https://checkout.infinitepay.io/teste/abc' });
+    }
+    // login do painel FALSO: só o token 'tk-admin' vira a conta 'uid-loja' (o teste cria admins/uid-loja)
+    if (u.hostname === 'identitytoolkit.googleapis.com') {
+      const { idToken } = JSON.parse(init.body || '{}');
+      return Response.json(idToken === 'tk-admin' ? { users: [{ localId: 'uid-loja' }] } : { error: { message: 'INVALID_ID_TOKEN' } }, { status: idToken === 'tk-admin' ? 200 : 400 });
+    }
+    // Melhor Envio FALSO (nunca a API real): guarda cada chamada em falso.me e responde com falso.meResposta
+    // (função (caminho, metodo, corpo) => Response). Sem resposta definida, dá erro 500 para o teste notar.
+    if (u.hostname.endsWith('melhorenvio.com.br')) {
+      const caminho = u.pathname.replace(/^\/api\/v2\/me/, '');
+      const metodo = init.method || 'GET';
+      const corpo = init.body ? JSON.parse(init.body) : null;
+      falso.me.push({ caminho, metodo, corpo, headers: init.headers || {} });
+      return falso.meResposta ? falso.meResposta(caminho, metodo, corpo) : Response.json({ message: 'sem resposta no teste' }, { status: 500 });
     }
     if (u.hostname === 'challenges.cloudflare.com') {
       falso.siteverify.push(Object.fromEntries(new URLSearchParams(String(init.body))));
@@ -72,8 +86,8 @@ export function bancoFalso() {
   return falso;
 }
 
-// opcoes: { env: variáveis extras do Worker, ip: CF-Connecting-IP }
-export const chamar = (caminho, corpo, opcoes = {}) => worker.fetch(new Request('https://worker.teste' + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://loja.teste', ...(opcoes.ip ? { 'CF-Connecting-IP': opcoes.ip } : {}) }, body: JSON.stringify(corpo) }), { ...env, ...(opcoes.env || {}) }, { waitUntil() {} });
+// opcoes: { env: variáveis extras do Worker, ip: CF-Connecting-IP, headers: cabeçalhos extras (ex.: Authorization) }
+export const chamar = (caminho, corpo, opcoes = {}) => worker.fetch(new Request('https://worker.teste' + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://loja.teste', ...(opcoes.ip ? { 'CF-Connecting-IP': opcoes.ip } : {}), ...(opcoes.headers || {}) }, body: JSON.stringify(corpo) }), { ...env, ...(opcoes.env || {}) }, { waitUntil() {} });
 // troca o fetch global pelo falso só durante o teste
 export async function comBanco(fn) {
   const db = bancoFalso();
