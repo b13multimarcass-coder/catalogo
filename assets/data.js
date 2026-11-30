@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129n';
-import { cepNaLista } from './cep.js?v=20261129n';
-import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261129n';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261130a';
+import { cepNaLista } from './cep.js?v=20261130a';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261130a';
 
 // Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
 // projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
@@ -20,7 +20,7 @@ export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname))
 let api;
 export async function abrir() {
   // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261129n'));
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261130a'));
   return api;
 }
 
@@ -42,6 +42,15 @@ export const mesmaVar = (v, tam, modelo) => !!v && v.tam === tam && (v.modelo ||
 export const modelosDe = (p) => [...new Set((Array.isArray(p?.modelos) ? p.modelos : []).map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean))];
 export const varDe = (p, tam, modelo) => (p?.variacoes || []).find((v) => mesmaVar(v, tam, modelo));
 export const estoqueDe = (p, tam, modelo) => (p.esgotadoManual ? 0 : Number(varDe(p, tam, modelo)?.qtd) || 0);
+// tamanho que já vem marcado na página do produto: o único com estoque na versão escolhida (ou no produto
+// sem versão). Produto com versão e nenhuma escolhida, esgotado ou com 2+ tamanhos: '' (o cliente escolhe).
+export function tamUnico(p, modelo = '') {
+  if (!p || p.esgotadoManual) return '';
+  const comMod = modelosDe(p).length > 0;
+  if (comMod && !modelo) return '';
+  const tams = new Set((p.variacoes || []).filter((v) => Number(v.qtd) > 0 && (!comMod || (v.modelo || '') === modelo)).map((v) => v.tam));
+  return tams.size === 1 ? [...tams][0] : '';
+}
 // texto da linha: "Versão Society · Tamanho 40" (sem versão: "Tamanho 40")
 export const rotuloVar = (tam, modelo) => `${modelo ? `Versão ${modelo} · ` : ''}Tamanho ${tam}`;
 
@@ -360,6 +369,51 @@ export function freteInicial(opcoes) {
   if (local) return local.id;
   const transp = l.filter((o) => o.tipo === 'transportadora').sort((a, b) => (Number(a.preco) || 0) - (Number(b.preco) || 0));
   return (transp[0] || l.find((o) => o.tipo === 'retirada') || l[0]).id;
+}
+// Erro da cotação de frete na tela. Sem resposta do Worker (sem internet, Worker fora do ar) o navegador
+// solta "Failed to fetch" / "Load failed" / "NetworkError" em inglês: troca por uma frase em português.
+// Mensagem do próprio servidor (já em português, ex.: CEP não encontrado) passa como veio.
+export const ERRO_FRETE = 'Não conseguimos calcular o frete agora. Tente de novo ou fale com a loja no WhatsApp.';
+export function msgErroFrete(e) {
+  const m = String(e?.message || '').trim();
+  if (!m || e?.name === 'TypeError' || /failed to fetch|load failed|networkerror|network request failed|fetch/i.test(m)) return ERRO_FRETE;
+  return m;
+}
+// Nome da opção de frete na tela. Transportadora: "Empresa · serviço", sem o ponto que o Melhor Envio põe no
+// começo de alguns serviços (".Package" → "Jadlog · Package"). Não inventa serviço: só limpa o que veio.
+export function nomeFrete(o) {
+  if (!o) return '';
+  const serv = String(o.nome || '').trim();
+  if (o.tipo !== 'transportadora') return serv;
+  const limpo = serv.replace(/^[.\s]+/, '');
+  const emp = String(o.empresa || '').trim();
+  if (!emp) return limpo;
+  if (!limpo || limpo.toLowerCase() === emp.toLowerCase()) return emp;
+  return `${emp} · ${limpo}`;
+}
+// Quais opções de frete aparecem logo e quais ficam atrás de "Ver mais opções".
+// Sempre à mostra: retirada e entrega local. Das transportadoras, 3: a mais barata, a mais rápida
+// (empate no prazo: a mais barata) e uma dos Correios (PAC/SEDEX) se ainda não estiver; sem repetir.
+// Se essas coincidirem, completa até 3 com as próximas mais baratas.
+// A marcada (freteId) fica sempre à mostra. A ordem da lista original é mantida nos dois grupos.
+export function fretesVisiveis(opcoes, freteId = '') {
+  const l = Array.isArray(opcoes) ? opcoes.filter(Boolean) : [];
+  const transp = l.filter((o) => o.tipo === 'transportadora');
+  const preco = (o) => (Number.isFinite(Number(o.preco)) ? Number(o.preco) : Infinity);
+  const prazo = (o) => (Number(o.prazo) > 0 ? Number(o.prazo) : Infinity);
+  const menor = (lista, cmp) => lista.reduce((m, o) => (!m || cmp(o, m) < 0 ? o : m), null);
+  const ids = new Set();
+  const barata = menor(transp, (a, b) => preco(a) - preco(b));
+  const rapida = menor(transp, (a, b) => prazo(a) - prazo(b) || preco(a) - preco(b));
+  if (barata) ids.add(barata.id);
+  if (rapida) ids.add(rapida.id);
+  const correios = transp.filter((o) => /correios/i.test(o.empresa || '') || /^\.?\s*(pac|sedex)\b/i.test(o.nome || ''));
+  if (correios.length && !correios.some((o) => ids.has(o.id))) ids.add(menor(correios, (a, b) => preco(a) - preco(b)).id);
+  // a mais barata já é a mais rápida (ou não há Correios): completa até 3 com as próximas mais baratas
+  [...transp].sort((a, b) => preco(a) - preco(b)).forEach((o) => { if (ids.size < 3) ids.add(o.id); });
+  if (freteId && transp.some((o) => o.id === freteId)) ids.add(freteId);
+  const ve = (o) => o.tipo !== 'transportadora' || ids.has(o.id);
+  return { visiveis: l.filter(ve), resto: l.filter((o) => !ve(o)) };
 }
 // CPF do cliente vai na etiqueta. Mesma regra em servidor/worker.js.
 export function cpfValido(c) {

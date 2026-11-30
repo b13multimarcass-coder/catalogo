@@ -35,10 +35,6 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 .slide .txt small { font-size: 13px; font-weight: 600; opacity: .9; }
 .slide .txt b { display: block; font-size: 22px; line-height: 1.15; margin-top: 2px; }
 .slide .txt span { display: block; margin-top: 6px; font-weight: 500; }
-.slide.marca-s { background: var(--brand); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 22px; color: #fff; text-align: center; padding: 24px; }
-.slide.marca-s img { width: 62%; height: auto; object-fit: contain; }
-.slide.marca-s p { font-size: 17px; opacity: .92; }
-.slide.marca-s i { font-style: normal; background: #fff; color: var(--brand); font-weight: 600; border-radius: 999px; padding: 12px 22px; font-size: 15px; }
 .slide.sem-foto { background: #fff; }
 .slide.sem-foto img { object-fit: contain; padding: 8% 8% 22%; }
 .dots { display: flex; justify-content: center; padding: 16px 0 6px; }
@@ -59,7 +55,7 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 /* faixas de produtos */
 .faixa { background: #fff; border-radius: 22px; margin: 18px 24px 0; padding: 18px 0 18px; }
 .faixa h2 { font-size: 19px; font-weight: 600; padding: 0 18px 12px; display: flex; justify-content: space-between; align-items: baseline; }
-.faixa h2 a { font-size: 14px; font-weight: 500; color: var(--tx2); }
+.faixa h2 a { font-size: 14px; font-weight: 500; color: var(--tx2); display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; padding-left: 12px; }
 .trilho { display: grid; grid-auto-flow: column; grid-auto-columns: 42%; gap: 8px; overflow-x: auto; padding: 0 18px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .trilho::-webkit-scrollbar { display: none; }
 .trilho .card { scroll-snap-align: start; }
@@ -86,7 +82,9 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 .item .sb { color: var(--tx2); font-size: 14px; margin-top: 2px; }
 .item .rod { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
 .qtd { display: inline-flex; align-items: center; border: 1px solid var(--ln); border-radius: 999px; height: 38px; }
-.qtd button { width: 38px; height: 36px; display: grid; place-items: center; }
+.qtd button { width: 38px; height: 36px; display: grid; place-items: center; position: relative; }
+/* área de toque de 46x44 sem mudar o visual: a camada invisível passa 4 px de cada lado do botão */
+.qtd button::after { content: ''; position: absolute; inset: -4px; }
 .qtd button:disabled { color: var(--tx3); }
 .qtd span { min-width: 22px; text-align: center; font-weight: 600; }
 .resumo { margin: 8px 16px 0; padding: 18px 0; }
@@ -174,7 +172,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 }
 
 /* finalizar compra */
-.voltar-lnk { display: inline-flex; align-items: center; gap: 4px; color: var(--tx2); font-size: 14px; margin-bottom: 6px; }
+.voltar-lnk { display: inline-flex; align-items: center; gap: 4px; color: var(--tx2); font-size: 14px; min-height: 44px; margin: -10px 0 -4px; }
 .fin { padding: 0 16px 20px; display: flex; flex-direction: column; gap: 12px; }
 .passo { border: 1px solid var(--ln); border-radius: 18px; padding: 18px 16px; }
 .passo h2 { font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -184,7 +182,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .cep-l input:focus-visible, .cmp input:focus-visible, .cmp select:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .cep-l input:focus, .cmp input:focus { border-color: var(--tx); }
 .cep-l .btn.mini { height: 50px; }
-.lnk-p { display: inline-block; font-size: 13px; color: var(--tx2); text-decoration: underline; margin-top: 8px; }
+.lnk-p { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--tx2); text-decoration: underline; margin-top: 0; }
 .erro-ck { color: var(--promo); font-size: 14px; margin-top: 10px; }
 .opcoes { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .op { display: flex; align-items: center; gap: 12px; border: 1px solid var(--ln); border-radius: 14px; padding: 14px; cursor: pointer; }
@@ -193,6 +191,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .op .m { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .op .m small { color: var(--tx2); font-size: 13px; }
 .op .v { font-weight: 600; white-space: nowrap; }
+.lnk-mais { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .cmp { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; color: var(--tx2); }
 /* width:100% + min-width:0: no celular (360–390 px) Número e UF não vazam da caixa */
 .cmp { min-width: 0; }
@@ -271,16 +270,17 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 
 /* ordenar */
 .chip.ordem { position: relative; gap: 6px; padding-right: 10px; }
-.chip.ordem select { appearance: none; -webkit-appearance: none; border: 0; background: none; font: inherit; color: inherit; padding-right: 2px; cursor: pointer; }
+/* rodada 6: o texto à mostra é o <span>; o <select> fica transparente por cima do chip todo (borda incluída) e
+   desce mais 7 px (alvo de 44 px de altura sem mudar o visual; a nav .chips tem 16 px de folga embaixo) */
+.chip.ordem select { appearance: none; -webkit-appearance: none; position: absolute; left: -1px; right: -1px; top: -1px; bottom: -8px; width: 100%; opacity: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .chip.ordem select:focus-visible { outline: none; }
 .chip.ordem:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .chip.ordem.on select option { color: var(--tx); }
 
 /* produto: guia, últimas unidades, personalização */
 .sec-t { display: flex; justify-content: space-between; align-items: center; }
-.lnk-guia { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--tx2); text-decoration: underline; font-weight: 400; }
+.lnk-guia { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--tx2); text-decoration: underline; font-weight: 400; min-height: 44px; margin: -12px 0; }
 .tam { position: relative; }
-.tam .ult { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--promo); }
 .restam { color: var(--promo); font-size: 14px; font-weight: 600; min-height: 0; margin-top: 8px; }
 .restam:empty { display: none; }
 .pers { margin-top: 18px; border: 1px solid var(--ln); border-radius: 14px; padding: 4px 14px 14px; }
@@ -306,13 +306,19 @@ table.guia td:first-child { font-weight: 700; }
 .bv-cod small { display: block; font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--tx2); margin-top: 2px; }
 
 /* recursos de venda (painel > Loja > Recursos de venda) */
-.avisos { background: var(--brand); color: #fff; height: 34px; position: relative; overflow: hidden; font-size: 13px; font-weight: 600; text-align: center; }
+/* altura fixa em toda largura: a 1ª visita reserva os 34 px vazios e o texto (1 linha, com reticências) entra sem mudar a altura */
+.avisos { background: var(--brand); color: #fff; height: 34px; min-height: 34px; max-height: 34px; box-sizing: border-box; position: relative; overflow: hidden; font-size: 13px; font-weight: 600; text-align: center; }
 .avisos[hidden] { display: none; }
-.avisos span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avisos span { position: absolute; inset: 0; display: block; line-height: 34px; padding: 0 16px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avisos span.on { opacity: 1; transform: none; }
+/* rodada 6: com a faixa visível, o menu do topo do computador fica abaixo dela (--faixa-y vem do vitrine.js:
+   34 px no topo da página, 0 quando a faixa já saiu da tela) */
+@media (min-width: 1024px) { body.com-faixa .abas { top: calc(16px + var(--faixa-y, 34px)); } }
 .selos { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .sl { font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 6px; background: #f1f1f1; color: #5c5c5e; } /* 5,9:1 */
 .sl.combo { background: #fff1dc; color: #8a4f00; }
+.pd .sl.pd-pronta { display: inline-block; vertical-align: 1px; }
+.pd .tag + .sl.pd-pronta { margin-left: 8px; }
 .sl.pix { background: #e3f5ea; color: #17733b; }
 .prova-n { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--tx2); margin-top: 10px; }
 .prova-n svg { color: #17733b; flex: none; margin-top: 2px; }
@@ -324,7 +330,7 @@ table.guia td:first-child { font-weight: 700; }
 .info-l { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 0 14px; font-size: 14px; color: var(--tx2); }
 .info-l svg { color: var(--brand); flex: none; }
 .dica-tam { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--tx2); margin-top: 8px; }
-.lnk-duvida { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; font-weight: 600; color: #17733b; }
+.lnk-duvida { display: inline-flex; align-items: center; gap: 6px; margin-top: 0; min-height: 44px; font-size: 14px; font-weight: 600; color: #17733b; }
 .confia { text-align: center; color: var(--tx2); font-size: 13px; }
 .confia .prova-n { justify-content: center; margin-top: 0; }
 .confia p { margin-top: 6px; }
@@ -515,7 +521,7 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* LGPD: aviso curto no checkout e link da política no rodapé */
 .aviso-lgpd { font-size: 13px; color: var(--tx2); margin: -4px 0 14px; line-height: 1.45; }
 .aviso-lgpd a, .rodape-site a { color: var(--tx); text-decoration: underline; }
-.rodape-site { text-align: center; font-size: 13px; color: var(--tx2); padding: 28px 16px 8px; }
+.rodape-site { text-align: center; font-size: 13px; color: #5c5c5e; padding: 28px 16px 8px; }
 /* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
 .galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 
@@ -552,6 +558,8 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .card .preco { margin-top: 4px; }
 .card .preco .vpix { font-size: 17px; font-weight: 700; }
 .card .parc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* rodada 6: com Pix ligado, a linha de parcelas (sem quebra) alargava a coluna e a grade passava de 360 px */
+.grid > .card, .trilho > .card, .rel > .card { min-width: 0; }
 .card .tag-l { margin-top: 4px; line-height: 1.2; }
 .card .tag-l .tag { font-size: 12.5px; }
 .pix-off { font-weight: 700; color: #17803f; }
@@ -598,6 +606,9 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* Rodada 4: checkout com total fixo no rodapé do celular e cupom recolhido */
 .lnk-cupom { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .ck-barra { display: none; }
+/* rodada 6: checkout enxuto, no topo só o logo (o "Carrinho" de voltar fica no título) */
+body.ck-enxuto .vtop .sel-w, body.ck-enxuto .vtop .busca, body.ck-enxuto #btnBusca { display: none !important; }
+body.ck-enxuto .vtop .vlogo { display: flex !important; }
 @media (max-width: 1023px) {
   body.no-ck .abas { display: none; }
   body.no-ck .ck-barra { display: flex; align-items: center; gap: 14px; position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.98); border-top: 1px solid var(--ln); box-shadow: 0 -6px 20px rgba(0,0,0,.06); }

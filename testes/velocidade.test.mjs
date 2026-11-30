@@ -289,7 +289,7 @@ test('script do emulador recusa qualquer coisa que não seja 127.0.0.1 e projeto
 test('cache: uma versão só (nova) em todos os HTML e imports', () => {
   const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
   const versoes = new Set(arqs.flatMap((f) => [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1])));
-  assert.deepEqual([...versoes], ['20261129n']);
+  assert.deepEqual([...versoes], ['20261130a']);
 });
 test('README: seção Velocidade com capas, cópia no aparelho, migração e limites do Spark', () => {
   const r = ler('README.md');

@@ -218,8 +218,9 @@ img[src=""] { visibility: hidden; }
 :has(> img[src=""]) { background: #eef0f6 url(marca/simbolo-azul.png) center / 26% no-repeat !important; }
 
 /* rodapé das páginas da loja (vitrine e privacidade): links e dados do painel */
-.rodape-site { text-align: center; font-size: 13px; color: var(--tx2); padding: 28px 16px 8px; border-top: 1px solid var(--ln); margin-top: 24px; }
+/* #5c5c5e: 6,7:1 no branco e 6,0:1 no cinza #f2f2f2 da tela inicial (o --tx2 dava 4,5:1 no cinza) */
+.rodape-site { text-align: center; font-size: 13px; color: #5c5c5e; padding: 28px 16px 8px; border-top: 1px solid var(--ln); margin-top: 24px; }
 .rod-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; }
 .rod-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--tx); text-decoration: underline; text-underline-offset: 3px; }
-.rod-dados { font-style: normal; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; line-height: 1.45; }
+.rod-dados { font-style: normal; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; line-height: 1.45; color: #5c5c5e; }
 .rod-dados b { font-weight: 600; color: var(--tx); }

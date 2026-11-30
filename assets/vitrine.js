@@ -1,11 +1,11 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar } from './data.js?v=20261129n';
-import { prepararTurnstile } from './turnstile.js?v=20261129n';
-import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129n';
-import { criarRastreio } from './rastreio.js?v=20261129n';
-import { ESCUDOS, BRASOES } from './escudos.js?v=20261129n';
-import { rodapeHtml } from './rodape.js?v=20261129n';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis, msgErroFrete } from './data.js?v=20261130a';
+import { prepararTurnstile } from './turnstile.js?v=20261130a';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261130a';
+import { criarRastreio } from './rastreio.js?v=20261130a';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261130a';
+import { rodapeHtml } from './rodape.js?v=20261130a';
 // capaImg(p, attrs): capa leve (capas/{id}) que só carrega perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261129n';
+import { capaImg, ligarCapas } from './capas.js?v=20261130a';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -16,10 +16,43 @@ const pendentes = [];
 const quandoPronto = (fn) => (...a) => (iniciado ? fn(...a) : pendentes.push(() => fn(...a)));
 const api = await abrir();
 ligarCapas((id) => api.capa(id));
+// foto do banner guardada no aparelho por fotoId: { id, src }. Uma só chave: banner novo no painel troca a
+// cópia e a antiga some junto. Foto grande demais para o localStorage não é guardada (só vem da rede).
+const BANNER_KEY = 'b13-banner-v1', BANNER_MAX = 1200000;
+const bannerDe = (c) => (ligado(c?.vendas?.banner) && c.vendas.banner.fotoId ? c.vendas.banner : null);
+const bannerGuardado = (id) => { try { const b = JSON.parse(localStorage.getItem(BANNER_KEY)); return b && b.id === id && typeof b.src === 'string' ? b.src : ''; } catch { return ''; } };
+const guardarBanner = (id, src) => {
+  try {
+    if (id && src && src.length <= BANNER_MAX) localStorage.setItem(BANNER_KEY, JSON.stringify({ id, src }));
+    else localStorage.removeItem(BANNER_KEY);
+  } catch { try { localStorage.removeItem(BANNER_KEY); } catch {} }
+};
+let fotoBanner = null; // null: ainda não pedida; '': pedida (ou sem foto); texto: a imagem
+let pedidoBanner = '';
+// mostrar = true: é o banner desta abertura (pinta na tela). false: banner novo vindo da config fresca,
+// só baixa e guarda para a próxima abertura.
+function buscarBanner(b, mostrar = true) {
+  if (!b) { guardarBanner(); if (mostrar) fotoBanner = ''; return; } // banner desligado: apaga a cópia
+  const salvo = bannerGuardado(b.fotoId);
+  if (mostrar && fotoBanner === null) fotoBanner = salvo;
+  if (salvo || pedidoBanner === b.fotoId) return;
+  pedidoBanner = b.fotoId;
+  api.fotosLoja([b.fotoId]).then(([ft]) => {
+    const src = ft?.full || '';
+    guardarBanner(b.fotoId, src);
+    if (!mostrar) return;
+    fotoBanner = src;
+    document.querySelectorAll('.banner-img').forEach((i) => (i.src = src));
+  }).catch(() => {});
+}
 // segunda visita abre na hora: config e catálogo vêm da cópia do aparelho e o fresco chega por trás
 // (assets/cache.js). As duas buscas saem juntas na primeira visita.
+const pConfig = api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) });
+// banner (painel > Loja > Banner): a foto sai assim que a config chega, junto com o catálogo, sem esperar
+// os produtos. Na 2ª visita vem da cópia do aparelho (b13-banner-v1) e pinta na hora.
+pConfig.then((c) => buscarBanner(bannerDe(c))).catch(() => {});
 const [loja, catalogo] = await Promise.all([
-  api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) }),
+  pConfig,
   api.produtos({ cache: true, aoMudar: quandoPronto(trocarProdutos) })
 ]);
 let produtos = catalogo.filter((p) => p.visivel !== false);
@@ -65,6 +98,8 @@ function trocarProdutos(novos) {
 function trocarLoja(nova) {
   Object.keys(loja).forEach((k) => { if (!(k in nova)) delete loja[k]; });
   Object.assign(loja, nova);
+  ligarAvisos(nova, true);
+  buscarBanner(bannerDe(nova), false); // banner trocado no painel: já baixa e guarda para a próxima abertura
   if (aba === 'finalizar' || aba === 'pedido') return;
   $('#rodape').innerHTML = rodapeHtml(loja);
   render();
@@ -109,7 +144,8 @@ const parcTxt = (v, longo) => (longo
 // mais vendidos: os 6 primeiros com 2 ou mais vendas
 const calcularTop = () => new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
 let topVendidos = calcularTop();
-const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
+// card: só Esgotado, Promoção e Mais vendido (o "Destaque" fica para a página do produto e o carrossel)
+const tagDe = (p, comDestaque = false) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : comDestaque && p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
 // longo: página do produto (mostra o valor da parcela sem juros); curto: cards, carrinho e folha
 function precoHtml(p, base = precoAtual(p), longo = false) {
   const de = emPromo(p) && base === precoAtual(p) ? `<s>${brl(p.preco)}</s>` : '';
@@ -138,16 +174,15 @@ const ESC = tem('escudos') ? V.escudos : null;
 const BEN = tem('beneficios') ? V.beneficios || {} : null;
 const GAR = tem('garantias') ? V.garantias || {} : null;
 const CUPOMP = tem('cupomProduto') && V.cupomProduto.codigo && V.cupomProduto.pct > 0 ? V.cupomProduto : null;
-const BANNER = tem('banner') && V.banner.fotoId ? V.banner : null;
+const BANNER = bannerDe(loja);
 document.body.classList.toggle('r-cartao', CARTAO);
 document.body.classList.toggle('r-titulos', tem('titulos'));
 document.body.classList.toggle('r-pagina', PAGINA);
-// selinhos do card: combo, Pix, pronta entrega
+// selinho do card: só o combo ("Pronta entrega" saiu do card e fica na página do produto)
 function selosCard(p) {
   if (esgotado(p)) return '';
   const l = [];
   if (comboSelo && comboVale(p)) l.push(`<span class="sl combo">${esc(rotuloFaixa(comboSelo))}</span>`);
-  if (prontaEntrega) l.push('<span class="sl">Pronta entrega</span>');
   return l.length ? `<div class="selos">${l.join('')}</div>` : '';
 }
 
@@ -310,6 +345,8 @@ function render() {
   document.body.classList.toggle('fundo', aba === 'inicio');
   // checkout no celular: some a barra de abas e entra a barra fixa com o total e o botão de pagar
   document.body.classList.toggle('no-ck', aba === 'finalizar' && sacola.length > 0);
+  // checkout enxuto: no topo só o logo (sem o seletor "Tudo" e sem a lupa); o voltar fica no título
+  document.body.classList.toggle('ck-enxuto', aba === 'finalizar');
   desenharMenu();
   desenharAbas();
   const tela = $('#tela');
@@ -333,15 +370,13 @@ function telaInicio() {
       <div class="camp-txt"><small>${camp.tipo === 'liga' ? esc(camp.valor) : 'Campanha'}</small><b>${esc(camp.titulo || (camp.tipo === 'time' ? `Semana ${camp.valor}` : camp.valor))}</b>${camp.texto ? `<p>${esc(camp.texto)}</p>` : ''}
         <div class="camp-acoes"><i>Ver as peças</i>${camp.cupom ? `<span class="camp-cupom">Cupom <b>${esc(camp.cupom)}</b></span>` : ''}</div></div></a>` : '';
   const linkBanner = BANNER && /^#[\w/%.-]*$/.test(BANNER.link || '') ? BANNER.link : '#comprar';
-  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || '')}" alt=""><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
-  if (BANNER && fotoBanner === null) {
-    fotoBanner = '';
-    api.fotosLoja([BANNER.fotoId]).then(([f]) => { fotoBanner = f?.full || ''; document.querySelectorAll('.banner-img').forEach((i) => (i.src = fotoBanner)); }).catch(() => {});
-  }
+  const slideBanner = BANNER ? `<a class="slide foto-s" href="${esc(linkBanner)}"><img class="banner-img" src="${esc(fotoBanner || '')}" alt="" fetchpriority="high" decoding="async"><div class="foto-txt">${BANNER.titulo ? `<b>${esc(BANNER.titulo)}</b>` : ''}${BANNER.texto ? `<p>${esc(BANNER.texto)}</p>` : ''}<i>${esc(BANNER.botao || 'Ver as peças')}</i></div></a>` : '';
+  if (BANNER && fotoBanner === null) buscarBanner(BANNER); // garantia: normalmente já saiu no boot
+  // carrossel: banner com foto, campanha e destaques (o slide azul fixo da marca saiu na rodada 6).
+  // Sem nenhum slide, não há carrossel nem pontinhos.
   const slides = [
     ...(slideBanner ? [slideBanner] : []),
     ...(slideCamp ? [slideCamp] : []),
-    `<a class="slide marca-s" href="#comprar"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}"><p>${esc(loja.slogan || '')}</p><i>Ver o catálogo</i></a>`,
     ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${esc(p.id)}">${capaImg(p)}<div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
   ];
   const capa = (cat) => produtos.find((p) => p.categoria === cat && p.destaque && !esgotado(p)) || produtos.find((p) => p.categoria === cat);
@@ -355,8 +390,8 @@ function telaInicio() {
   const faixa = (t, lista, link) => (lista.length ? `<section class="faixa"><h2>${t}<a href="${link}">Ver tudo</a></h2><div class="trilho">${lista.map(card).join('')}</div></section>` : '');
   return `
     <h1 class="sr">${esc(loja.nome)}</h1>
-    <div class="hero" id="hero">${slides.join('')}</div>
-    <div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>
+    ${slides.length ? `<div class="hero" id="hero">${slides.join('')}</div>` : ''}
+    ${slides.length > 1 ? `<div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>` : ''}
     ${escudosHtml()}
     ${slideCamp ? faixa(esc(camp.titulo || camp.valor), daCamp.slice(0, 10), linkCamp) : ''}
     <div class="blocos">${blocos.join('')}</div>
@@ -463,7 +498,6 @@ function beneficiosHtml(dentro) {
 }
 // escudos dos times: carrossel no início. Sem escudo enviado, mostra a sigla.
 let fotosEsc = null;
-let fotoBanner = null;
 function escudoDe(time) {
   const id = ESC?.fotos?.[time];
   const src = (id && fotosEsc?.[id]) || (ESCUDOS[time] && 'assets/escudos/' + ESCUDOS[time]);
@@ -507,21 +541,41 @@ function abrirFotoProva(id) {
   $('#folha').onclick = (e) => { if (e.target.closest('[data-fechar]')) fecharFiltros(); };
   $('#veu').classList.add('on'); $('#folha').classList.add('on');
 }
-// faixa de avisos no topo: as frases se alternam
-function ligarAvisos() {
-  const msgs = tem('faixa') ? (V.faixa.msgs || []).filter(Boolean).map(ajustarJuros) : [];
+// faixa de avisos no topo: as frases se alternam.
+// As frases ficam guardadas no aparelho (b13-faixa, [] quando não há faixa): na próxima abertura o assets/faixa.js
+// já mostra a faixa antes de a página pintar; na 1ª visita ele reserva o espaço vazio. Assim nada empurra
+// o conteúdo quando a config chega (CLS).
+// fresca = config nova da rede com a vitrine aberta: guarda as frases, esconde se a faixa saiu,
+// troca as frases se ela já está à mostra, mas não faz a faixa aparecer agora (entra na próxima abertura).
+const msgsFaixa = (cfg) => (ligado(cfg?.vendas?.faixa) ? (cfg.vendas.faixa.msgs || []).filter((m) => typeof m === 'string' && m.trim()).map(ajustarJuros) : []);
+function ligarAvisos(cfg = loja, fresca = false) {
+  const msgs = msgsFaixa(cfg);
+  try { localStorage.setItem('b13-faixa', JSON.stringify(msgs)); } catch {} // [] = a loja não usa faixa: não reserva na próxima
   const el = $('#avisos');
-  if (!el || !msgs.length) return;
-  el.hidden = false;
+  if (!el) return;
+  if (fresca && msgs.length && el.hidden) return;
+  clearInterval(ligarAvisos.t);
+  document.body.classList.toggle('com-faixa', msgs.length > 0);
+  if (!msgs.length) { el.hidden = true; el.innerHTML = ''; el.removeAttribute('aria-hidden'); posFaixa(); return; }
+  el.removeAttribute('aria-hidden'); // o espaço reservado na 1ª visita não tinha texto
   el.innerHTML = msgs.map((m, i) => `<span class="${i ? '' : 'on'}">${esc(m)}</span>`).join('');
+  el.hidden = false;
+  posFaixa();
   if (msgs.length < 2) return;
   let i = 0;
-  setInterval(() => { const ss = el.children; ss[i].classList.remove('on'); i = (i + 1) % ss.length; ss[i].classList.add('on'); }, 4000);
+  ligarAvisos.t = setInterval(() => { const ss = el.children; ss[i].classList.remove('on'); i = (i + 1) % ss.length; ss[i].classList.add('on'); }, 4000);
 }
+// computador: o menu do topo (.abas, fixo) desce junto com a faixa e sobe quando ela sai da tela ao rolar
+function posFaixa() {
+  const el = $('#avisos');
+  const h = document.body.classList.contains('com-faixa') && el && !el.hidden ? el.offsetHeight : 0;
+  document.documentElement.style.setProperty('--faixa-y', Math.max(0, h - scrollY) + 'px');
+}
+addEventListener('scroll', posFaixa, { passive: true });
 ligarAvisos();
 function ligarHero() {
   const h = $('#hero'), d = $('#dots');
-  if (!h) return;
+  if (!h || !d) return;
   h.onscroll = () => {
     const w = h.firstElementChild.offsetWidth + 10;
     const i = Math.round(h.scrollLeft / w);
@@ -539,8 +593,8 @@ function telaComprar() {
   const lista = ordenar(filtrar());
   const cats = [{ id: '', nome: 'Tudo' }, ...catsComProduto()];
   return `
-    <div class="tit"><h1>${f.q ? 'Busca' : esc(rotuloSel())}</h1><p>${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}${n || f.q ? ` · <button data-limpar style="text-decoration:underline;color:var(--tx)">Limpar filtros</button>` : ''}</p></div>
-    <nav class="chips"><button class="chip meu-tam ${f.meuTam ? 'on' : ''}" data-meutam aria-haspopup="dialog">${ico('regua', 16)} ${f.meuTam ? `Meu tamanho: <b>${esc(f.meuTam)}</b>` : 'Meu tamanho'}</button>${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
+    <div class="tit"><h1>${f.q ? 'Busca' : !f.cat && !f.promo && !f.col ? 'Todos os produtos' : esc(rotuloSel())}</h1><p>${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}${n || f.q ? ` · <button data-limpar style="text-decoration:underline;color:var(--tx)">Limpar filtros</button>` : ''}</p></div>
+    <nav class="chips"><button class="chip meu-tam ${f.meuTam ? 'on' : ''}" data-meutam aria-haspopup="dialog">${ico('regua', 16)} ${f.meuTam ? `Meu tamanho: <b>${esc(f.meuTam)}</b>` : 'Meu tamanho'}</button>${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<span aria-hidden="true">${ORDENS.find(([v]) => v === f.ordem)?.[1] || ORDENS[0][1]}</span><select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
     ${ligasHtml()}
     <section class="grid">${lista.length ? lista.map(card).join('') : `<div class="vazio" style="grid-column:1/-1">Nada encontrado com esses filtros.</div>`}</section>`;
 }
@@ -613,7 +667,7 @@ function telaSacola() {
     <div class="itens">${sacola.map((i, k) => {
       const p = porId(i.id);
       const max = estoqueDe(p, i.tam, i.modelo);
-      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}">${capaImg(p)}</a><div>
+      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}" aria-label="${esc(p.nome)}">${capaImg(p)}</a><div>
         <div class="nm">${esc(p.nome)}</div><div class="sb">${esc(rotuloVar(i.tam, i.modelo))}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
         ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
         ${precoHtml(p, precoLinha(i))}
@@ -626,7 +680,6 @@ function telaSacola() {
       ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
       <div class="l t"><span>Total</span><span>${brl(total)}</span></div>
       ${pixPct() ? `<div class="l pixl"><span>No Pix</span><span>${brl(contaSacola('pix').total)}</span></div>` : ''}
-      <small>Calcule o frete e pague com Pix${pixPct() ? ` (${pixPct()}% off)` : ''} ou cartão: ${TXT_PARC}.</small>
       ${avisoLocal()}
       <a class="btn" href="#finalizar">Finalizar compra</a>
       <button class="btn sec" data-pedir style="margin-top:10px">${icoWhats()} Pedir pelo WhatsApp</button>
@@ -653,7 +706,7 @@ function telaLoja() {
         <div><b>2</b><span>Peça direto pelo WhatsApp ou junte tudo no carrinho.</span></div>
         <div><b>3</b><span>Combine entrega e pagamento com a loja.</span></div>
       </div>
-      <a class="lnk-p" href="privacidade.html" style="text-align:center">Política de privacidade</a>
+      <a class="lnk-p" href="privacidade.html" style="justify-content:center">Política de privacidade</a>
     </div>`;
 }
 
@@ -684,11 +737,24 @@ const precoLinha = (i) => precoComPers(precoAtual(porId(i.id)), PERS, i);
 const persTxt = (pe) => [pe.nome, pe.numero, pe.patch && `patch ${pe.patch}`].filter(Boolean).join(' ');
 const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i, k) => ({ preco: precoLinha(i), qtd: i.qtd, categoria: porId(i.id).categoria, idx: k })), ck.cupom, metodo);
 const subtotalSacola = () => contaSacola().bruto;
-const detalheFrete = (o) => (o.tipo === 'transportadora' ? `${o.empresa ? o.empresa + ' · ' : ''}${o.prazo ? `até ${o.prazo} ${o.prazo === 1 ? 'dia útil' : 'dias úteis'}` : ''}` : o.detalhe || '');
+// transportadora: o nome já diz a empresa (nomeFrete); o detalhe é só o prazo
+const detalheFrete = (o) => (o.tipo === 'transportadora' ? (o.prazo ? `até ${o.prazo} ${Number(o.prazo) === 1 ? 'dia útil' : 'dias úteis'}` : '') : o.detalhe || '');
+// opções de frete: retirada, entrega local e 3 transportadoras à mostra; o resto atrás de "Ver mais opções (N)"
+function opcoesFreteHtml() {
+  const { visiveis, resto } = fretesVisiveis(ck.opcoes, ck.freteId);
+  const op = (o) => `
+          <label class="op ${o.id === ck.freteId ? 'on' : ''}"><input type="radio" name="frete" value="${esc(o.id)}" ${o.id === ck.freteId ? 'checked' : ''}>
+            <span class="m"><b>${esc(nomeFrete(o))}</b><small>${esc(detalheFrete(o))}</small></span><span class="v">${o.preco ? brl(o.preco) : 'Grátis'}</span></label>`;
+  const lista = ck.verMaisFrete ? [...visiveis, ...resto].sort((a, b) => ck.opcoes.indexOf(a) - ck.opcoes.indexOf(b)) : visiveis;
+  return `<div class="opcoes" id="fretesOp">${lista.map(op).join('')}</div>${resto.length
+    ? `<button type="button" class="lnk-mais" data-maisfrete aria-expanded="${!!ck.verMaisFrete}" aria-controls="fretesOp">${ck.verMaisFrete ? 'Ver menos opções' : `Ver mais opções (${resto.length})`}</button>` : ''}`;
+}
 
 // % do Pix no checkout: 0 quando o Worker avisa que a InfinitePay não pode dar o desconto só no Pix
 // (sem a chave de API ele cobra o preço de cartão). Sem resposta do Worker (demonstração) vale o do painel.
 const pixCk = () => (ck.pixNoCheckout === false ? 0 : pixPct());
+// texto do botão de pagar conforme a forma escolhida (o valor aparece ao lado)
+const rotuloPagar = (metodo) => (metodo === 'pix' ? 'Pagar no Pix' : metodo === 'cartao' ? 'Pagar no cartão' : 'Pagar');
 function telaFinalizar() {
   if (!sacola.length) return telaSacola();
   if (!pixCk()) ck.metodo = 'cartao';
@@ -700,6 +766,7 @@ function telaFinalizar() {
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
   const totalFinal = conta.total + (op?.preco || 0);
   const noPixTxt = ck.metodo === 'pix' && pixCk() ? ' no Pix' : '';
+  const pagarTxt = rotuloPagar(ck.metodo);
   const cupomSugerido = camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : '';
   return `
     <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Carrinho</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
@@ -710,9 +777,7 @@ function telaFinalizar() {
         <a class="lnk-p" href="https://buscacepinter.correios.com.br/app/endereco/index.php" target="_blank" rel="noopener">Não sei meu CEP</a>
         ${ck.carregando ? '<p class="muted" style="padding:14px 0">Calculando o frete…</p>' : ''}
         ${ck.erro ? `<p class="erro-ck">${esc(ck.erro)}</p>` : ''}
-        ${ck.opcoes && !ck.carregando ? `<div class="opcoes">${ck.opcoes.map((o) => `
-          <label class="op ${o.id === ck.freteId ? 'on' : ''}"><input type="radio" name="frete" value="${esc(o.id)}" ${o.id === ck.freteId ? 'checked' : ''}>
-            <span class="m"><b>${esc(o.nome)}</b><small>${esc(detalheFrete(o))}</small></span><span class="v">${o.preco ? brl(o.preco) : 'Grátis'}</span></label>`).join('')}</div>
+        ${ck.opcoes && !ck.carregando ? `${opcoesFreteHtml()}
           ${ck.simulado ? '<p class="muted" style="font-size:13px;margin-top:8px">Valores simulados (modo demonstração).</p>' : ''}` : ''}
       </section>
       <section class="passo"><h2><b>2</b> Seus dados</h2>
@@ -746,14 +811,14 @@ function telaFinalizar() {
         ${ck.metodo === 'pix' && pixCk() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto do Pix é aplicado na próxima tela, ao pagar no Pix. No cartão vale o preço de cartão.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
-        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(totalFinal)}${noPixTxt}</button>
+        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">${pagarTxt} · ${brl(totalFinal)}</button>
         ${SELO}
         <button class="btn sec" data-whatsfin style="margin-top:14px">${icoWhats()} Prefiro combinar pelo WhatsApp</button>
       </section>
     </div>
     <div class="ck-barra" role="region" aria-label="Total e pagamento">
       <div class="ck-tot"><small>Total${noPixTxt}${op ? '' : ' sem frete'}</small><b>${brl(totalFinal)}</b></div>
-      <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>Pagar</button>
+      <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>${pagarTxt}</button>
     </div>`;
 }
 // cupom recolhido atrás de "Tenho um cupom": abre sozinho quando já tem código digitado, sugerido ou com erro
@@ -776,9 +841,16 @@ async function cotarFrete() {
     // Worker sem a chave da InfinitePay: não oferece Pix com desconto (o link sai a preço de cartão)
     ck.pixNoCheckout = r.pixNoCheckout === false ? false : undefined;
     // CEP novo (ou escolha que não existe mais): marca a entrega local, ou a transportadora mais barata (assets/data.js)
+    if (ck.freteCep !== cep) ck.verMaisFrete = false; // CEP novo: lista curta de novo
     if (!freteEscolhido() || ck.freteCep !== cep) ck.freteId = freteInicial(r.opcoes);
     ck.freteCep = cep;
-  } catch (e) { cacheFrete.delete(chave); ck.erro = e.message; ck.opcoes = null; }
+  } catch (e) {
+    cacheFrete.delete(chave); ck.erro = msgErroFrete(e);
+    // retirada e entrega local que já estavam na tela para este CEP continuam (não dependem do Worker)
+    const locais = ck.freteCep === cep ? (ck.opcoes || []).filter((o) => o.tipo !== 'transportadora') : [];
+    ck.opcoes = locais.length ? locais : null;
+    if (locais.length && !freteEscolhido()) ck.freteId = freteInicial(locais);
+  }
   ck.carregando = false; salvarCk(); render();
 }
 async function pagarAgora(b) {
@@ -906,6 +978,7 @@ $('#tela').addEventListener('click', (e) => {
   if ('esvaziar' in d) { sacola = []; salvarSacola(); return render(); }
   if ('pedir' in d) return pedirSacola();
   if ('cotar' in d) return cotarFrete();
+  if ('maisfrete' in d) { ck.verMaisFrete = !ck.verMaisFrete; render(); return $('[data-maisfrete]')?.focus(); }
   if ('pagar' in d) return pagarAgora(b);
   if ('whatsfin' in d) return pedirSacola(true);
   if ('cupom' in d) return aplicarCupom(b);
@@ -934,7 +1007,7 @@ function pedirSacola(comEntrega) {
   const op = comEntrega && ck.opcoes?.find((o) => o.id === ck.freteId);
   if (op) {
     total += op.preco;
-    txt += `\n\nEntrega: ${op.nome}${op.empresa ? ' (' + op.empresa + ')' : ''} · ${op.preco ? brl(op.preco) : 'grátis'}`;
+    txt += `\n\nEntrega: ${nomeFrete(op)} · ${op.preco ? brl(op.preco) : 'grátis'}`;
     if (op.tipo !== 'retirada' && ck.rua) txt += `\n${ck.rua}, ${ck.numero}${ck.complemento ? ' ' + ck.complemento : ''} · ${ck.bairro} · ${ck.cidade}/${ck.uf} · CEP ${ck.cep}`;
   }
   if (comEntrega && ck.nome) txt += `\nNome: ${ck.nome}`;
@@ -1078,7 +1151,8 @@ async function abrirProduto(id, soAtualizar = false) {
   const temEstMod = (m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0);
   const comEst = mods.filter(temEstMod);
   let modelo = comEst.length === 1 ? comEst[0] : ''; // só uma versão com estoque: já vem escolhida
-  const botaoTam = (v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`;
+  tam = tamUnico(p, modelo); // só um tamanho com estoque (na versão escolhida): já vem marcado também
+  const botaoTam = (v) => { const on = !!tam && v.tam === tam && v.qtd > 0 && !p.esgotadoManual; return `<button class="tam${on ? ' on' : ''}" data-t="${esc(v.tam)}" aria-pressed="${on}" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}</button>`; };
   // tamanhos da versão escolhida (sem versão escolhida: o aviso para escolher)
   const tamsHtml = () => (!comMod ? p.variacoes.map(botaoTam).join('')
     : !modelo ? '<p class="sem-mod">Escolha a versão para ver os tamanhos</p>'
@@ -1095,7 +1169,7 @@ async function abrirProduto(id, soAtualizar = false) {
     <main class="pg-in" id="pgMain">
       <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar.">${capaImg(p, `alt="${esc(p.nome)}"`)}</div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
-        ${tagDe(p)}
+        ${tagDe(p, true)}${prontaEntrega && !esg ? '<span class="sl pd-pronta">Pronta entrega</span>' : ''}
         <h1>${esc(p.nome)}</h1>
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
         <div id="pPreco">${precoHtml(p, precoAtual(p), true)}</div>
@@ -1210,6 +1284,15 @@ async function abrirProduto(id, soAtualizar = false) {
     const q = tam ? estoqueDe(p, tam, modelo) : 0;
     pg.querySelector('#restam').textContent = avisoEstoque(tam, q);
   };
+  if (tam) marcarEscolha(); // tamanho único já marcado: barra fixa e "Só N no tamanho X" desde a abertura
+  // celular: depois de escolher a versão, os tamanhos sobem para cima da barra fixa (não ficam escondidos atrás dela)
+  const mostrarTams = () => {
+    const barra = pg.querySelector('.pd-barra');
+    const hBarra = barra && getComputedStyle(barra).display !== 'none' ? barra.getBoundingClientRect().height : 0;
+    const fim = (pg.querySelector('#restam:not(:empty)') || tamsEl).getBoundingClientRect().bottom;
+    const limite = innerHeight - hBarra - 12;
+    if (fim > limite) pg.scrollBy({ top: fim - limite, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
   tamsEl.onclick = (e) => {
     const b = e.target.closest('.tam');
     if (!b || b.disabled) return;
@@ -1224,9 +1307,11 @@ async function abrirProduto(id, soAtualizar = false) {
     modelo = b.dataset.m;
     modsEl.querySelectorAll('.mod').forEach((x) => { x.classList.toggle('on', x.dataset.m === modelo); x.setAttribute('aria-pressed', x.dataset.m === modelo); });
     if (tam && estoqueDe(p, tam, modelo) <= 0) tam = '';
+    if (!tam) tam = tamUnico(p, modelo);
     tamsEl.innerHTML = tamsHtml();
     tamsEl.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
     marcarEscolha();
+    mostrarTams();
   };
   pg.querySelector('#btnWhats').onclick = () => {
     const url = location.href.split('#')[0] + '#p/' + p.id;
@@ -1328,7 +1413,7 @@ function abrirAdicionado(p, i) {
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
       <a class="btn" href="#finalizar" data-ir>${ico('carrinho', 20)} Finalizar compra · ${brl(conta.total)}</a>
-      <a class="lnk-p" href="#sacola" data-ir style="text-align:center;display:block;margin-top:8px">Ver ou editar o carrinho</a>
+      <a class="lnk-p" href="#sacola" data-ir style="display:flex;justify-content:center;margin-top:2px">Ver ou editar o carrinho</a>
       <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
       ${sug.length ? `<div class="sec-t" style="margin-top:22px">Combine com</div><div class="add-sug">${sug.map(card).join('')}</div>` : ''}
     </div>`;
