@@ -338,10 +338,11 @@ function telaInicio() {
     fotoBanner = '';
     api.fotosLoja([BANNER.fotoId]).then(([f]) => { fotoBanner = f?.full || ''; document.querySelectorAll('.banner-img').forEach((i) => (i.src = fotoBanner)); }).catch(() => {});
   }
+  // carrossel: banner com foto, campanha e destaques (o slide azul fixo da marca saiu na rodada 6).
+  // Sem nenhum slide, não há carrossel nem pontinhos.
   const slides = [
     ...(slideBanner ? [slideBanner] : []),
     ...(slideCamp ? [slideCamp] : []),
-    `<a class="slide marca-s" href="#comprar"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}"><p>${esc(loja.slogan || '')}</p><i>Ver o catálogo</i></a>`,
     ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${esc(p.id)}">${capaImg(p)}<div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
   ];
   const capa = (cat) => produtos.find((p) => p.categoria === cat && p.destaque && !esgotado(p)) || produtos.find((p) => p.categoria === cat);
@@ -355,8 +356,8 @@ function telaInicio() {
   const faixa = (t, lista, link) => (lista.length ? `<section class="faixa"><h2>${t}<a href="${link}">Ver tudo</a></h2><div class="trilho">${lista.map(card).join('')}</div></section>` : '');
   return `
     <h1 class="sr">${esc(loja.nome)}</h1>
-    <div class="hero" id="hero">${slides.join('')}</div>
-    <div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>
+    ${slides.length ? `<div class="hero" id="hero">${slides.join('')}</div>` : ''}
+    ${slides.length > 1 ? `<div class="dots"><div id="dots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div></div>` : ''}
     ${escudosHtml()}
     ${slideCamp ? faixa(esc(camp.titulo || camp.valor), daCamp.slice(0, 10), linkCamp) : ''}
     <div class="blocos">${blocos.join('')}</div>
@@ -521,7 +522,7 @@ function ligarAvisos() {
 ligarAvisos();
 function ligarHero() {
   const h = $('#hero'), d = $('#dots');
-  if (!h) return;
+  if (!h || !d) return;
   h.onscroll = () => {
     const w = h.firstElementChild.offsetWidth + 10;
     const i = Math.round(h.scrollLeft / w);

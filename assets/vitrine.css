@@ -35,10 +35,6 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 .slide .txt small { font-size: 13px; font-weight: 600; opacity: .9; }
 .slide .txt b { display: block; font-size: 22px; line-height: 1.15; margin-top: 2px; }
 .slide .txt span { display: block; margin-top: 6px; font-weight: 500; }
-.slide.marca-s { background: var(--brand); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 22px; color: #fff; text-align: center; padding: 24px; }
-.slide.marca-s img { width: 62%; height: auto; object-fit: contain; }
-.slide.marca-s p { font-size: 17px; opacity: .92; }
-.slide.marca-s i { font-style: normal; background: #fff; color: var(--brand); font-weight: 600; border-radius: 999px; padding: 12px 22px; font-size: 15px; }
 .slide.sem-foto { background: #fff; }
 .slide.sem-foto img { object-fit: contain; padding: 8% 8% 22%; }
 .dots { display: flex; justify-content: center; padding: 16px 0 6px; }
