@@ -542,20 +542,22 @@ function abrirFotoProva(id) {
   $('#veu').classList.add('on'); $('#folha').classList.add('on');
 }
 // faixa de avisos no topo: as frases se alternam.
-// As frases ficam guardadas no aparelho (b13-faixa): na próxima abertura o assets/faixa.js já mostra a faixa
-// antes de a página pintar, então ela não empurra o conteúdo quando a config chega (CLS).
+// As frases ficam guardadas no aparelho (b13-faixa, [] quando não há faixa): na próxima abertura o assets/faixa.js
+// já mostra a faixa antes de a página pintar; na 1ª visita ele reserva o espaço vazio. Assim nada empurra
+// o conteúdo quando a config chega (CLS).
 // fresca = config nova da rede com a vitrine aberta: guarda as frases, esconde se a faixa saiu,
 // troca as frases se ela já está à mostra, mas não faz a faixa aparecer agora (entra na próxima abertura).
 const msgsFaixa = (cfg) => (ligado(cfg?.vendas?.faixa) ? (cfg.vendas.faixa.msgs || []).filter((m) => typeof m === 'string' && m.trim()).map(ajustarJuros) : []);
 function ligarAvisos(cfg = loja, fresca = false) {
   const msgs = msgsFaixa(cfg);
-  try { msgs.length ? localStorage.setItem('b13-faixa', JSON.stringify(msgs)) : localStorage.removeItem('b13-faixa'); } catch {}
+  try { localStorage.setItem('b13-faixa', JSON.stringify(msgs)); } catch {} // [] = a loja não usa faixa: não reserva na próxima
   const el = $('#avisos');
   if (!el) return;
   if (fresca && msgs.length && el.hidden) return;
   clearInterval(ligarAvisos.t);
   document.body.classList.toggle('com-faixa', msgs.length > 0);
-  if (!msgs.length) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!msgs.length) { el.hidden = true; el.innerHTML = ''; el.removeAttribute('aria-hidden'); posFaixa(); return; }
+  el.removeAttribute('aria-hidden'); // o espaço reservado na 1ª visita não tinha texto
   el.innerHTML = msgs.map((m, i) => `<span class="${i ? '' : 'on'}">${esc(m)}</span>`).join('');
   el.hidden = false;
   posFaixa();

@@ -232,34 +232,75 @@ test('index.html: faixa.js logo depois do #avisos (antes da vitrine) e só mexe 
   assert.doesNotMatch(f, /innerHTML/);
 });
 function rodarFaixa(guardado) {
-  const filhos = [], classes = new Set();
-  const el = { hidden: true, appendChild: (s) => filhos.push(s) };
+  const filhos = [], classes = new Set(), attrs = {};
+  const el = { hidden: true, appendChild: (s) => filhos.push(s), setAttribute: (k, v) => (attrs[k] = v) };
   const doc = { getElementById: (id) => (id === 'avisos' ? el : null), createElement: () => ({}), body: { classList: { add: (c) => classes.add(c) } } };
   const ls = { getItem: () => guardado };
   new Function('document', 'localStorage', ler('assets/faixa.js'))(doc, ls);
-  return { el, filhos, classes };
+  return { el, filhos, classes, attrs };
 }
-test('faixa.js: com frases guardadas, a faixa nasce visível com a 1ª frase; sem cópia (ou cópia estragada), não faz nada', () => {
+test('faixa.js: com frases guardadas, a faixa nasce visível com a 1ª frase', () => {
   const com = rodarFaixa(JSON.stringify(['Frete grátis <b>', 'Troca em 7 dias']));
   assert.equal(com.el.hidden, false);
   assert.equal(com.filhos.length, 1);
   assert.equal(com.filhos[0].textContent, 'Frete grátis <b>');
   assert.equal(com.filhos[0].className, 'on');
   assert.ok(com.classes.has('com-faixa'));
-  for (const g of [null, '[]', '{', '"x"', '[1]', '[""]']) {
+  assert.equal(com.attrs['aria-hidden'], undefined, 'com texto, o leitor de tela lê');
+});
+test('faixa.js: 1ª visita (nada guardado) reserva o espaço vazio, sem texto e escondido do leitor de tela', () => {
+  const r = rodarFaixa(null);
+  assert.equal(r.el.hidden, false, 'faixa visível reservando a altura');
+  assert.equal(r.filhos.length, 0, 'sem texto');
+  assert.ok(r.classes.has('com-faixa'));
+  assert.equal(r.attrs['aria-hidden'], 'true');
+});
+test('faixa.js: guardado [] (loja sem faixa) ou cópia estragada não reserva nada', () => {
+  for (const g of ['[]', '{', '"x"', '[1]', '[""]']) {
     const r = rodarFaixa(g);
     assert.equal(r.el.hidden, true, String(g));
     assert.equal(r.filhos.length, 0);
+    assert.ok(!r.classes.has('com-faixa'));
   }
+});
+test('faixa: altura fixa de 34 px em qualquer largura e texto em 1 linha com reticências', () => {
+  assert.match(css, /\.avisos \{[^}]*height: 34px; min-height: 34px; max-height: 34px;/);
+  assert.match(css, /\.avisos span \{[^}]*display: block; line-height: 34px;[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
+  assert.doesNotMatch(css.replace(/^.*?\.avisos span\.on[^\n]*/s, ''), /\.avisos \{[^}]*height/, 'nenhuma media query muda a altura');
 });
 test('vitrine: guarda as frases em b13-faixa, esconde se a config vier sem faixa e o menu do computador desce com ela', () => {
   const fn = vit.slice(vit.indexOf('function ligarAvisos('), vit.indexOf('// computador: o menu do topo'));
-  assert.match(fn, /localStorage\.setItem\('b13-faixa', JSON\.stringify\(msgs\)\) : localStorage\.removeItem\('b13-faixa'\)/);
-  assert.match(fn, /if \(!msgs\.length\) \{ el\.hidden = true; el\.innerHTML = ''; return; \}/);
+  assert.match(fn, /localStorage\.setItem\('b13-faixa', JSON\.stringify\(msgs\)\);/, 'grava sempre, [] quando não há faixa');
+  assert.doesNotMatch(fn, /removeItem\('b13-faixa'\)/, 'não apaga: apagar faria a próxima visita reservar à toa');
+  assert.match(fn, /if \(!msgs\.length\) \{ el\.hidden = true; el\.innerHTML = ''; el\.removeAttribute\('aria-hidden'\);/);
+  assert.match(fn, /el\.removeAttribute\('aria-hidden'\);[^\n]*\n\s*el\.innerHTML = msgs/, 'com frases, tira o aria-hidden do espaço reservado');
   assert.match(fn, /document\.body\.classList\.toggle\('com-faixa', msgs\.length > 0\)/);
   assert.match(vit, /ligarAvisos\(nova, true\);/, 'config fresca também atualiza a faixa');
   assert.match(vit, /setProperty\('--faixa-y', Math\.max\(0, h - scrollY\) \+ 'px'\)/);
   assert.match(css, /@media \(min-width: 1024px\) \{ body\.com-faixa \.abas \{ top: calc\(16px \+ var\(--faixa-y, 34px\)\); \} \}/);
+});
+
+test('vitrine: ligarAvisos grava [] quando a config não tem faixa e esconde o espaço reservado', () => {
+  const src = vit.slice(vit.indexOf('function ligarAvisos('), vit.indexOf('// computador: o menu do topo'));
+  const rodar = (cfg) => {
+    const salvo = {}, classes = new Set(['com-faixa']), attrs = { 'aria-hidden': 'true' };
+    const el = { hidden: false, innerHTML: '', children: [], removeAttribute: (k) => delete attrs[k] };
+    const ls = { setItem: (k, v) => (salvo[k] = v), removeItem: (k) => delete salvo[k] };
+    const document = { body: { classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } } };
+    const msgsFaixa = (c) => (c?.vendas?.faixa?.ativo ? c.vendas.faixa.msgs : []);
+    new Function('msgsFaixa', '$', 'esc', 'posFaixa', 'localStorage', 'document', 'loja', 'setInterval', 'clearInterval', src + '; ligarAvisos(loja);')(
+      msgsFaixa, () => el, esc, () => {}, ls, document, cfg, () => 0, () => {});
+    return { salvo, el, classes, attrs };
+  };
+  const sem = rodar({ vendas: {} });
+  assert.equal(sem.salvo['b13-faixa'], '[]');
+  assert.equal(sem.el.hidden, true);
+  assert.ok(!sem.classes.has('com-faixa'));
+  const com = rodar({ vendas: { faixa: { ativo: true, msgs: ['Frete grátis'] } } });
+  assert.equal(com.salvo['b13-faixa'], '["Frete grátis"]');
+  assert.equal(com.el.hidden, false);
+  assert.match(com.el.innerHTML, /Frete grátis/);
+  assert.equal(com.attrs['aria-hidden'], undefined);
 });
 
 /* ---------- 4. banner ---------- */

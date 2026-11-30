@@ -304,9 +304,10 @@ table.guia td:first-child { font-weight: 700; }
 .bv-cod small { display: block; font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--tx2); margin-top: 2px; }
 
 /* recursos de venda (painel > Loja > Recursos de venda) */
-.avisos { background: var(--brand); color: #fff; height: 34px; position: relative; overflow: hidden; font-size: 13px; font-weight: 600; text-align: center; }
+/* altura fixa em toda largura: a 1ª visita reserva os 34 px vazios e o texto (1 linha, com reticências) entra sem mudar a altura */
+.avisos { background: var(--brand); color: #fff; height: 34px; min-height: 34px; max-height: 34px; box-sizing: border-box; position: relative; overflow: hidden; font-size: 13px; font-weight: 600; text-align: center; }
 .avisos[hidden] { display: none; }
-.avisos span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avisos span { position: absolute; inset: 0; display: block; line-height: 34px; padding: 0 16px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avisos span.on { opacity: 1; transform: none; }
 /* rodada 6: com a faixa visível, o menu do topo do computador fica abaixo dela (--faixa-y vem do vitrine.js:
    34 px no topo da página, 0 quando a faixa já saiu da tela) */
