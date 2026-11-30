@@ -201,6 +201,66 @@ test('lista de produtos mostra as versões no subtítulo; movimentação manual 
   assert.match(adm, /\$\{titulo\} · \$\{m\.modelo \? `\$\{esc\(m\.modelo\)\} ` : ''\}\$\{esc\(m\.tam\)\}/);
   assert.match(adm, /Desfazer \$\{tipo\} de \$\{m\.qtd\}x \$\{m\.nome\} \(\$\{m\.modelo \?/);
 });
+/* ---------- 3. vitrine: página do produto, card e filtro ---------- */
+const vit = ler('assets/vitrine.js');
+const pagina = vit.slice(vit.indexOf('async function abrirProduto('), vit.indexOf('// depois de pôr na sacola'));
+test('card: linha pequena só com as versões que têm estoque; produto sem versão não muda', () => {
+  const fonte = vit.slice(vit.indexOf('function precoCard'), vit.indexOf('// coração do cartão'));
+  const card = new Function('precoAtual', 'emPromo', 'brl', 'PARC_SEM_JUROS', 'pixPct', 'noPix', 'tem', 'esgotado', 'esc', 'extrasCard', 'tagDe', 'selosCard', 'capaImg',
+    `${fonte}; return card;`)((p) => p.preco, () => false, String, 3, () => 0, (x) => x, () => false, () => false, data.esc, () => '', () => '', () => '', () => '<img>');
+  const c = card({ id: 'c1', nome: 'Chuteira', preco: 300, modelos: ['Futsal', 'Society', 'Campo', '<b>'], variacoes: [{ tam: '40', qtd: 1, modelo: 'Futsal' }, { tam: '40', qtd: 0, modelo: 'Society' }, { tam: '41', qtd: 2, modelo: 'Campo' }, { tam: '41', qtd: 2, modelo: '<b>' }] });
+  assert.match(c, /<div class="vers-c">Futsal · Campo · &lt;b&gt;<\/div>/, 'sem Society (zerada) e com escape');
+  assert.ok(c.indexOf('class="nome"') < c.indexOf('vers-c') && c.indexOf('vers-c') < c.indexOf('class="preco"'));
+  const antigo = card({ id: 'p1', nome: 'Camisa', preco: 100, variacoes: [{ tam: 'M', qtd: 1 }] });
+  assert.doesNotMatch(antigo, /vers-c/);
+  assert.doesNotMatch(card({ id: 'c2', nome: 'X', preco: 1, esgotadoManual: true, modelos: ['Futsal'], variacoes: [{ tam: '40', qtd: 3, modelo: 'Futsal' }] }), /vers-c/);
+});
+test('produto sem versão: botão de tamanho com o mesmo HTML de antes', () => {
+  const linha = pagina.match(/const botaoTam = .*;/)[0];
+  const antigo = (p, escassez) => p.variacoes.map((v) => `<button class="tam" data-t="${data.esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${data.esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('');
+  for (const escassez of [true, false]) for (const p of [camisa, { ...camisa, esgotadoManual: true }, { variacoes: [{ tam: '<x>', qtd: 2 }, { tam: 'G', qtd: 0 }] }]) {
+    const novo = new Function('esc', 'escassez', 'p', `${linha}; return p.variacoes.map(botaoTam).join('');`)(data.esc, escassez, p);
+    assert.equal(novo, antigo(p, escassez));
+  }
+  assert.match(pagina, /const tamsHtml = \(\) => \(!comMod \? p\.variacoes\.map\(botaoTam\)\.join\(''\)/, 'sem versão: todos os tamanhos, como hoje');
+  assert.match(pagina, /\$\{comMod \? `<div class="sec-t">/, 'seção de versões só quando tem versão');
+});
+test('página: "Escolha a versão" antes do tamanho, botões com aria-pressed, esgotada desabilitada, uma só com estoque já vem marcada', () => {
+  assert.ok(pagina.indexOf("'Escolha a versão'}</span></div>") > 0);
+  assert.ok(pagina.indexOf('id="mods"') < pagina.indexOf("'Escolha o tamanho'}</span>"), 'versão vem antes do tamanho');
+  assert.match(pagina, /class="tam mod \$\{m === modelo \? 'on' : ''\}" data-m="\$\{esc\(m\)\}" aria-pressed="\$\{m === modelo\}" \$\{temEstMod\(m\) \? '' : 'disabled'\}>\$\{esc\(m\)\}\$\{temEstMod\(m\) \? '' : '<small>Esgotado<\/small>'\}/);
+  assert.match(pagina, /let modelo = comEst\.length === 1 \? comEst\[0\] : '';/);
+  assert.match(pagina, /Escolha a versão para ver os tamanhos/);
+  assert.match(pagina, /p\.variacoes\.filter\(\(v\) => v\.modelo === modelo\)\.map\(botaoTam\)/);
+  // trocar de versão limpa o tamanho que não existe/acabou
+  assert.match(pagina, /if \(tam && estoqueDe\(p, tam, modelo\) <= 0\) tam = '';/);
+  // estoque e "Só N" por versão + tamanho
+  assert.match(pagina, /const q = tam \? estoqueDe\(p, tam, modelo\) : 0;/);
+  // barra fixa: "Escolha a versão" → "Society · Tamanho 40"
+  assert.match(pagina, /if \(comMod\) pt\.textContent = !modelo \? 'Escolha a versão' : tam \? `\$\{modelo\} · Tamanho \$\{tam\}`/);
+  const c = ler('assets/vitrine.css');
+  assert.match(c, /\.tam\.mod \{ height: auto; min-height: 48px;/);
+  assert.match(c, /body\.r-pagina \.tam\.mod \{ height: auto; min-height: 54px; \}/);
+});
+test('adicionar/comprar sem versão: toast "Escolha a versão", realce e rolagem até as versões; sacola por versão', () => {
+  const add = pagina.slice(pagina.indexOf('const adicionar = (daBarra = false) =>'), pagina.indexOf('const btnSacola'));
+  const iMod = add.indexOf("toast('Escolha a versão')"), iTam = add.indexOf("toast('Escolha o tamanho')");
+  assert.ok(iMod > 0 && iMod < iTam, 'versão é cobrada antes do tamanho');
+  assert.match(add, /modsEl\.classList\.add\(daBarra \? 'realce' : 'pisca'\)/);
+  assert.match(add, /if \(daBarra\) modsEl\.scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
+  assert.match(add, /const mesmo = \(i\) => i\.id === p\.id && mesmaVar\(i, tam, mod\) && JSON\.stringify\(i\.pers \|\| null\) === JSON\.stringify\(pers\)/);
+  assert.match(add, /if \(noCarrinho >= estoqueDe\(p, tam, mod\)\)/);
+  assert.match(add, /sacola\.push\(\{ id: p\.id, tam, \.\.\.\(mod \? \{ modelo: mod \} : \{\}\), qtd: 1, \.\.\.\(pers \? \{ pers \} : \{\}\) \}\)/);
+});
+test('filtro: "Versão" da chuteira na folha de filtros, com estoque na versão (e no tamanho marcado)', () => {
+  assert.match(vit, /grupo\(versoes\.length \? 'Versão da chuteira' : 'Versão', modelos, f\.modelos, 'mod'\)/);
+  assert.match(vit, /else if \(b\.dataset\.mod\) toggle\(f\.modelos, b\.dataset\.mod\)/);
+  assert.match(vit, /f\.modelos\.size && !p\.variacoes\.some\(\(v\) => f\.modelos\.has\(v\.modelo\) && v\.qtd > 0 && !p\.esgotadoManual && \(ignorar === 'tam' \|\| !f\.tams\.size \|\| f\.tams\.has\(v\.tam\)\)\)/);
+  assert.match(vit, /f\.versoes\.clear\(\); f\.modelos\.clear\(\); \};/, 'zerar filtros limpa a versão');
+  // filtro por tamanho continua: qualquer versão com estoque no tamanho
+  assert.match(vit, /f\.tams\.size && !p\.variacoes\.some\(\(v\) => f\.tams\.has\(v\.tam\) && v\.qtd > 0 && !p\.esgotadoManual\)/);
+});
+
 test('cadastro em lote continua sem versão', () => {
   const lote = adm.slice(adm.indexOf('/* ---------- cadastro em lote'), adm.indexOf('/* ---------- editor de produto'));
   assert.doesNotMatch(lote, /modelo/);

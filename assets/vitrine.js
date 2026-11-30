@@ -23,7 +23,7 @@ const [loja, catalogo] = await Promise.all([
   api.produtos({ cache: true, aoMudar: quandoPronto(trocarProdutos) })
 ]);
 let produtos = catalogo.filter((p) => p.visivel !== false);
-const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), promo: false, q: '', ordem: '', col: null, meuTam: '' };
+const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), modelos: new Set(), promo: false, q: '', ordem: '', col: null, meuTam: '' };
 // "Meu tamanho": só o tamanho, guardado na sessão do navegador (some ao fechar a aba). Nenhum dado pessoal.
 try { f.meuTam = String(sessionStorage.getItem('b13-meutam') || '').slice(0, 8); } catch {}
 const guardarMeuTam = (t) => { f.meuTam = t; try { t ? sessionStorage.setItem('b13-meutam', t) : sessionStorage.removeItem('b13-meutam'); } catch {} };
@@ -176,10 +176,15 @@ function precoCard(p) {
   const selo = tem('pixSelo') ? ` <b class="pix-off">${pixPct()}% off</b>` : '';
   return `<div class="preco"><span class="vpix">${brl(noPix(base))}</span> <small class="nopix">no Pix${selo}</small>${de}</div><div class="parc">ou ${parc}</div>`;
 }
+// produto com versões (chuteira Futsal, Society, Campo): linha pequena só com as versões que têm estoque
+const versoesCard = (p) => {
+  const l = (Array.isArray(p.modelos) ? p.modelos : []).filter((m) => m && !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0));
+  return l.length ? `<div class="vers-c">${l.map(esc).join(' · ')}</div>` : '';
+};
 function card(p) {
   return `<a class="card ${esgotado(p) ? 'esg' : ''}" href="#p/${esc(p.id)}">
     <div class="ph">${capaImg(p, 'alt="" loading="lazy"')}${extrasCard(p)}</div>
-    <div class="info"><div class="nome">${esc(p.nome)}</div>${precoCard(p)}${tagDe(p) ? `<div class="tag-l">${tagDe(p)}</div>` : ''}${selosCard(p)}</div></a>`;
+    <div class="info"><div class="nome">${esc(p.nome)}</div>${versoesCard(p)}${precoCard(p)}${tagDe(p) ? `<div class="tag-l">${tagDe(p)}</div>` : ''}${selosCard(p)}</div></a>`;
 }
 
 // coração do cartão: favorita sem abrir o produto
@@ -211,6 +216,8 @@ function filtrar(ignorar) {
     if (ignorar !== 'time' && f.times.size && !f.times.has(p.time)) return false;
     if (ignorar !== 'liga' && f.ligas.size && !f.ligas.has(ligaDe(p))) return false;
     if (ignorar !== 'versao' && f.versoes.size && !f.versoes.has(p.versao)) return false;
+    // versão da chuteira (modelo): precisa ter estoque na versão (e no tamanho marcado, se tiver filtro de tamanho)
+    if (f.modelos.size && !p.variacoes.some((v) => f.modelos.has(v.modelo) && v.qtd > 0 && !p.esgotadoManual && (ignorar === 'tam' || !f.tams.size || f.tams.has(v.tam)))) return false;
     return true;
   });
 }
@@ -223,8 +230,8 @@ function ordenar(l) {
   if (o === 'novos') return [...l].sort((a, b) => fim(a) - fim(b) || b.criadoEm - a.criadoEm);
   return l;
 }
-const nFiltros = () => f.tams.size + f.times.size + f.ligas.size + f.versoes.size + (f.promo ? 1 : 0) + (f.col ? 1 : 0) + (f.meuTam ? 1 : 0);
-const zerarFiltros = () => { f.col = null; f.cat = ''; f.promo = false; f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); };
+const nFiltros = () => f.tams.size + f.times.size + f.ligas.size + f.versoes.size + f.modelos.size + (f.promo ? 1 : 0) + (f.col ? 1 : 0) + (f.meuTam ? 1 : 0);
+const zerarFiltros = () => { f.col = null; f.cat = ''; f.promo = false; f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.modelos.clear(); };
 // ligas que têm produto, na ordem da lista (Brasileirão primeiro)
 const ligasDe = (lista) => { const tem = new Set(lista.map(ligaDe).filter(Boolean)); return LIGAS.filter((l) => tem.has(l)); };
 
@@ -297,7 +304,7 @@ function irPara(t) {
 // anima a entrada só quando muda a tela ou o filtro (não a cada letra digitada na busca)
 let chaveTela = '';
 function render() {
-  const chave = [aba, f.cat, f.promo, f.ordem, f.meuTam, [...f.tams], [...f.times], [...f.ligas], [...f.versoes], pd.carregando].join('|');
+  const chave = [aba, f.cat, f.promo, f.ordem, f.meuTam, [...f.tams], [...f.times], [...f.ligas], [...f.versoes], [...f.modelos], pd.carregando].join('|');
   $('#tela').classList.toggle('anima', chave !== chaveTela);
   chaveTela = chave;
   document.body.classList.toggle('fundo', aba === 'inicio');
@@ -605,7 +612,7 @@ function telaSacola() {
     <div class="sac">
     <div class="itens">${sacola.map((i, k) => {
       const p = porId(i.id);
-      const max = estoqueDe(p, i.tam);
+      const max = estoqueDe(p, i.tam, i.modelo);
       return `<div class="item"><a class="ph" href="#p/${esc(p.id)}">${capaImg(p)}</a><div>
         <div class="nm">${esc(p.nome)}</div><div class="sb">Tamanho ${esc(i.tam)}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
         ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
@@ -962,6 +969,8 @@ function abrirFiltros() {
   const times = [...new Set(base.map((p) => p.time).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const ligas = ligasDe(base);
   const versoes = VERSOES.filter((v) => base.some((p) => p.versao === v));
+  // versões da chuteira (Futsal, Society, Campo...) que têm estoque, na ordem do cadastro
+  const modelos = [...new Set(base.flatMap((p) => modelosDe(p).filter((m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0))))];
   const temPromo = base.some(emPromo);
   const grupo = (titulo, itens, set, chave) =>
     itens.length ? `<div class="sec-t">${titulo}</div><div class="chips">${itens.map((t) => `<button class="chip ${set.has(t) ? 'on' : ''}" data-${chave}="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '';
@@ -973,6 +982,7 @@ function abrirFiltros() {
         ${grupo('Tamanho', tams, f.tams, 'tam')}
         ${grupo('Liga', ligas, f.ligas, 'liga')}
         ${grupo('Versão', versoes, f.versoes, 'versao')}
+        ${grupo(versoes.length ? 'Versão da chuteira' : 'Versão', modelos, f.modelos, 'mod')}
         ${grupo('Time', times, f.times, 'time')}
         ${temPromo ? `<label class="sw" style="margin-top:12px"><span>Só promoções</span><input type="checkbox" id="fPromo" ${f.promo ? 'checked' : ''}></label>` : ''}
       </div>
@@ -986,7 +996,8 @@ function abrirFiltros() {
     else if (b.dataset.time) toggle(f.times, b.dataset.time);
     else if (b.dataset.liga) toggle(f.ligas, b.dataset.liga);
     else if (b.dataset.versao) toggle(f.versoes, b.dataset.versao);
-    else if ('zerar' in b.dataset) { f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.promo = false; guardarMeuTam(''); }
+    else if (b.dataset.mod) toggle(f.modelos, b.dataset.mod);
+    else if ('zerar' in b.dataset) { f.tams.clear(); f.times.clear(); f.ligas.clear(); f.versoes.clear(); f.modelos.clear(); f.promo = false; guardarMeuTam(''); }
     else if ('fechar' in b.dataset) return fecharFiltros();
     desenhar(); render();
   };
@@ -1060,6 +1071,17 @@ async function abrirProduto(id, soAtualizar = false) {
   if (!pg.classList.contains('on')) scrollAntes = scrollY;
   let tam = '';
   const esg = esgotado(p);
+  // versão da chuteira (Futsal, Society, Campo): escolhe a versão antes do tamanho. Sem versão: como sempre.
+  const mods = modelosDe(p);
+  const comMod = mods.length > 0;
+  const temEstMod = (m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0);
+  const comEst = mods.filter(temEstMod);
+  let modelo = comEst.length === 1 ? comEst[0] : ''; // só uma versão com estoque: já vem escolhida
+  const botaoTam = (v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`;
+  // tamanhos da versão escolhida (sem versão escolhida: o aviso para escolher)
+  const tamsHtml = () => (!comMod ? p.variacoes.map(botaoTam).join('')
+    : !modelo ? '<p class="sem-mod">Escolha a versão para ver os tamanhos</p>'
+    : p.variacoes.filter((v) => v.modelo === modelo).map(botaoTam).join(''));
   const fav = () => favs.includes(p.id);
   const rel = sugestoes([p], new Set([p.id]));
   const podePers = ligado(PERS) && p.categoria === 'camisa' && !esg;
@@ -1080,8 +1102,10 @@ async function abrirProduto(id, soAtualizar = false) {
         ${esg ? '' : cupomProdutoHtml(p)}
         ${QUADRO && fx && !esg ? quadroCombo(p) : fx && !esg ? `<div class="prog mini">${ico('sacola', 15)}<span><b>${esc(rotuloFaixa(fx))}</b> em ${nomeCat(p.categoria, 2)}${fx.pague ? `: sai ${brl(Math.round(precoAtual(p) * (100 - fx.pct)) / 100)} cada` : ''}</span></div>` : ''}
         ${PROVA ? provaNumeros(true) : ''}
+        ${comMod ? `<div class="sec-t"><span>${esg ? 'Versões' : 'Escolha a versão'}</span></div>
+        <div class="tams mods" id="mods" role="group" aria-label="Versões">${mods.map((m) => `<button class="tam mod ${m === modelo ? 'on' : ''}" data-m="${esc(m)}" aria-pressed="${m === modelo}" ${temEstMod(m) ? '' : 'disabled'}>${esc(m)}${temEstMod(m) ? '' : '<small>Esgotado</small>'}</button>`).join('')}</div>` : ''}
         <div class="sec-t"><span>${esg ? 'Tamanhos' : 'Escolha o tamanho'}</span><button class="lnk-guia" data-guia>${ico('regua', 16)} Guia de tamanhos</button></div>
-        <div class="tams" id="tams">${p.variacoes.map((v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('')}</div>
+        <div class="tams" id="tams">${tamsHtml()}</div>
         <p class="restam" id="restam" aria-live="polite"></p>
         ${tem('guia') && p.categoria === 'camisa' && p.versao === 'Jogador' ? `<p class="dica-tam">${ico('regua', 15)} ${esc(DICA_JOGADOR)}</p>` : ''}
         ${tem('duvida') && !esg ? `<button class="lnk-duvida" data-duvida>${icoWhats(16)} ${esc(TXT_DUVIDA)}</button>` : ''}
@@ -1111,7 +1135,7 @@ async function abrirProduto(id, soAtualizar = false) {
       </div>
     </main>
     ${esg ? '' : `<div class="pd-barra" role="region" aria-label="Comprar ${esc(p.nome)}">
-      <div class="pdb-i"><b id="pdbPreco">${precoBarra(precoAtual(p))}</b><small id="pdbTam" aria-live="polite">Escolha o tamanho</small></div>
+      <div class="pdb-i"><b id="pdbPreco">${precoBarra(precoAtual(p))}</b><small id="pdbTam" aria-live="polite">${comMod ? (modelo ? `${esc(modelo)} · Escolha o tamanho` : 'Escolha a versão') : 'Escolha o tamanho'}</small></div>
       <button class="btn" id="btnComprarB">Comprar</button></div>`}`;
   pg.classList.remove('sai'); pg.classList.add('on');
   $('#tela').inert = true; // um <main> ativo por vez: a vitrine atrás da página do produto fica fora do alcance
@@ -1132,7 +1156,7 @@ async function abrirProduto(id, soAtualizar = false) {
     toast(`Cupom ${CUPOMP.codigo} copiado. Ele já vai preenchido no pagamento.`);
   };
   const btnDuvida = pg.querySelector('[data-duvida]');
-  if (btnDuvida) btnDuvida.onclick = () => { rs.whats(p); window.open(linkWhats(`Olá! Tenho uma dúvida sobre o tamanho desta peça:\n*${p.nome}*${tam ? `\nPensei no ${tam}` : ''}\n${location.href.split('#')[0]}#p/${p.id}`), '_blank', 'noopener'); };
+  if (btnDuvida) btnDuvida.onclick = () => { rs.whats(p); window.open(linkWhats(`Olá! Tenho uma dúvida sobre o tamanho desta peça:\n*${p.nome}*${comMod && modelo ? `\nVersão: ${modelo}` : ''}${tam ? `\nPensei no ${tam}` : ''}\n${location.href.split('#')[0]}#p/${p.id}`), '_blank', 'noopener'); };
   if (podePers) {
     const atual = () => {
       const nome = pg.querySelector('#persNome').value.toUpperCase().replace(/[^A-ZÀ-Ú .'-]/g, '');
@@ -1173,26 +1197,55 @@ async function abrirProduto(id, soAtualizar = false) {
     galEl.scrollTo({ left: Math.max(0, Math.min(n - 1, alvo)) * w, behavior: 'smooth' });
   };
   const tamsEl = pg.querySelector('#tams');
+  const modsEl = pg.querySelector('#mods');
+  // barra fixa e "Só N no tamanho X" (estoque da versão + tamanho escolhidos)
+  const marcarEscolha = () => {
+    const pt = pg.querySelector('#pdbTam');
+    if (pt) {
+      pt.textContent = tam ? `Tamanho ${tam}` : 'Escolha o tamanho';
+      // com versões: "Escolha a versão" → "Society · Tamanho 40"
+      if (comMod) pt.textContent = !modelo ? 'Escolha a versão' : tam ? `${modelo} · Tamanho ${tam}` : `${modelo} · Escolha o tamanho`;
+    }
+    const q = tam ? estoqueDe(p, tam, modelo) : 0;
+    pg.querySelector('#restam').textContent = avisoEstoque(tam, q);
+  };
   tamsEl.onclick = (e) => {
     const b = e.target.closest('.tam');
     if (!b || b.disabled) return;
     tam = tam === b.dataset.t ? '' : b.dataset.t;
-    pg.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
-    const pt = pg.querySelector('#pdbTam'); if (pt) pt.textContent = tam ? `Tamanho ${tam}` : 'Escolha o tamanho';
-    const q = tam ? estoqueDe(p, tam) : 0;
-    pg.querySelector('#restam').textContent = avisoEstoque(tam, q);
+    tamsEl.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
+    marcarEscolha();
+  };
+  // trocar de versão: mostra só os tamanhos dela; o tamanho escolhido sai se não existe ou acabou na nova
+  if (modsEl) modsEl.onclick = (e) => {
+    const b = e.target.closest('.mod');
+    if (!b || b.disabled || b.dataset.m === modelo) return;
+    modelo = b.dataset.m;
+    modsEl.querySelectorAll('.mod').forEach((x) => { x.classList.toggle('on', x.dataset.m === modelo); x.setAttribute('aria-pressed', x.dataset.m === modelo); });
+    if (tam && estoqueDe(p, tam, modelo) <= 0) tam = '';
+    tamsEl.innerHTML = tamsHtml();
+    tamsEl.querySelectorAll('.tam').forEach((x) => { x.classList.toggle('on', x.dataset.t === tam); x.setAttribute('aria-pressed', x.dataset.t === tam); });
+    marcarEscolha();
   };
   pg.querySelector('#btnWhats').onclick = () => {
     const url = location.href.split('#')[0] + '#p/' + p.id;
     const txt = esg
       ? `Olá! Vi no catálogo e quero ser avisado quando chegar:\n*${p.nome}*\n${url}`
-      : `Olá! Vi no catálogo e tenho interesse:\n*${p.nome}*${tam ? `\nTamanho: ${tam}` : ''}\nValor: ${brl(precoAtual(p))}\n${url}`;
+      : `Olá! Vi no catálogo e tenho interesse:\n*${p.nome}*${comMod && modelo ? `\nVersão: ${modelo}` : ''}${tam ? `\nTamanho: ${tam}` : ''}\nValor: ${brl(precoAtual(p))}\n${url}`;
     api.contar(p.id, 'whats');
     rs.whats(p);
     window.open(linkWhats(txt), '_blank', 'noopener');
   };
   // põe na sacola; devolve a linha ou null (sem tamanho, sem estoque...)
   const adicionar = (daBarra = false) => {
+    // produto com versões: primeiro a versão (mesmo jeito de chamar a atenção que o tamanho)
+    if (comMod && !modelo) {
+      toast('Escolha a versão');
+      modsEl.classList.remove('pisca', 'realce'); void modsEl.offsetWidth; modsEl.classList.add(daBarra ? 'realce' : 'pisca');
+      if (daBarra) modsEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      modsEl.querySelector('.mod:not([disabled])')?.focus({ preventScroll: daBarra });
+      return null;
+    }
     if (!tam) {
       toast('Escolha o tamanho');
       const efeito = daBarra ? 'realce' : 'pisca';
@@ -1204,11 +1257,13 @@ async function abrirProduto(id, soAtualizar = false) {
     }
     if (pers?.querNome && !pers.nome && !pers.numero) { toast('Escreva o nome ou o número da personalização'); return null; }
     if (pers) delete pers.querNome;
-    const mesmo = (i) => i.id === p.id && i.tam === tam && JSON.stringify(i.pers || null) === JSON.stringify(pers);
+    // mesma linha = mesmo produto + tamanho + versão + personalização; o limite é o estoque da versão + tamanho
+    const mod = comMod ? modelo : '';
+    const mesmo = (i) => i.id === p.id && mesmaVar(i, tam, mod) && JSON.stringify(i.pers || null) === JSON.stringify(pers);
     const ja = sacola.find(mesmo);
-    const noCarrinho = sacola.filter((i) => i.id === p.id && i.tam === tam).reduce((t, i) => t + i.qtd, 0);
-    if (noCarrinho >= estoqueDe(p, tam)) { toast('Esse é todo o estoque desse tamanho'); return null; }
-    if (ja) ja.qtd++; else sacola.push({ id: p.id, tam, qtd: 1, ...(pers ? { pers } : {}) });
+    const noCarrinho = sacola.filter((i) => i.id === p.id && mesmaVar(i, tam, mod)).reduce((t, i) => t + i.qtd, 0);
+    if (noCarrinho >= estoqueDe(p, tam, mod)) { toast(mod ? 'Esse é todo o estoque dessa versão nesse tamanho' : 'Esse é todo o estoque desse tamanho'); return null; }
+    if (ja) ja.qtd++; else sacola.push({ id: p.id, tam, ...(mod ? { modelo: mod } : {}), qtd: 1, ...(pers ? { pers } : {}) });
     salvarSacola(p);
     px('AddToCart', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
     return ja || sacola[sacola.length - 1];
