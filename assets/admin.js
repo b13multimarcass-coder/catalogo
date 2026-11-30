@@ -619,7 +619,7 @@ function abrirPedido(id) {
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
       ${p.status === 'enviado' ? '<button class="btn" data-x="entregue">Marcar como entregue</button>' : ''}
       ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
-      ${['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
+      ${['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) || (etAtiva && ['pago', 'enviado'].includes(p.status)) ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
     </div>`;
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
   pg.onclick = async (ev) => {
@@ -657,8 +657,28 @@ function abrirPedido(id) {
     // no pedido como histórico; só o status volta para "pago, a enviar" (e a etiqueta libera)
     if (x === 'liberar' && STATUS_LIBERAR.includes(p.status)) campos = { status: 'pago' };
     if (x === 'cancelar') {
-      const msg = ['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
-      if (!confirm(msg)) return; campos = { status: 'cancelado' };
+      // com etiqueta ativa: primeiro cancela o envio no Melhor Envio. Se ele recusar (já postada), o pedido
+      // só é cancelado com nova confirmação, porque a etiqueta continua valendo.
+      let semEtiqueta = true;
+      if (etAtiva) {
+        const mesmoAssim = `Cancelar o pedido mesmo assim? A etiqueta continua valendo no Melhor Envio.`;
+        if (confirm(`O pedido ${p.id} tem etiqueta no Melhor Envio. Cancelar a etiqueta primeiro?\nSó funciona se ainda não foi postada. O valor volta para a carteira do Melhor Envio em até 12 h.`)) {
+          b.disabled = true; b.textContent = 'Cancelando o envio…';
+          try { await cancelarEnvio(api, p.id); toast('Envio cancelado'); }
+          catch (err) {
+            semEtiqueta = false;
+            if (!confirm(`${err.message}\n\n${mesmoAssim}`)) { await recarregar(); return abrirPedido(p.id); }
+          }
+        } else {
+          semEtiqueta = false;
+          if (!confirm(mesmoAssim)) return;
+        }
+      }
+      const pago = STATUS_PAGOS.includes(p.status);
+      const msg = pago ? `Cancelar o pedido ${p.id}? Faça antes a devolução do dinheiro pela InfinitePay: o painel não devolve sozinho.` : `Cancelar o pedido ${p.id}? Ele ainda não foi pago.`;
+      // não pago e o cliente já confirmou acima: não pergunta de novo
+      if ((pago || semEtiqueta) && !confirm(msg)) { if (etAtiva) { await recarregar(); return abrirPedido(p.id); } return; }
+      campos = { status: 'cancelado' };
     }
     if (!campos) return;
     b.disabled = true;
