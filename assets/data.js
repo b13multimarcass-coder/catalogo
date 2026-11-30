@@ -180,6 +180,7 @@ function demoApi({ seedDemo, pedidosDemo, rastreioDemo }) {
     async banner() { return s.banner || null; },
     async salvarBanner(b) { s.banner = { img: b.img, fotoId: b.fotoId, v: b.v, w: b.w, h: b.h }; salvar(); },
     async apagarBanner() { delete s.banner; salvar(); },
+    async capas() { return []; }, // demonstração não tem capas leves
     async dias() { return Object.entries(s.dias || {}).map(([id, d]) => ({ id, ...d })); },
     async visitantes(desde) { return Object.entries(s.visitantes || {}).map(([id, v]) => ({ id, ...v })).filter((v) => v.ultimo >= desde); },
     async marcarVisitante(id, campos) { Object.assign(s.visitantes?.[id] || {}, campos); salvar(); },
@@ -349,6 +350,8 @@ async function firebaseApi() {
     async banner() { const d = await getDoc(doc(db, 'config', 'banner')); return d.exists() ? d.data() : null; },
     async salvarBanner(b) { await setDoc(doc(db, 'config', 'banner'), { img: b.img, fotoId: b.fotoId, v: b.v, w: b.w, h: b.h }); },
     async apagarBanner() { await deleteDoc(doc(db, 'config', 'banner')); },
+    // todas as capas (painel > Refazer capas em JPEG; só quando o lojista aperta, nunca ao abrir o painel)
+    async capas() { return lista('capas'); },
     async visitantes(desde) {
       return (await getDocs(query(collection(db, 'visitantes'), where('ultimo', '>=', desde)))).docs.map((d) => ({ id: d.id, ...d.data() }));
     },
@@ -591,6 +594,11 @@ function desenhar(file, max, q, tipo = 'image/jpeg', qJpeg = q) {
 // (cerca de 11 KB; uns 15 KB em base64). No Safari sai JPEG 0,7 com 400 px.
 export const CAPA_MAX = 400, CAPA_Q = 0.7;
 export const capaDe = (src) => comprimir(src, CAPA_MAX, CAPA_Q, 'image/webp');
+// O navegador gera WebP? (Chrome e Edge sim; Safari/iPhone devolve PNG e as fotos saem em JPEG, mais pesadas)
+export function suportaWebp() {
+  try { const c = document.createElement('canvas'); c.width = c.height = 1; return String(c.toDataURL('image/webp')).startsWith('data:image/webp'); } catch { return false; }
+}
+export const AVISO_JPEG_CAPAS = 'Seu navegador salva as fotos em JPEG. Use o Chrome no computador para deixar as capas mais leves.';
 export const AVISO_JPEG_BANNER = 'Para o banner ficar mais leve, use o Chrome no computador.';
 export const eJpeg = (img) => typeof img === 'string' && img.startsWith('data:image/jpeg');
 

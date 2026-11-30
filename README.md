@@ -65,6 +65,9 @@ Não roda sozinha. Quem roda em produção é o lojista ou o Carlson, depois do 
 
 **Banner mais rápido** (Painel > Loja, uma vez, pelo Chrome no computador): **Baixar cópia de segurança** (JSON com `config/loja.vendas.banner` e o documento `fotos/{fotoId}`) e depois **Otimizar banner agora** (o botão só liga depois da cópia). Lê `fotos/{fotoId}.full`, gera o WebP 800 px e grava só `config/banner`. A foto original não é apagada nem mudada.
 
+**Refazer capas em JPEG** (mesmo bloco das fotos da vitrine, pelo Chrome no computador): capas feitas pelo iPhone ficaram em JPEG (~32 KB). **Contar capas em JPEG** lê a coleção `capas` só ao apertar. **Refazer capas em JPEG** gera de novo, a partir da 1ª foto do produto, em WebP 400 px 0,7, grava `capas/{id}` e só depois `produtos.capaV` (lotes de 20; quem falhar entra de novo na próxima vez). No Safari/iPhone não refaz e avisa para usar o Chrome. A cópia de segurança do bloco agora também leva as capas em JPEG.
+
+Teste no emulador (nunca em produção): `firebase emulators:start --only firestore,auth --project demo-b13`, depois `node testes/emulador-semear.mjs` (66 produtos de exemplo no formato antigo e o lojista `lojista@b13.teste` / `senha123`), `python3 -m http.server 8000` e abrir `http://localhost:8000/admin.html?emulador`.
 
 ## Identidade visual
 - Originais enviados pela B13 em `identidade/`. Azul da marca: `#4055A2`.

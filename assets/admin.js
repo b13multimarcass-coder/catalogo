@@ -1,4 +1,4 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, bannerLeve, eJpeg, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261130b';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261130b';
 import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261130b';
 import { ORIGENS } from './rastreio.js?v=20261130b';
 import { lerCeps, descreverCeps } from './cep.js?v=20261130b';
@@ -1585,7 +1585,12 @@ function otimizarFotosHtml() {
     <p id="capasSt" style="font-size:14px;margin-bottom:10px" aria-live="polite">${falta ? `${falta} ${falta === 1 ? 'produto ainda tem' : 'produtos ainda têm'} a foto antiga.` : 'Todas as fotos da vitrine já estão otimizadas.'}</p>
     <button class="btn sec" data-l="capasCopia">${ico('caixa', 18)} Baixar cópia de segurança</button>
     <button class="btn sec" data-l="capasSimular" style="margin-top:10px">Simular</button>
-    <button class="btn" data-l="capasOtimizar" style="margin-top:10px">Otimizar agora</button>`;
+    <button class="btn" data-l="capasOtimizar" style="margin-top:10px">Otimizar agora</button>
+    <h3 style="margin-top:22px;font-size:16px">Refazer capas em JPEG (deixar mais leves)</h3>
+    <p class="muted" style="font-size:14px;margin-bottom:10px">Capas feitas pelo iPhone ficaram em JPEG, mais pesadas. Aqui elas são feitas de novo a partir da 1ª foto do produto, no formato leve (WebP). As fotos do produto não mudam. Antes, baixe a cópia de segurança (botão acima).</p>
+    <p id="capasJpegSt" style="font-size:14px;margin-bottom:10px" aria-live="polite">Toque em "Contar capas em JPEG" para ver quantas são.</p>
+    <button class="btn sec" data-l="capasJpegContar">Contar capas em JPEG</button>
+    <button class="btn" data-l="capasJpegRefazer" style="margin-top:10px">Refazer capas em JPEG</button>`;
 }
 async function otimizarFotos(acao, botao) {
   if (api.modo !== 'firebase' || S.otimizando) return;
@@ -1599,10 +1604,14 @@ async function otimizarFotos(acao, botao) {
     if (acao === 'capasCopia') {
       // { id, thumb } de todos os produtos que ainda têm a miniatura antiga, baixado neste aparelho
       const dados = todos.filter((p) => p.thumb).map(({ id, thumb }) => ({ id, thumb }));
-      baixarJson(`b13-copia-fotos-capa-${new Date().toISOString().slice(0, 10)}.json`, { geradoEm: new Date().toISOString(), produtos: dados });
+      // e as capas em JPEG (capas/{id} = { img, v }), para dar para voltar depois de "Refazer capas em JPEG"
+      const capas = (await api.capas()).filter((c) => eJpeg(c.img)).map(({ id, img, v }) => ({ id, img, v }));
+      baixarJson(`b13-copia-fotos-capa-${new Date().toISOString().slice(0, 10)}.json`, { geradoEm: new Date().toISOString(), produtos: dados, capasJpeg: capas });
       S.copiaCapas = true;
-      return msg(`Cópia baixada: ${dados.length} ${dados.length === 1 ? 'foto' : 'fotos'} (${tamTxt(dados.reduce((t, d) => t + d.thumb.length, 0))}). Guarde o arquivo.`);
+      const tam = tamTxt(dados.reduce((t, d) => t + d.thumb.length, 0) + capas.reduce((t, c) => t + c.img.length, 0));
+      return msg(`Cópia baixada: ${dados.length} ${dados.length === 1 ? 'foto antiga' : 'fotos antigas'} e ${capas.length} ${capas.length === 1 ? 'capa' : 'capas'} em JPEG (${tam}). Guarde o arquivo.`);
     }
+    if (acao === 'capasJpegContar' || acao === 'capasJpegRefazer') return await refazerCapasJpeg(acao, todos);
     if (!falta.length) return msg('Todas as fotos da vitrine já estão otimizadas. Nada para fazer.');
     if (acao === 'capasSimular') {
       // gera as capas só na memória do aparelho para medir: nada é gravado
@@ -1618,18 +1627,19 @@ async function otimizarFotos(acao, botao) {
     // Otimizar agora
     if (!S.copiaCapas && !confirm('Você ainda não baixou a cópia de segurança neste aparelho. Continuar mesmo assim?')) return msg('Baixe a cópia de segurança antes de otimizar.');
     if (!confirm(`Otimizar as fotos de ${falta.length} ${falta.length === 1 ? 'produto' : 'produtos'} agora?`)) return;
-    let ok = 0, erros = 0;
+    let ok = 0, erros = 0, jpeg = false;
     for (let i = 0; i < falta.length; i += LOTE_CAPAS) {
       const lote = [];
       for (const p of falta.slice(i, i + LOTE_CAPAS)) {
         msg(`Preparando ${ok + erros + lote.length + 1} de ${falta.length}…`);
-        try { lote.push({ id: p.id, img: await capaDe(p.thumb) }); } catch (e) { console.error(e); erros++; }
+        try { const img = await capaDe(p.thumb); if (eJpeg(img)) jpeg = true; lote.push({ id: p.id, img }); } catch (e) { console.error(e); erros++; }
       }
       if (!lote.length) continue;
       msg(`Gravando ${ok + erros + lote.length} de ${falta.length}…`);
       try { await comPrazo(api.gravarCapas(lote), 60); ok += lote.length; } catch (e) { console.error(e); erros += lote.length; }
     }
-    msg(`${ok} ${ok === 1 ? 'foto otimizada' : 'fotos otimizadas'}.${erros ? ` ${erros} não deu: toque em "Otimizar agora" de novo para tentar só essas.` : ' Abra o site no celular e confira.'}`);
+    // Safari/iPhone: as capas saíram em JPEG (funcionam, mas mais pesadas)
+    msg(`${ok} ${ok === 1 ? 'foto otimizada' : 'fotos otimizadas'}.${erros ? ` ${erros} não deu: toque em "Otimizar agora" de novo para tentar só essas.` : ' Abra o site no celular e confira.'}${jpeg ? ' ' + AVISO_JPEG_CAPAS : ''}`);
     S.produtos = await api.produtos();
   } catch (e) {
     console.error(e); msg(msgErro(e));
@@ -1646,6 +1656,48 @@ function baixarJson(nome, dados) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+/* ---------- Refazer capas em JPEG ----------
+   Capas geradas no Safari/iPhone saíram em JPEG (~32 KB; em WebP ficam com 6 a 15 KB). Lê a coleção capas só
+   quando o lojista aperta. Cada capa JPEG é feita de novo a partir da 1ª foto do produto (WebP 400 px q0,7) e
+   gravada pelo mesmo api.gravarCapas da migração: 1º capas/{id} com v novo, só depois produtos.capaV. Lotes de
+   até 20; quem falhar continua em JPEG e entra de novo na próxima vez. Sem WebP no navegador não refaz. */
+async function refazerCapasJpeg(acao, todos) {
+  const msg = (t) => { const e = $('#capasJpegSt'); if (e) e.textContent = t; };
+  msg('Contando as capas…');
+  const porId = new Map(todos.map((p) => [p.id, p]));
+  // só capas de produto que ainda existe (capa sem produto não tem capaV para atualizar)
+  const jpeg = (await api.capas()).filter((c) => eJpeg(c.img) && porId.has(c.id));
+  if (!jpeg.length) return msg('Nenhuma capa em JPEG. Todas já estão leves.');
+  const total = jpeg.reduce((t, c) => t + c.img.length, 0);
+  const resumo = `${jpeg.length} ${jpeg.length === 1 ? 'capa está' : 'capas estão'} em JPEG (${tamTxt(total)} no total).`;
+  if (acao === 'capasJpegContar') return msg(resumo);
+  if (!suportaWebp()) return msg(AVISO_JPEG_CAPAS);
+  if (!S.copiaCapas && !confirm('Você ainda não baixou a cópia de segurança neste aparelho. Continuar mesmo assim?')) return msg('Baixe a cópia de segurança antes de refazer as capas.');
+  if (!confirm(`${resumo} Refazer agora no formato leve?`)) return msg(resumo);
+  let ok = 0, erros = 0, antes = 0, depois = 0;
+  for (let i = 0; i < jpeg.length; i += LOTE_CAPAS) {
+    const lote = [];
+    let a = 0, d = 0;
+    for (const c of jpeg.slice(i, i + LOTE_CAPAS)) {
+      msg(`Preparando ${ok + erros + lote.length + 1} de ${jpeg.length}…`);
+      try {
+        const p = porId.get(c.id);
+        const [f0] = p.fotoIds?.length ? await api.fotos({ fotoIds: p.fotoIds.slice(0, 1) }) : [];
+        const src = f0?.thumb || f0?.full;
+        if (!src) throw new Error('produto sem foto');
+        const img = await capaDe(src);
+        if (!img.startsWith('data:image/webp')) throw new Error('o navegador não gerou WebP');
+        lote.push({ id: c.id, img }); a += c.img.length; d += img.length;
+      } catch (e) { console.error(e); erros++; }
+    }
+    if (!lote.length) continue;
+    msg(`Gravando ${ok + erros + lote.length} de ${jpeg.length}…`);
+    try { await comPrazo(api.gravarCapas(lote), 60); ok += lote.length; antes += a; depois += d; } catch (e) { console.error(e); erros += lote.length; }
+  }
+  msg(`${ok} ${ok === 1 ? 'capa refeita' : 'capas refeitas'}${ok ? ` (de ${tamTxt(antes)} para ${tamTxt(depois)})` : ''}.${erros ? ` ${erros} não deu: toque em "Refazer capas em JPEG" de novo para tentar só essas.` : ' Abra o site no celular e confira.'}`);
+  S.produtos = await api.produtos();
+}
+
 /* ---------- Banner mais rápido ----------
    A vitrine busca config/banner (foto do banner em WebP 800 px, ~70 KB) antes de o Firebase carregar
    (assets/banner-cedo.js). Banner novo já grava essa versão leve sozinho; o banner que já estava no ar
@@ -1883,7 +1935,7 @@ function telaLoja() {
         return toast('Foto do banner tirada');
       }
       if (a === 'copiarLeads') return copiar(S.leads.map((l) => `${l.nome || 'Sem nome'}\t${l.whats}\t${new Date(l.criadoEm).toLocaleDateString('pt-BR')}`).join('\n'), `${S.leads.length} contatos copiados. Cole numa planilha.`);
-      if (a === 'capasCopia' || a === 'capasSimular' || a === 'capasOtimizar') return otimizarFotos(a, b);
+      if (a === 'capasCopia' || a === 'capasSimular' || a === 'capasOtimizar' || a === 'capasJpegContar' || a === 'capasJpegRefazer') return otimizarFotos(a, b);
       if (a === 'bannerCopia' || a === 'bannerOtimizar') return otimizarBanner(a);
       if (a === 'sair') api.sair();
       if (a === 'reset' && confirm('Voltar os dados de exemplo? O que foi mexido na demonstração se perde.')) { await api.resetarDemo(); location.reload(); }

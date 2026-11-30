@@ -1,4 +1,4 @@
-// Banner leve em WebP (config/banner, buscado cedo).
+// Banner leve em WebP (config/banner, buscado cedo) e refazer capas em JPEG.
 // Só funções puras, navegador falso e leitura dos arquivos: nada sai do computador e nada toca o Firestore de produção.
 // Rodar: node --test testes/
 import { test } from 'node:test';
@@ -160,6 +160,11 @@ test('bannerLeve: sem WebP (Safari antigo) salva JPEG 800 px qualidade 0,7 e avi
   assert.deepEqual(pedidos.at(-1), ['image/jpeg', 0.7, 640, 800]);
   assert.equal(pedidos.length, 2, 'não fica tentando WebP de novo');
 });
+test('suportaWebp: canvas que devolve WebP = true; que devolve PNG (Safari) = false; sem canvas = false', () => {
+  navegadorFalso(true); assert.equal(data.suportaWebp(), true);
+  navegadorFalso(false); assert.equal(data.suportaWebp(), false);
+  globalThis.document = { createElement: () => { throw new Error('sem canvas'); } }; assert.equal(data.suportaWebp(), false);
+});
 test('comprimir e capaDe continuam devolvendo só o endereço da imagem', async () => {
   navegadorFalso(true);
   assert.equal(typeof await data.comprimir('data:image/jpeg;base64,X', 600, 0.7), 'string');
@@ -172,6 +177,7 @@ test('Firebase: banner() lê, salvarBanner() grava e apagarBanner() apaga só co
   assert.match(fb, /async banner\(\) \{ const d = await getDoc\(doc\(db, 'config', 'banner'\)\)/);
   assert.match(fb, /async salvarBanner\(b\) \{ await setDoc\(doc\(db, 'config', 'banner'\), \{ img: b\.img, fotoId: b\.fotoId, v: b\.v, w: b\.w, h: b\.h \}\); \}/);
   assert.match(fb, /async apagarBanner\(\) \{ await deleteDoc\(doc\(db, 'config', 'banner'\)\); \}/);
+  assert.match(fb, /async capas\(\) \{ return lista\('capas'\); \}/);
 });
 test('regras: config/{doc} já é leitura pública e escrita só do lojista (config/banner não precisou mudar a regra)', () => {
   assert.match(ler('firestore.rules'), /match \/config\/\{doc\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
@@ -201,6 +207,7 @@ test('demonstração: o mesmo fluxo do banner leve guardado no localStorage', as
   await api.apagarBanner();
   assert.equal(await api.banner(), null);
   assert.equal((await api.fotosLoja([fotoId]))[0].full, GRANDE, 'a foto grande continua');
+  assert.deepEqual(await api.capas(), []);
 });
 
 /* ---------- painel: troca de banner ---------- */
@@ -298,6 +305,75 @@ test('Banner mais rápido: no painel da aba Loja, fora do bloco que exige Fireba
   assert.match(adm, /if \(a === 'bannerCopia' \|\| a === 'bannerOtimizar'\) return otimizarBanner\(a\);/);
   assert.equal([...adm.matchAll(/otimizarBanner\(/g)].length, 2, 'só a definição e o clique');
   assert.doesNotMatch(trecho(adm, 'carregarBannerLeve'), /salvar|apagar|excluir/, 'ao abrir só lê');
+});
+
+/* ---------- capas em JPEG ---------- */
+function painelCapas({ webp = true, copia = true, confirma = true, n = 25 } = {}) {
+  const jpeg = (id) => ({ id, img: 'data:image/jpeg;base64,' + 'J'.repeat(32000), v: 1 });
+  const capas = [...Array.from({ length: n }, (_, i) => jpeg('p' + i)), { id: 'w1', img: 'data:image/webp;base64,WW', v: 1 }, jpeg('semProduto')];
+  const todos = [...Array.from({ length: n }, (_, i) => ({ id: 'p' + i, fotoIds: ['f' + i, 'g' + i], capaV: 1 })), { id: 'w1', fotoIds: ['fw'], capaV: 1 }];
+  const log = [], st = { textContent: '' }, perguntas = [];
+  const api = {
+    capas: async () => { log.push(['capas']); return capas; },
+    fotos: async (p) => { log.push(['fotos', p.fotoIds]); return p.fotoIds.map((id) => ({ id, full: 'data:image/jpeg;base64,FULL', thumb: 'data:image/jpeg;base64,THUMB' + id })); },
+    gravarCapas: async (lote) => { log.push(['gravarCapas', lote.map((x) => x.id)]); },
+    produtos: async () => todos
+  };
+  const S = { copiaCapas: copia };
+  const refazer = montar(adm, 'refazerCapasJpeg', {
+    S, api, LOTE_CAPAS: 20, tamTxt, eJpeg: data.eJpeg, AVISO_JPEG_CAPAS: data.AVISO_JPEG_CAPAS, comPrazo: (p) => p,
+    $: (s) => (s === '#capasJpegSt' ? st : null),
+    suportaWebp: () => webp,
+    capaDe: async (src) => (webp ? 'data:image/webp;base64,' : 'data:image/jpeg;base64,') + 'C'.repeat(8000) + src.slice(-6),
+    confirm: (t) => (perguntas.push(t), confirma)
+  });
+  return { S, log, st, perguntas, todos, refazer: (a) => refazer(a, todos) };
+}
+test('capas JPEG: Contar lê a coleção capas só quando aperta e mostra quantas e o tamanho; não grava', async () => {
+  const p = painelCapas();
+  await p.refazer('capasJpegContar');
+  assert.equal(p.st.textContent, '25 capas estão em JPEG (782 KB no total).');
+  assert.deepEqual(p.log, [['capas']]);
+});
+test('capas JPEG: refaz só as JPEG de produto que existe, da 1ª foto, em lotes de até 20 pelo gravarCapas', async () => {
+  const p = painelCapas();
+  await p.refazer('capasJpegRefazer');
+  const lotes = p.log.filter((x) => x[0] === 'gravarCapas').map((x) => x[1]);
+  assert.deepEqual(lotes.map((l) => l.length), [20, 5]);
+  const ids = lotes.flat();
+  assert.ok(!ids.includes('w1'), 'capa já em WebP fica');
+  assert.ok(!ids.includes('semProduto'), 'capa sem produto fica');
+  assert.ok(p.log.filter((x) => x[0] === 'fotos').every((x) => x[1].length === 1 && x[1][0].startsWith('f')), 'só a 1ª foto');
+  assert.match(p.st.textContent, /^25 capas refeitas \(de 782 KB para \d+ KB\)\. Abra o site no celular e confira\.$/);
+});
+test('capas JPEG: navegador sem WebP (Safari/iPhone) não refaz e mostra o aviso do Chrome', async () => {
+  const p = painelCapas({ webp: false });
+  await p.refazer('capasJpegRefazer');
+  assert.equal(p.st.textContent, data.AVISO_JPEG_CAPAS);
+  assert.equal(data.AVISO_JPEG_CAPAS, 'Seu navegador salva as fotos em JPEG. Use o Chrome no computador para deixar as capas mais leves.');
+  assert.equal(p.log.filter((x) => x[0] === 'gravarCapas').length, 0);
+});
+test('capas JPEG: sem cópia de segurança pergunta antes; recusou = nada gravado', async () => {
+  const p = painelCapas({ copia: false, confirma: false });
+  await p.refazer('capasJpegRefazer');
+  assert.match(p.perguntas[0], /cópia de segurança/);
+  assert.equal(p.log.filter((x) => x[0] === 'gravarCapas').length, 0);
+});
+test('capas JPEG: botões, cópia de segurança reaproveitada (capasCopia com as capas JPEG) e aviso na migração normal', () => {
+  const h = trecho(adm, 'otimizarFotosHtml');
+  for (const t of ['Refazer capas em JPEG (deixar mais leves)', 'data-l="capasJpegContar"', 'data-l="capasJpegRefazer"', 'data-l="capasCopia"']) assert.ok(h.includes(t), t);
+  const f = trecho(adm, 'otimizarFotos');
+  const copia = f.slice(f.indexOf("if (acao === 'capasCopia')"), f.indexOf("if (acao === 'capasJpegContar'"));
+  assert.match(copia, /api\.capas\(\)\)\.filter\(\(c\) => eJpeg\(c\.img\)\)/);
+  assert.match(copia, /capasJpeg: capas/);
+  assert.match(f, /if \(eJpeg\(img\)\) jpeg = true/);
+  assert.match(f, /\$\{jpeg \? ' ' \+ AVISO_JPEG_CAPAS : ''\}/);
+  assert.match(adm, /a === 'capasJpegContar' \|\| a === 'capasJpegRefazer'\) return otimizarFotos\(a, b\)/);
+  // a coleção capas não é lida ao abrir o painel: só dentro dos botões
+  const leituras = [...adm.matchAll(/api\.capas\(\)/g)].map((m) => m.index);
+  const dentro = (nome) => { const i = adm.indexOf(trecho(adm, nome)); return [i, i + trecho(adm, nome).length]; };
+  const [a1, b1] = dentro('otimizarFotos'), [a2, b2] = dentro('refazerCapasJpeg');
+  assert.ok(leituras.length && leituras.every((i) => (i > a1 && i < b1) || (i > a2 && i < b2)));
 });
 
 /* ---------- cache ---------- */
