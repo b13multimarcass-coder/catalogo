@@ -614,7 +614,7 @@ function telaSacola() {
       const p = porId(i.id);
       const max = estoqueDe(p, i.tam, i.modelo);
       return `<div class="item"><a class="ph" href="#p/${esc(p.id)}">${capaImg(p)}</a><div>
-        <div class="nm">${esc(p.nome)}</div><div class="sb">Tamanho ${esc(i.tam)}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
+        <div class="nm">${esc(p.nome)}</div><div class="sb">${esc(rotuloVar(i.tam, i.modelo))}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
         ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
         ${precoHtml(p, precoLinha(i))}
         <div class="rod"><div class="qtd"><button data-menos="${k}" aria-label="${i.qtd > 1 ? 'Diminuir' : 'Remover'}">${ico(i.qtd > 1 ? 'menos' : 'lixo', 18)}</button><span>${i.qtd}</span><button data-mais="${k}" aria-label="Aumentar" ${i.qtd >= max ? 'disabled' : ''}>${ico('mais', 18)}</button></div></div>
@@ -761,7 +761,7 @@ const cupomAberto = (sugerido) => !!(ck.cupomAberto || ck.cupomTxt || sugerido |
 // frete: a cotação fica guardada por CEP + sacola (voltar à tela não espera de novo)
 // e o endereço (ViaCEP) é buscado ao mesmo tempo, sem atrasar as opções de entrega
 const cacheFrete = new Map();
-const chaveFrete = (cep) => cep + '|' + sacola.map((i) => `${i.id}~${i.tam}~${i.qtd}~${i.pers ? 1 : 0}`).join(',');
+const chaveFrete = (cep) => cep + '|' + sacola.map((i) => `${i.id}~${i.tam}~${i.qtd}~${i.pers ? 1 : 0}~${i.modelo || ''}`).join(',');
 function cotarCedo() { const cep = soDigitos(ck.cep); if (cep.length === 8 && sacola.length && !cacheFrete.has(chaveFrete(cep))) cacheFrete.set(chaveFrete(cep), srv.cotar(cep, sacola)); }
 async function cotarFrete() {
   const cep = soDigitos(ck.cep);
@@ -842,7 +842,7 @@ function telaPedido() {
   const r = pd.res;
   if (!r) return `<div class="vazio2"><b>Não deu para confirmar agora</b>${esc(pd.erro)}<button class="btn mini" data-reconfirmar style="margin-top:6px">Tentar de novo</button></div>`;
   const avisar = linkWhats(`Olá! ${r.pago ? 'Acabei de pagar' : 'Tentei pagar'} o pedido *${r.pedido}* pelo site (${brl(r.total)}).`);
-  const itens = `<div class="itens">${(r.itens || []).map((i) => `<div class="mini-i"><span>${i.qtd}x ${esc(i.nome)} <small>${esc(i.tam)}</small></span><span>${brl(i.preco * i.qtd)}</span></div>`).join('')}
+  const itens = `<div class="itens">${(r.itens || []).map((i) => `<div class="mini-i"><span>${i.qtd}x ${esc(i.nome)} <small>${esc(i.modelo ? rotuloVar(i.tam, i.modelo) : i.tam)}</small></span><span>${brl(i.preco * i.qtd)}</span></div>`).join('')}
     ${r.desconto ? `<div class="mini-i"><span>${r.cupom ? 'Cupom ' + esc(r.cupom.codigo) : 'Combo'}</span><span>− ${brl(r.desconto)}</span></div>` : ''}
     ${r.descontoPix ? `<div class="mini-i"><span>Desconto no Pix</span><span>− ${brl(r.descontoPix)}</span></div>` : ''}
     <div class="mini-i"><span>${esc(r.frete?.nome || 'Entrega')}</span><span>${r.frete?.preco ? brl(r.frete.preco) : 'Grátis'}</span></div>
@@ -867,8 +867,9 @@ async function confirmarPedido() {
   try {
     pd.res = await srv.confirmar(pd.q);
     if (pd.res.pago) {
-      const vendidos = new Set((pd.res.itens || []).map((i) => i.id + '|' + i.tam));
-      sacola = sacola.filter((i) => !vendidos.has(i.id + '|' + i.tam)); gravar('b13-sacola', sacola); desenharAbas();
+      // sai da sacola o que foi pago: produto + tamanho + versão
+      const vendidos = new Set((pd.res.itens || []).map((i) => i.id + '|' + i.tam + '|' + (i.modelo || '')));
+      sacola = sacola.filter((i) => !vendidos.has(i.id + '|' + i.tam + '|' + (i.modelo || ''))); gravar('b13-sacola', sacola); desenharAbas();
       rs.comprou(pd.res.pedido, sacola);
       ck.opcoes = null; ck.freteId = ''; ck.cupom = null; ck.cupomTxt = '';
       // Purchase no Pixel, uma vez por pedido
@@ -927,7 +928,7 @@ function pedirSacola(comEntrega) {
   const linhas = sacola.map((i) => {
     const p = porId(i.id);
     api.contar(p.id, 'whats');
-    return `${i.qtd}x *${p.nome}*\nTamanho: ${i.tam}${i.pers ? `\nPersonalizar: ${persTxt(i.pers)}` : ''} · ${brl(precoLinha(i) * i.qtd)}\n${base}#p/${p.id}`;
+    return `${i.qtd}x *${p.nome}*\n${i.modelo ? `Versão: ${i.modelo}\n` : ''}Tamanho: ${i.tam}${i.pers ? `\nPersonalizar: ${persTxt(i.pers)}` : ''} · ${brl(precoLinha(i) * i.qtd)}\n${base}#p/${p.id}`;
   });
   let txt = `Olá! Quero fazer este pedido pelo catálogo:\n\n${linhas.join('\n\n')}`;
   const op = comEntrega && ck.opcoes?.find((o) => o.id === ck.freteId);
@@ -1323,7 +1324,7 @@ function abrirAdicionado(p, i) {
   $('#folha').innerHTML = `
     <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado ao carrinho</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
     <div class="folha-c add-ok">
-      <div class="add-it">${capaImg(p)}<div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
+      <div class="add-it">${capaImg(p)}<div><b>${esc(p.nome)}</b><small>${esc(rotuloVar(i.tam, i.modelo))}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
       <a class="btn" href="#finalizar" data-ir>${ico('carrinho', 20)} Finalizar compra · ${brl(conta.total)}</a>
@@ -1359,17 +1360,20 @@ let voltarPossivel = false;
 function rota() {
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   let h = decodeURIComponent(location.hash.replace(/^#/, ''));
-  // link de recuperação mandado pela loja no WhatsApp: #volta/<id~tam~qtd,...>/<CUPOM>
+  // link de recuperação mandado pela loja no WhatsApp: #volta/<id~tam~qtd~versão,...>/<CUPOM>
+  // (a versão é o 4º campo, opcional: link antigo sem ela continua valendo para produto sem versão)
   const vm = h.match(/^volta\/([^/]*)\/?(.*)$/);
   if (vm) {
     let n = 0;
     vm[1].split(',').forEach((x) => {
-      const [id, tam, q] = x.split('~');
-      const p = porId(id), tem = p && tam ? estoqueDe(p, tam) : 0;
+      const [id, tam, q, mod = ''] = x.split('~');
+      const p = porId(id);
+      const modelo = p && modelosDe(p).includes(mod) ? mod : '';
+      const tem = p && tam && (!modelosDe(p).length || modelo) ? estoqueDe(p, tam, modelo) : 0;
       if (tem <= 0) return;
       const qtd = Math.min(Math.max(1, Number(q) || 1), tem);
-      const ja = sacola.find((i) => i.id === id && i.tam === tam && !i.pers);
-      if (ja) ja.qtd = Math.max(ja.qtd, qtd); else sacola.push({ id, tam, qtd });
+      const ja = sacola.find((i) => i.id === id && mesmaVar(i, tam, modelo) && !i.pers);
+      if (ja) ja.qtd = Math.max(ja.qtd, qtd); else sacola.push({ id, tam, ...(modelo ? { modelo } : {}), qtd });
       n++;
     });
     if (n) salvarSacola();

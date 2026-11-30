@@ -21,7 +21,7 @@ export function criar(api, loja, produtos) {
   const linhas = (itens) => itens.map((i) => {
     const p = porId(i.id);
     const extra = i.pers ? Number(persDe(loja).preco) || 0 : 0;
-    return { id: p.id, nome: p.nome, categoria: p.categoria, tam: i.tam, qtd: i.qtd, preco: Math.round((precoAtual(p) + extra) * 100) / 100, ...(i.pers ? { pers: i.pers } : {}) };
+    return { id: p.id, nome: p.nome, categoria: p.categoria, tam: i.tam, ...(i.modelo ? { modelo: i.modelo } : {}), qtd: i.qtd, preco: Math.round((precoAtual(p) + extra) * 100) / 100, ...(i.pers ? { pers: i.pers } : {}) };
   });
 
   // ---------- simulação ----------
@@ -72,7 +72,7 @@ export function criar(api, loja, produtos) {
       const cupom = dados.cupom ? await this.cupom(dados.cupom) : null;
       const metodo = dados.metodo === 'pix' ? 'pix' : 'cartao';
       const conta = calcularPedido(loja, linhas(dados.itens), cupom, metodo);
-      const itens = conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
+      const itens = conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
       const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6);
       const tel = soDigitos(dados.cliente.telefone);
       await api.salvarPedido({
@@ -100,8 +100,8 @@ export function criar(api, loja, produtos) {
         for (const i of p.itens) {
           const v = varDe((await api.produtos()).find((x) => x.id === i.id), i.tam, i.modelo);
           const baixa = Math.min(i.qtd, Math.max(0, v?.qtd || 0));
-          if (baixa < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixa} de ${i.qtd}`);
-          if (baixa) await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: baixa, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
+          if (baixa < i.qtd) faltas.push(`${i.nome} (${i.modelo ? `${i.modelo}, ` : ''}${i.tam}): faltou ${i.qtd - baixa} de ${i.qtd}`);
+          if (baixa) await api.registrar({ produtoId: i.id, nome: i.nome, tam: i.tam, ...(i.modelo ? { modelo: i.modelo } : {}), tipo: 'venda', qtd: baixa, preco: i.preco, custo: priv[i.id]?.custo || 0, data: Date.now(), obs: `Pedido ${p.id} pelo site` });
         }
         // mesma regra do servidor: Pix com desconto pago no cartão vira "pago_meio_divergente"
         const meio = q.capture_method || 'pix';

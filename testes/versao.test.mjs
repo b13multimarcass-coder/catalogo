@@ -261,6 +261,45 @@ test('filtro: "Versão" da chuteira na folha de filtros, com estoque na versão 
   assert.match(vit, /f\.tams\.size && !p\.variacoes\.some\(\(v\) => f\.tams\.has\(v\.tam\) && v\.qtd > 0 && !p\.esgotadoManual\)/);
 });
 
+/* ---------- 4. sacola, checkout, WhatsApp e pedido do cliente ---------- */
+test('carrinho, "Adicionado", pedido pago e WhatsApp mostram a versão; sem versão como hoje', () => {
+  assert.match(vit, /<div class="sb">\$\{esc\(rotuloVar\(i\.tam, i\.modelo\)\)\}/, 'carrinho');
+  assert.match(vit, /<b>\$\{esc\(p\.nome\)\}<\/b><small>\$\{esc\(rotuloVar\(i\.tam, i\.modelo\)\)\}/, 'adicionado');
+  assert.match(vit, /<small>\$\{esc\(i\.modelo \? rotuloVar\(i\.tam, i\.modelo\) : i\.tam\)\}<\/small>/, 'mini-resumo do pedido pago');
+  assert.match(vit, /\\n\$\{i\.modelo \? `Versão: \$\{i\.modelo\}\\n` : ''\}Tamanho: \$\{i\.tam\}/, 'pedido pelo WhatsApp');
+  assert.match(vit, /const max = estoqueDe\(p, i\.tam, i\.modelo\);/, 'limite do + no carrinho por versão');
+});
+test('frete, limpeza da sacola depois do pagamento e #volta/ levam a versão (links antigos continuam)', () => {
+  assert.match(vit, /`\$\{i\.id\}~\$\{i\.tam\}~\$\{i\.qtd\}~\$\{i\.pers \? 1 : 0\}~\$\{i\.modelo \|\| ''\}`/);
+  assert.match(vit, /i\.id \+ '\|' \+ i\.tam \+ '\|' \+ \(i\.modelo \|\| ''\)/);
+  // trecho real do #volta/ com produtos falsos
+  const ini = vit.indexOf("    vm[1].split(',').forEach((x) => {"), fim = vit.indexOf('    if (n) salvarSacola();');
+  const volta = new Function('porId', 'modelosDe', 'estoqueDe', 'mesmaVar', 'sacola', 'vm', `let n = 0;\n${vit.slice(ini, fim)}; return n;`);
+  const prods = { c1: { id: 'c1', ...chuteira }, p1: { id: 'p1', ...camisa } };
+  const sacola = [];
+  const n = volta((id) => prods[id], modelosDe, estoqueDe, mesmaVar, sacola, [null, 'c1~40~9~Society,c1~40~1,c1~40~1~Campo,p1~M~1,c1~41~1~Society']);
+  assert.equal(n, 2);
+  assert.deepEqual(sacola, [{ id: 'c1', tam: '40', modelo: 'Society', qtd: 5 }, { id: 'p1', tam: 'M', qtd: 1 }], 'sem versão / versão que não existe / esgotado ficam de fora');
+});
+test('o que vai para o servidor leva a versão (demonstração: pedido e baixa na versão certa)', async () => {
+  const api = await data.abrir();
+  const id = await api.salvarProduto({ dados: structuredClone(chuteira), custo: 100, fotos: [] });
+  const { criar } = await import('../assets/servidor.js');
+  const srv = criar(api, { ...(await api.config()), retirada: true }, await api.produtos());
+  assert.equal(srv.real, false);
+  const r = await srv.pagar({ itens: [{ id, tam: '40', modelo: 'Society', qtd: 2 }], cep: '45830432', freteId: 'retirada', metodo: 'cartao', cliente: { nome: 'Fulano', telefone: '73999999999' }, endereco: null });
+  const ped = (await api.pedidos()).find((x) => x.id === r.pedido);
+  assert.equal(ped.itens[0].modelo, 'Society');
+  const c = await srv.confirmar({ pedido: r.pedido, transaction_nsu: 'DEMO1', capture_method: 'credit_card' });
+  assert.equal(c.pago, true);
+  assert.equal(c.itens[0].modelo, 'Society');
+  const p = (await api.produtos()).find((x) => x.id === id);
+  assert.equal(estoqueDe(p, '40', 'Society'), 3, 'baixou só na Society');
+  assert.equal(estoqueDe(p, '40', 'Futsal'), 2);
+  assert.match(vit, /itens: sacola, cep: ck\.cep/, 'o checkout manda a sacola (com modelo) para o servidor');
+  assert.match(ler('assets/rastreio.js'), /\.\.\.\(i\.modelo \? \{ modelo: String\(i\.modelo\)\.slice\(0, 20\) \} : \{\}\)/, 'ficha do visitante guarda a versão (texto curto)');
+});
+
 test('cadastro em lote continua sem versão', () => {
   const lote = adm.slice(adm.indexOf('/* ---------- cadastro em lote'), adm.indexOf('/* ---------- editor de produto'));
   assert.doesNotMatch(lote, /modelo/);

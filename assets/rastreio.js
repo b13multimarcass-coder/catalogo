@@ -80,7 +80,7 @@ export function criarRastreio(api, porId) {
   // formato fixo, conferido em firestore.rules (itemSacola): até 20 peças, textos curtos, qtd inteira
   const itensSacola = (sacola) => sacola.slice(0, 20).map((i) => {
     const p = porId(i.id);
-    return { id: String(i.id).slice(0, 40), nome: String(p?.nome || '').slice(0, 80), tam: String(i.tam).slice(0, 20), qtd: Math.min(99, Math.max(1, Math.floor(Number(i.qtd)) || 1)), preco: p ? Number(precoAtual(p)) || 0 : 0, ...(i.pers ? { pers: [i.pers.nome, i.pers.numero, i.pers.patch && 'patch ' + i.pers.patch].filter(Boolean).join(' ').slice(0, 60) } : {}) };
+    return { id: String(i.id).slice(0, 40), nome: String(p?.nome || '').slice(0, 80), tam: String(i.tam).slice(0, 20), ...(i.modelo ? { modelo: String(i.modelo).slice(0, 20) } : {}), qtd: Math.min(99, Math.max(1, Math.floor(Number(i.qtd)) || 1)), preco: p ? Number(precoAtual(p)) || 0 : 0, ...(i.pers ? { pers: [i.pers.nome, i.pers.numero, i.pers.patch && 'patch ' + i.pers.patch].filter(Boolean).join(' ').slice(0, 60) } : {}) };
   });
   const contou = new Set(ler('b13-contou-' + hoje, []));
   const umaVezNoDia = (k) => { if (contou.has(k)) return false; contou.add(k); gravar('b13-contou-' + hoje, [...contou]); return true; };
