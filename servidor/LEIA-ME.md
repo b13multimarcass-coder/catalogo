@@ -48,6 +48,12 @@ Isso baixa um arquivo `.json`. Dele saem só dois valores: `client_email` e `pri
 1. Criar a conta grátis em dash.cloudflare.com.
 2. Workers & Pages > Create > Create Worker. Nome: `b13-loja`. Clicar em Deploy.
 3. Edit code: apagar o que estiver lá, colar todo o `worker.js` e clicar em Deploy.
+   - **Copie do jeito certo, senão os acentos estragam** (o cliente vê símbolos estranhos no lugar das letras com acento, como "pr" + símbolo de raiz quadrada + "pria" em vez de "própria"):
+     - Jeito mais fácil: abrir o `servidor/worker.js` no GitHub e clicar no botão **Copy raw file** (o ícone de copiar, no canto de cima do arquivo). Depois é só colar no editor da Cloudflare.
+     - No Mac, pelo Terminal, dentro da pasta do projeto: `LANG=en_US.UTF-8 pbcopy < servidor/worker.js` e colar.
+     - Não copie abrindo o arquivo em outro programa (TextEdit, Word, Notas): eles podem trocar a codificação.
+   - O `worker.js` é escrito todo sem acento de propósito (os acentos das mensagens ficam como `ó`, `ã` etc.). Isso é normal e deixa o arquivo à prova desse problema. Não troque por letras acentuadas.
+   - Depois do Deploy, conferir: abrir o checkout do site com um CEP da entrega local e ver se aparece **"Entrega da própria loja"** com acento. Se aparecer com símbolos estranhos, copie de novo pelo GitHub e faça Deploy outra vez.
 4. O endereço fica parecido com `https://b13-loja.SUACONTA.workers.dev`. Abrir no navegador deve mostrar `{"ok":true,...}`.
 
 ## 5. Variáveis do Worker
