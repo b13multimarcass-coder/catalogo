@@ -1,9 +1,9 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129j';
-import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129j';
-import { ORIGENS } from './rastreio.js?v=20261129j';
-import { lerCeps, descreverCeps } from './cep.js?v=20261129j';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129k';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129k';
+import { ORIGENS } from './rastreio.js?v=20261129k';
+import { lerCeps, descreverCeps } from './cep.js?v=20261129k';
 // capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261129j';
+import { capaImg, ligarCapas } from './capas.js?v=20261129k';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 

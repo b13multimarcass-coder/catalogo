@@ -285,6 +285,19 @@ test('script do emulador recusa qualquer coisa que não seja 127.0.0.1 e projeto
   assert.doesNotMatch(s, /googleapis\.com\/v1\/projects|b13-multimarcas'/);
 });
 
+/* ---------- item 6: versão de cache e README ---------- */
+test('cache: uma versão só (nova) em todos os HTML e imports', () => {
+  const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
+  const versoes = new Set(arqs.flatMap((f) => [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1])));
+  assert.deepEqual([...versoes], ['20261129k']);
+});
+test('README: seção Velocidade com capas, cópia no aparelho, migração e limites do Spark', () => {
+  const r = ler('README.md');
+  const v = r.slice(r.indexOf('## Velocidade'), r.indexOf('## Otimizar fotos da vitrine'));
+  for (const t of ['capas/{produtoId}', 'IndexedDB', 'b13-cat-v1', '2 minutos', '50 mil leituras por dia', '10 GiB de saída por mês']) assert.ok(v.includes(t), t);
+  assert.match(r, /1\. Publicar `firestore\.rules`[\s\S]*2\. Publicar o site[\s\S]*Baixar cópia de segurança[\s\S]*Simular[\s\S]*Otimizar agora[\s\S]*celular/);
+});
+
 test('regras: capas/{id} público lê e só o lojista grava', () => {
   assert.match(ler('firestore.rules'), /match \/capas\/\{id\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
 });

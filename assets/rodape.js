@@ -1,6 +1,6 @@
 // Rodapé das páginas da loja (vitrine e política de privacidade).
 // Tudo vem da config do painel (aba Loja): campo vazio não aparece. Nada é inventado aqui.
-import { esc, ligado } from './data.js?v=20261129j';
+import { esc, ligado } from './data.js?v=20261129k';
 
 // base: caminho até a vitrine ('' na própria vitrine, './' nas outras páginas)
 export function rodapeHtml(loja = {}, base = '') {

@@ -15,7 +15,7 @@ Sem o Firebase configurado, tudo roda com produtos de exemplo guardados no naveg
 Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir http://localhost:8000.
 
 ## Testes
-- `node --test testes/*.test.mjs`: parser de CEP (site e Worker), escape de HTML, baixa de estoque, desconto Pix (com e sem a chave da InfinitePay, `pago_meio_divergente`), parcelas 3x/12x, Turnstile e limite por IP, trava da etiqueta do Melhor Envio, tudo com Firestore, InfinitePay e Turnstile falsos (`testes/apoio.mjs`; nada sai do computador).
+- `node --test testes/*.test.mjs`: parser de CEP (site e Worker), escape de HTML, baixa de estoque, desconto Pix (com e sem a chave da InfinitePay, `pago_meio_divergente`), parcelas 3x/12x, Turnstile e limite por IP, trava da etiqueta do Melhor Envio, tudo com Firestore, InfinitePay e Turnstile falsos (`testes/apoio.mjs`; nada sai do computador). `testes/velocidade.test.mjs`: capas leves, capa perto da tela, cópia do catálogo no aparelho (a vitrine desenha antes da resposta da rede), modulepreload e migração.
 - Regras do Firestore, no emulador local: `firebase emulators:exec --only firestore --project demo-b13 "node --test testes/regras.emulador.mjs"` (o projeto `demo-` só existe no emulador).
 
 ## Ligar o Firebase (uma vez)
@@ -40,6 +40,16 @@ Para testar no Mac: `python3 -m http.server 8000` dentro desta pasta e abrir htt
 - `dias/{AAAA-MM-DD}`: contadores do dia (visitantes, visitas, origem, checkout, compras e, por produto, `v_` vistos, `s_` sacola, `w_` WhatsApp). O público só soma +1.
 - `visitantes/{id}`: ficha de quem navega (o que viu, sacola, etapa e, se a pessoa digitou, nome e WhatsApp). Base da aba Clientes e da recuperação de carrinho. O público escreve a própria ficha e não lê nada.
 - `interno/remetente`: quem envia o pacote (nome, CPF/CNPJ, endereço), usado na etiqueta do Melhor Envio. Só o lojista lê.
+
+## Velocidade
+Medição em produção (29/11/2026): 66 produtos pesavam 3,0 MB no Firestore, quase tudo a miniatura `thumb` dentro de cada produto, e a vitrine baixava tudo em toda visita (16 s no 4G lento). Agora:
+- **Capas leves** em `capas/{produtoId}` = `{ img, v }`: a 1ª foto com 400 px, WebP 0,7 (JPEG 0,7 no Safari), uns 15 KB. O produto guarda só `capaV`. O cadastro grava a capa no mesmo lote do produto (`salvarProduto`) e o excluir apaga a capa. Produto sem `capaV` continua usando o `thumb` antigo.
+- **Capa só perto da tela** (`assets/capas.js`): o `<img data-capa>` nasce vazio, com fundo cinza no espaço já reservado, e busca a capa quando chega a 300 px da tela. Ordem: memória → IndexedDB do aparelho (`b13-capas`, chave `id:v`) → Firestore. Trocou a foto de capa, muda o `v` e o aparelho busca de novo. A página do produto busca a 1ª foto grande primeiro e as outras depois.
+- **Cópia do catálogo no aparelho** (`assets/cache.js`): o catálogo sem fotos (~53 KB, `localStorage` `b13-cat-v1`) e a config da loja (`b13-cfg-v1`). Na segunda visita a vitrine desenha na hora com a cópia e busca o fresco por trás; se vier diferente, redesenha (no pagamento só atualiza os dados). Cópia com menos de 2 minutos não busca de novo. Preço e estoque do pagamento quem confere é o servidor (`servidor/worker.js` lê `produtos/{id}`), então uma cópia velha nunca cobra errado. Os recursos de venda ligados no painel (banner, campanha, selos) entram na abertura seguinte do site.
+- **Menos espera antes dos dados**: `index.html` abre a conexão com o Firebase e pré-carrega os módulos (`modulepreload`); os produtos de exemplo (`seed.js`) só descem no modo demonstração e o login (`firebase-auth.js`) só no painel.
+- **Limites do plano Spark** (gratuito): 50 mil leituras por dia e 10 GiB de saída por mês. Cada visita nova lê ~67 documentos (catálogo + config) mais uma capa por card que aparece na tela; segunda visita em menos de 2 minutos não lê o catálogo. Com as capas leves, a conta é ~53 KB de catálogo + ~15 KB por capa que aparece (meta: menos de 400 KB do Firestore na 1ª visita, contra 2,6 MB antes; medir no emulador).
+- **Medir no emulador**: siga o teste do emulador abaixo e abra `http://localhost:8000/?emulador` (o `?emulador` só funciona em localhost e fala com o projeto `demo-b13` em 127.0.0.1).
+- **Depois de publicar, conferir no celular**: login no painel e gravar um produto (o Firestore precisa enxergar o login, que agora carrega sob demanda), a etiqueta do Melhor Envio (usa o token do login) e a vitrine abrindo na segunda visita sem esperar.
 
 ## Otimizar fotos da vitrine (migração, uma vez)
 Não roda sozinha. Quem roda em produção é o lojista ou o Carlson, depois do deploy e do ok do Carlson. Ordem:
