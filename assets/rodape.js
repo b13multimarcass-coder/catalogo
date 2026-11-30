@@ -14,8 +14,9 @@ export function rodapeHtml(loja = {}, base = '') {
     /^[\w.]{1,30}$/.test(insta) ? `<a href="https://instagram.com/${esc(insta)}" target="_blank" rel="noopener">Instagram</a>` : ''
   ].filter(Boolean);
   const cnpj = String(loja.cnpj || loja.vendas?.prova?.cnpj || '').trim();
+  // Endereço da empresa NÃO entra no rodapé público (decisão do Carlson, 29/11/2026),
+  // nem com loja.endereco preenchido no painel. Ele fica só na política de privacidade.
   const dados = [
-    [String(loja.endereco || '').trim(), 'Endereço'],
     [String(loja.horario || '').trim(), 'Horário'],
     [String(loja.razaoSocial || '').trim(), 'Razão social'],
     [cnpj, 'CNPJ']

@@ -1729,8 +1729,8 @@ function telaLoja() {
         <label class="campo"><span>Instagram</span><input class="in" id="cInsta" value="${esc(c.instagram)}" placeholder="sem @"></label>
         <label class="campo"><span>Cidade</span><input class="in" id="cCidade" value="${esc(c.cidade)}" placeholder="Opcional"></label>
       </div>
-      <p class="muted" style="font-size:13px;margin:14px 0 8px">Rodapé do site: aparece em todas as páginas da loja. Campo vazio não aparece.</p>
-      <label class="campo"><span>Endereço da loja</span><input class="in" id="cEndereco" maxlength="160" value="${esc(c.endereco || '')}" placeholder="Opcional. Ex.: Rua tal, 100, Centro"></label>
+      <p class="muted" style="font-size:13px;margin:14px 0 8px">Rodapé do site: horário, razão social e CNPJ aparecem em todas as páginas da loja. Campo vazio não aparece.</p>
+      <label class="campo"><span>Endereço da loja</span><input class="in" id="cEndereco" maxlength="160" value="${esc(c.endereco || '')}" placeholder="Opcional. Ex.: Rua tal, 100, Centro"><small class="muted" style="font-size:12px">Não aparece no site público (fica só na política de privacidade).</small></label>
       <div class="dupla">
         <label class="campo"><span>Horário de atendimento</span><input class="in" id="cHorario" maxlength="80" value="${esc(c.horario || '')}" placeholder="Opcional. Ex.: Seg a sáb, 9h às 18h"></label>
         <label class="campo"><span>CNPJ</span><input class="in" id="cCnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="Opcional"></label>

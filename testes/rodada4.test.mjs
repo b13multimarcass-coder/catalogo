@@ -205,7 +205,7 @@ test('index.html já vem com o esqueleto (logo, banner e 4 cards) dentro de #tel
 
 /* ---------- 9. rodapé completo com dados do painel ---------- */
 const { rodapeHtml } = await import('../assets/rodape.js');
-test('rodapé: links e endereço/horário/CNPJ só quando preenchidos no painel', () => {
+test('rodapé: links e horário/razão social/CNPJ só quando preenchidos; endereço nunca aparece', () => {
   const vazio = rodapeHtml({});
   assert.match(vazio, /privacidade\.html/);
   assert.doesNotMatch(vazio, /rod-dados|WhatsApp|Instagram|Trocas/, 'config vazia: só a política, sem bloco de dados');
@@ -216,13 +216,14 @@ test('rodapé: links e endereço/horário/CNPJ só quando preenchidos no painel'
   assert.match(cheio, /href="#trocas">Trocas e devoluções/);
   assert.match(cheio, /https:\/\/wa\.me\/5573988887777/);
   assert.match(cheio, /https:\/\/instagram\.com\/loja\.x/);
-  assert.match(cheio, /<b>Endereço:<\/b> Rua A, 10/);
+  assert.doesNotMatch(cheio, /Endereço|Rua A, 10/, 'endereço preenchido no painel não vai para o rodapé');
   assert.match(cheio, /<b>Horário:<\/b> Seg a sáb, 9h às 18h/);
   assert.match(cheio, /<b>CNPJ:<\/b> 12\.345\.678\/0001-90/);
   const parcial = rodapeHtml({ horario: 'Seg a sex' });
   assert.match(parcial, /Horário/);
   assert.doesNotMatch(parcial, /Endereço|CNPJ/);
-  assert.match(rodapeHtml({ endereco: '<img src=x onerror=alert(1)>' }), /&lt;img/, 'texto do painel passa pelo escape');
+  assert.match(rodapeHtml({ horario: '<img src=x onerror=alert(1)>' }), /&lt;img/, 'texto do painel passa pelo escape');
+  assert.doesNotMatch(rodapeHtml({ endereco: 'Rua B, 20' }), /rod-dados|Rua B/, 'só endereço: nenhum bloco de dados');
   assert.doesNotMatch(rodapeHtml({ instagram: 'x" onclick="y' }), /onclick/);
   assert.match(rodapeHtml({ vendas: { trocas: { ativo: true, texto: 'x' } } }, './'), /href="\.\/#trocas"/);
 });
@@ -247,14 +248,20 @@ test('rodapé em todas as páginas da loja e campos novos no painel', () => {
 test('rodapé: dados da empresa vêm de LOJA_PADRAO (config de produção não tem esses campos)', async () => {
   const { LOJA_PADRAO } = await import('../assets/config.js');
   assert.equal(LOJA_PADRAO.cnpj, '49.092.467/0001-06');
-  assert.equal(LOJA_PADRAO.endereco, 'Rua Raimundo Nascimento, 202 - Centauro, Eunápolis - BA, 45821-130');
+  assert.equal(LOJA_PADRAO.endereco, '', 'endereço fora do padrão público');
   assert.equal(LOJA_PADRAO.razaoSocial, '49.092.467 JOAO VICTOR LIVRAMENTO DA SILVA');
   assert.equal(LOJA_PADRAO.horario, '', 'horário não é inventado');
   const prod = { nome: 'B13 Multimarcas', whatsapp: '5573999999999' }; // config de produção sem cnpj/endereço
   const h = rodapeHtml({ ...LOJA_PADRAO, ...prod });
   assert.match(h, /<b>CNPJ:<\/b> 49\.092\.467\/0001-06/);
   assert.match(h, /<b>Razão social:<\/b> 49\.092\.467 JOAO VICTOR LIVRAMENTO DA SILVA/);
-  assert.match(h, /<b>Endereço:<\/b> Rua Raimundo Nascimento, 202/);
+  assert.doesNotMatch(h, /Endereço|Raimundo/);
+  // mesmo com o endereço salvo no Firestore pelo painel, o rodapé não mostra
+  const comEnd = rodapeHtml({ ...LOJA_PADRAO, endereco: 'Rua Raimundo Nascimento, 202 - Centauro, Eunápolis - BA, 45821-130' });
+  assert.doesNotMatch(comEnd, /Endereço|Raimundo|Centauro|45821/);
+  assert.match(comEnd, /<b>Razão social:<\/b> 49\.092\.467 JOAO VICTOR LIVRAMENTO DA SILVA/);
+  assert.match(comEnd, /<b>CNPJ:<\/b> 49\.092\.467\/0001-06/);
+  assert.match(ler('assets/admin.js'), /Não aparece no site público/);
   assert.doesNotMatch(h, /Horário/);
   // o painel continua mandando: valor salvo substitui o padrão
   assert.match(rodapeHtml({ ...LOJA_PADRAO, cnpj: '11.111.111/0001-11' }), /11\.111\.111\/0001-11/);
