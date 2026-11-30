@@ -217,7 +217,8 @@ test('card: linha pequena só com as versões que têm estoque; produto sem vers
 });
 test('produto sem versão: botão de tamanho com o mesmo HTML de antes', () => {
   const linha = pagina.match(/const botaoTam = .*;/)[0];
-  const antigo = (p, escassez) => p.variacoes.map((v) => `<button class="tam" data-t="${data.esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${data.esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`).join('');
+  // rodada 6: sem o ponto vermelho (.ult) nos tamanhos; o aviso "Só N no tamanho X" continua
+  const antigo = (p) => p.variacoes.map((v) => `<button class="tam" data-t="${data.esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${data.esc(v.tam)}</button>`).join('');
   for (const escassez of [true, false]) for (const p of [camisa, { ...camisa, esgotadoManual: true }, { variacoes: [{ tam: '<x>', qtd: 2 }, { tam: 'G', qtd: 0 }] }]) {
     const novo = new Function('esc', 'escassez', 'p', `${linha}; return p.variacoes.map(botaoTam).join('');`)(data.esc, escassez, p);
     assert.equal(novo, antigo(p, escassez));

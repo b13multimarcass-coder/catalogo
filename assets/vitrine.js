@@ -109,7 +109,8 @@ const parcTxt = (v, longo) => (longo
 // mais vendidos: os 6 primeiros com 2 ou mais vendas
 const calcularTop = () => new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
 let topVendidos = calcularTop();
-const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
+// card: só Esgotado, Promoção e Mais vendido (o "Destaque" fica para a página do produto e o carrossel)
+const tagDe = (p, comDestaque = false) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : comDestaque && p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
 // longo: página do produto (mostra o valor da parcela sem juros); curto: cards, carrinho e folha
 function precoHtml(p, base = precoAtual(p), longo = false) {
   const de = emPromo(p) && base === precoAtual(p) ? `<s>${brl(p.preco)}</s>` : '';
@@ -142,12 +143,11 @@ const BANNER = tem('banner') && V.banner.fotoId ? V.banner : null;
 document.body.classList.toggle('r-cartao', CARTAO);
 document.body.classList.toggle('r-titulos', tem('titulos'));
 document.body.classList.toggle('r-pagina', PAGINA);
-// selinhos do card: combo, Pix, pronta entrega
+// selinho do card: só o combo ("Pronta entrega" saiu do card e fica na página do produto)
 function selosCard(p) {
   if (esgotado(p)) return '';
   const l = [];
   if (comboSelo && comboVale(p)) l.push(`<span class="sl combo">${esc(rotuloFaixa(comboSelo))}</span>`);
-  if (prontaEntrega) l.push('<span class="sl">Pronta entrega</span>');
   return l.length ? `<div class="selos">${l.join('')}</div>` : '';
 }
 
@@ -1079,7 +1079,7 @@ async function abrirProduto(id, soAtualizar = false) {
   const temEstMod = (m) => !p.esgotadoManual && p.variacoes.some((v) => v.modelo === m && v.qtd > 0);
   const comEst = mods.filter(temEstMod);
   let modelo = comEst.length === 1 ? comEst[0] : ''; // só uma versão com estoque: já vem escolhida
-  const botaoTam = (v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}${escassez && v.qtd > 0 && v.qtd <= 2 && !p.esgotadoManual ? '<i class="ult"></i>' : ''}</button>`;
+  const botaoTam = (v) => `<button class="tam" data-t="${esc(v.tam)}" aria-pressed="false" ${v.qtd <= 0 || p.esgotadoManual ? 'disabled' : ''}>${esc(v.tam)}</button>`;
   // tamanhos da versão escolhida (sem versão escolhida: o aviso para escolher)
   const tamsHtml = () => (!comMod ? p.variacoes.map(botaoTam).join('')
     : !modelo ? '<p class="sem-mod">Escolha a versão para ver os tamanhos</p>'
@@ -1096,7 +1096,7 @@ async function abrirProduto(id, soAtualizar = false) {
     <main class="pg-in" id="pgMain">
       <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar.">${capaImg(p, `alt="${esc(p.nome)}"`)}</div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
-        ${tagDe(p)}
+        ${tagDe(p, true)}${prontaEntrega && !esg ? '<span class="sl pd-pronta">Pronta entrega</span>' : ''}
         <h1>${esc(p.nome)}</h1>
         <div class="sub">${esc([subDe(p), p.time ? p.marca : ''].filter(Boolean).join(' · '))}</div>
         <div id="pPreco">${precoHtml(p, precoAtual(p), true)}</div>
