@@ -1,6 +1,6 @@
 rules_version = '2';
 // Regras do catálogo B13.
-// Público: lê produtos, fotos e dados da loja; só pode somar +1 em visitas e cliques
+// Público: lê produtos, capas, fotos e dados da loja; só pode somar +1 em visitas e cliques
 // e escrever a própria ficha de visitante (sem ler nada).
 // Lojista: quem tiver um documento em admins/{uid} (criado à mão no console).
 service cloud.firestore {
@@ -12,6 +12,8 @@ service cloud.firestore {
     match /config/{doc}   { allow read: if true; allow write: if admin(); }
     match /produtos/{id}  { allow read: if true; allow write: if admin(); }
     match /fotos/{id}     { allow read: if true; allow write: if admin(); }
+    // capa leve da vitrine (1ª foto, 400 px WebP), uma por produto: capas/{produtoId} = { img, v }
+    match /capas/{id}     { allow read: if true; allow write: if admin(); }
 
     // custo fica separado do produto para o cliente nunca ver
     match /priv/{id}       { allow read, write: if admin(); }

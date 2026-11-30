@@ -141,6 +141,19 @@ function demoApi() {
   };
 }
 
+/* ---------------- capa da vitrine ---------------- */
+// Decide a capa de um cadastro. Devolve { v, img } (capa nova), { v } (mantém a capa que já existe),
+// { thumb } (não deu para gerar a capa: guarda a miniatura, como antes) ou {} (produto sem foto).
+export async function capaDoCadastro(antes, fotos, gerar = capaDe, agora = Date.now) {
+  const f0 = fotos[0];
+  if (!f0) return {};
+  const mesma = !!f0.id && f0.id === antes?.fotoIds?.[0];
+  if (mesma && antes?.capaV) return { v: antes.capaV };
+  const src = f0.thumb || f0.full;
+  if (src) { try { const img = await gerar(src); if (img) return { v: agora(), img }; } catch {} }
+  return { thumb: (mesma && antes?.thumb) || f0.thumb || '' };
+}
+
 /* ---------------- Firebase ---------------- */
 async function firebaseApi() {
   const V = '10.12.2';
@@ -194,8 +207,12 @@ async function firebaseApi() {
         return fr.id;
       });
       (antes?.fotoIds || []).filter((f) => !fotoIds.includes(f)).forEach((f) => b.delete(doc(db, 'fotos', f)));
-      const prod = { ...dados, fotoIds, thumb: fotos[0]?.thumb || '', criadoEm: antes?.criadoEm || Date.now() };
+      // capa leve em capas/{id}, no mesmo lote. O produto guarda só capaV (quando a capa foi salva) e não leva mais thumb.
+      const capa = await capaDoCadastro(antes, fotos);
+      const prod = { ...dados, fotoIds, criadoEm: antes?.criadoEm || Date.now(), ...(capa.v ? { capaV: capa.v } : {}), ...(capa.thumb ? { thumb: capa.thumb } : {}) };
       delete prod.id;
+      if (capa.img) b.set(doc(db, 'capas', ref.id), { img: capa.img, v: capa.v });
+      else if (!capa.v) b.delete(doc(db, 'capas', ref.id));
       b.set(ref, prod);
       b.set(doc(db, 'priv', ref.id), { custo });
       ajustesDoCadastro(antes, prod, ref.id, prod.nome, custo).forEach((m) => b.set(doc(collection(db, 'movimentos')), m));
@@ -206,7 +223,7 @@ async function firebaseApi() {
       const snap = await getDoc(doc(db, 'produtos', id));
       const b = writeBatch(db);
       (snap.data()?.fotoIds || []).forEach((f) => b.delete(doc(db, 'fotos', f)));
-      ['produtos', 'priv', 'stats'].forEach((c) => b.delete(doc(db, c, id)));
+      ['produtos', 'priv', 'stats', 'capas'].forEach((c) => b.delete(doc(db, c, id)));
       await b.commit();
     },
     async registrar(m, inverter = false) {
@@ -420,10 +437,12 @@ export const TAMANHOS = {
   tenis: ['33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45']
 };
 
-// Comprime a foto no próprio aparelho antes de salvar
-export function comprimir(file, max, q) {
+// Comprime a foto no próprio aparelho antes de salvar. file: arquivo (File/Blob) ou endereço da imagem (data:...).
+// tipo: 'image/jpeg' (padrão) ou 'image/webp'. O Safari devolve PNG quando pede WebP: aí sai JPEG com a mesma qualidade.
+export function comprimir(file, max, q, tipo = 'image/jpeg') {
   return new Promise((ok, erro) => {
     const img = new Image();
+    const src = typeof file === 'string' ? file : URL.createObjectURL(file);
     img.onload = () => {
       const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
@@ -433,13 +452,19 @@ export function comprimir(file, max, q) {
       g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height);
       g.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      ok(c.toDataURL('image/jpeg', q));
+      if (src !== file) URL.revokeObjectURL(src);
+      let url = c.toDataURL(tipo, q);
+      if (!url.startsWith('data:' + tipo)) url = c.toDataURL('image/jpeg', q);
+      ok(url);
     };
     img.onerror = erro;
-    img.src = URL.createObjectURL(file);
+    img.src = src;
   });
 }
+// Capa da vitrine (coleção capas/{produtoId}): 1ª foto com 400 px no lado maior, WebP qualidade 0,7
+// (cerca de 11 KB; uns 15 KB em base64). No Safari sai JPEG 0,7 com 400 px.
+export const CAPA_MAX = 400, CAPA_Q = 0.7;
+export const capaDe = (src) => comprimir(src, CAPA_MAX, CAPA_Q, 'image/webp');
 
 // Pílula que desliza até a aba ativa. A barra é redesenhada a cada troca, então a pílula
 // nasce na posição antiga (guardada por chave) e anima até a nova.

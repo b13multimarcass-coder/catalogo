@@ -52,4 +52,39 @@ if (!host || !projeto.startsWith('demo-')) {
   test('origem/aparelho longos são recusados', async () => {
     assert.equal(await gravar(`visitantes/${vid()}`, ficha({ origem: 'x'.repeat(40) })), 403);
   });
+
+  /* ---------- capas/{produtoId}: público lê, só o lojista grava ---------- */
+  // "Bearer owner" passa por cima das regras (só existe no emulador): prepara os dados do teste.
+  const comoDono = (caminho, dados) => fetch(`${base}/${caminho}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' }, body: JSON.stringify({ fields: campos(dados) }) });
+  // token sem assinatura: o emulador aceita e as regras enxergam request.auth.uid
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const tokenDe = (uid) => { const t = Math.floor(Date.now() / 1000); return `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ iss: `https://securetoken.google.com/${projeto}`, aud: projeto, auth_time: t, user_id: uid, sub: uid, iat: t, exp: t + 3600, firebase: { sign_in_provider: 'password' } })}.`; };
+  const comoUsuario = async (uid, metodo, caminho, dados) => (await fetch(`${base}/${caminho}`, { method: metodo, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenDe(uid)}` }, ...(dados ? { body: JSON.stringify({ fields: campos(dados) }) } : {}) })).status;
+  const ler = async (caminho) => (await fetch(`${base}/${caminho}`)).status;
+  const capa = { img: 'data:image/webp;base64,UklGRg==', v: 1764460000000 };
+
+  test('capas: público (sem login) lê', async () => {
+    assert.equal((await comoDono('capas/pTesteLer', capa)).status, 200);
+    assert.equal(await ler('capas/pTesteLer'), 200);
+  });
+  test('capas: visitante sem login não grava nem apaga', async () => {
+    assert.equal(await gravar('capas/pTesteVisitante', capa), 403);
+    assert.equal((await fetch(`${base}/capas/pTesteLer`, { method: 'DELETE' })).status, 403);
+  });
+  test('capas: logado sem admins/{uid} não grava', async () => {
+    assert.equal(await comoUsuario('naoAdmin1', 'PATCH', 'capas/pTesteNaoAdmin', capa), 403);
+  });
+  test('capas: lojista (admins/{uid}) grava e apaga', async () => {
+    assert.equal((await comoDono('admins/lojistaTeste', { nome: 'B13' })).status, 200);
+    assert.equal(await comoUsuario('lojistaTeste', 'PATCH', 'capas/pTesteAdmin', capa), 200);
+    assert.equal(await comoUsuario('lojistaTeste', 'DELETE', 'capas/pTesteAdmin'), 200);
+  });
+  test('produtos: lojista grava capaV e apaga o thumb antigo (migração)', async () => {
+    assert.equal((await comoDono('produtos/pTesteMig', { nome: 'Camisa', thumb: 'data:image/jpeg;base64,AAAA' })).status, 200);
+    const r = await fetch(`${base}/produtos/pTesteMig?updateMask.fieldPaths=capaV&updateMask.fieldPaths=thumb`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenDe('lojistaTeste')}` }, body: JSON.stringify({ fields: campos({ capaV: 1764460000000 }) }) });
+    assert.equal(r.status, 200);
+    const d = await (await fetch(`${base}/produtos/pTesteMig`)).json();
+    assert.equal(d.fields.thumb, undefined);
+    assert.equal(d.fields.capaV.integerValue, '1764460000000');
+  });
 }
