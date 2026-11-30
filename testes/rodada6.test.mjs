@@ -242,7 +242,7 @@ test('rodapé: "B13 Multimarcas · CNPJ ..." sem a razão social; razão social 
 
 /* ---------- 1 e 2. faixa reservada ---------- */
 test('index.html: faixa.js logo depois do #avisos (antes da vitrine) e só mexe no que é seguro', () => {
-  assert.match(idx, /<div class="avisos" id="avisos" hidden><\/div>\s*<!--[^>]*-->\s*<script src="assets\/faixa\.js\?v=20261130a"><\/script>/);
+  assert.match(idx, /<div class="avisos" id="avisos" hidden><\/div>\s*<!--[^>]*-->\s*<script src="assets\/faixa\.js\?v=20261130b"><\/script>/);
   assert.ok(idx.indexOf('assets/faixa.js') < idx.indexOf('assets/vitrine.js'));
   const f = ler('assets/faixa.js');
   assert.match(f, /textContent = msgs\[0\]/, 'texto, nunca innerHTML');
@@ -323,7 +323,7 @@ test('vitrine: ligarAvisos grava [] quando a config não tem faixa e esconde o e
 /* ---------- 4. banner ---------- */
 test('banner: busca logo que a config chega (antes de esperar o catálogo), cópia por fotoId e img com prioridade', () => {
   const iConfig = vit.indexOf('const pConfig = api.config(');
-  const iBusca = vit.indexOf('pConfig.then((c) => buscarBanner(bannerDe(c)))');
+  const iBusca = vit.indexOf('pConfig.then((c) => { esq?.config(c?.vendas?.banner); buscarBanner(bannerDe(c)); })');
   const iAwait = vit.indexOf('const [loja, catalogo] = await Promise.all([');
   assert.ok(iConfig > 0 && iConfig < iBusca && iBusca < iAwait, 'a foto sai antes de esperar os produtos');
   assert.ok(vit.indexOf('let fotoBanner = null;') < iConfig, 'estado do banner declarado antes do await (sem TDZ)');
@@ -332,18 +332,18 @@ test('banner: busca logo que a config chega (antes de esperar o catálogo), cóp
   assert.match(vit, /src\.length <= BANNER_MAX\) localStorage\.setItem\(BANNER_KEY, JSON\.stringify\(\{ id, src \}\)\)/);
   assert.match(vit, /if \(!b\) \{ guardarBanner\(\);/, 'banner desligado apaga a cópia');
   assert.match(vit, /buscarBanner\(bannerDe\(nova\), false\);/, 'banner trocado no painel: baixa para a próxima abertura');
-  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
+  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| esq\?\.pintado\(BANNER\.fotoId\) \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
   assert.match(css, /\.slide \{[^}]*aspect-ratio: 5 \/ 4\.6/, 'espaço do slide reservado (sem CLS)');
   assert.doesNotMatch(vit, /assets\/banner|banner\.(jpg|png|webp)/, 'nenhum banner fixo no repositório');
 });
 
 /* ---------- 16. cache ---------- */
-test('cache: versão 20261130a em todos os HTML e JS que usam ?v=', () => {
+test('cache: versão 20261130b em todos os HTML e JS que usam ?v=', () => {
   const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
   for (const f of arqs) {
     const vs = [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1]);
     assert.ok(vs.length, f);
-    assert.deepEqual([...new Set(vs)], ['20261130a'], f);
+    assert.deepEqual([...new Set(vs)], ['20261130b'], f);
   }
 });
 
