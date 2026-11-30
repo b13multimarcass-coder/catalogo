@@ -10,10 +10,19 @@ import { capaImg, ligarCapas } from './capas.js?v=20261129j';
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s) => document.querySelector(s);
+// dados frescos que chegarem antes de a vitrine terminar de montar esperam o fim deste arquivo
+let iniciado = false;
+const pendentes = [];
+const quandoPronto = (fn) => (...a) => (iniciado ? fn(...a) : pendentes.push(() => fn(...a)));
 const api = await abrir();
 ligarCapas((id) => api.capa(id));
-const loja = await api.config();
-let produtos = (await api.produtos()).filter((p) => p.visivel !== false);
+// segunda visita abre na hora: config e catálogo vêm da cópia do aparelho e o fresco chega por trás
+// (assets/cache.js). As duas buscas saem juntas na primeira visita.
+const [loja, catalogo] = await Promise.all([
+  api.config({ cache: true, aoMudar: quandoPronto(trocarLoja) }),
+  api.produtos({ cache: true, aoMudar: quandoPronto(trocarProdutos) })
+]);
+let produtos = catalogo.filter((p) => p.visivel !== false);
 const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), promo: false, q: '', ordem: '', col: null, meuTam: '' };
 // "Meu tamanho": só o tamanho, guardado na sessão do navegador (some ao fechar a aba). Nenhum dado pessoal.
 try { f.meuTam = String(sessionStorage.getItem('b13-meutam') || '').slice(0, 8); } catch {}
@@ -25,8 +34,41 @@ const srv = criarServidor(api, loja, produtos);
 const camp = loja.campanha?.ativa && loja.campanha.alvo ? (() => { const [tipo, ...v] = loja.campanha.alvo.split(':'); return { ...loja.campanha, tipo, valor: v.join(':') }; })() : null;
 const naCampanha = (p) => !!camp && (camp.tipo === 'time' ? p.time === camp.valor : ligaDe(p) === camp.valor);
 // ordem: campanha, destaques, depois mais novos; esgotados no fim
-produtos.sort((a, b) => esgotado(a) - esgotado(b) || naCampanha(b) - naCampanha(a) || !!b.destaque - !!a.destaque || b.criadoEm - a.criadoEm);
+const ordenarProdutos = () => produtos.sort((a, b) => esgotado(a) - esgotado(b) || naCampanha(b) - naCampanha(a) || !!b.destaque - !!a.destaque || b.criadoEm - a.criadoEm);
+ordenarProdutos();
 const porId = (id) => produtos.find((p) => p.id === id);
+// Catálogo fresco chegou diferente da cópia do aparelho. Troca os dados no lugar (o mesmo array e os mesmos
+// objetos: servidor.js, sacola e a página aberta passam a ver o preço e o estoque novos) e redesenha.
+// No pagamento (finalizar/pedido) só atualiza os dados, sem mexer na tela.
+function trocarProdutos(novos) {
+  const velhos = new Map(produtos.map((p) => [p.id, p]));
+  const mudou = new Set();
+  const lista = novos.filter((p) => p.visivel !== false).map((n) => {
+    const o = velhos.get(n.id);
+    if (!o) { mudou.add(n.id); return n; }
+    if (JSON.stringify(o) !== JSON.stringify(n)) mudou.add(n.id);
+    Object.keys(o).forEach((k) => { if (!(k in n)) delete o[k]; });
+    return Object.assign(o, n);
+  });
+  produtos.splice(0, produtos.length, ...lista);
+  ordenarProdutos();
+  topVendidos = calcularTop();
+  favs = ler('b13-fav').filter(porId);
+  sacola = ler('b13-sacola').filter((i) => porId(i.id)); // peça nova que a cópia velha não tinha volta para a sacola
+  if (aba === 'finalizar' || aba === 'pedido') return;
+  const m = location.hash.match(/^#p\/(.+)$/);
+  if (m && $('#pagina').classList.contains('on') && mudou.has(decodeURIComponent(m[1]))) abrirProduto(decodeURIComponent(m[1]), true);
+  render();
+}
+// config fresca da loja: textos, Pix, WhatsApp e frete valem na hora; os recursos ligados no painel
+// (banner, campanha, selos...) entram na próxima abertura do site
+function trocarLoja(nova) {
+  Object.keys(loja).forEach((k) => { if (!(k in nova)) delete loja[k]; });
+  Object.assign(loja, nova);
+  if (aba === 'finalizar' || aba === 'pedido') return;
+  $('#rodape').innerHTML = rodapeHtml(loja);
+  render();
+}
 const rs = criarRastreio(api, porId);
 const emPromo = (p) => p.promo && p.promo < p.preco;
 
@@ -66,7 +108,8 @@ const parcTxt = (v, longo) => (longo
   ? `${PARC_SEM_JUROS}x de ${brl(v / PARC_SEM_JUROS)} sem juros<br>ou até ${PARC_MAX}x com juros`
   : `até ${PARC_SEM_JUROS}x sem juros ou ${PARC_MAX}x com juros`); // precoHtml põe o 'em' na frente
 // mais vendidos: os 6 primeiros com 2 ou mais vendas
-const topVendidos = new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
+const calcularTop = () => new Set(produtos.filter((p) => (p.vendidos || 0) >= 2).sort((a, b) => b.vendidos - a.vendidos).slice(0, 6).map((p) => p.id));
+let topVendidos = calcularTop();
 const tagDe = (p) => (esgotado(p) ? '<span class="tag cinza">Esgotado</span>' : emPromo(p) ? '<span class="tag">Promoção</span>' : topVendidos.has(p.id) ? '<span class="tag azul">Mais vendido</span>' : p.destaque ? '<span class="tag cinza">Destaque</span>' : '');
 // longo: página do produto (mostra o valor da parcela sem juros); curto: cards, carrinho e folha
 function precoHtml(p, base = precoAtual(p), longo = false) {
@@ -1011,7 +1054,7 @@ let scrollAntes = 0;
 const avisoEstoque = (tam, q) => (escassez && tam && q > 0 && q <= 2 ? `Só ${q} no tamanho ${tam}` : '');
 // preço da barra fixa do celular: o do Pix quando tem desconto, senão o cheio
 const precoBarra = (v) => (pixPct() ? `${brl(noPix(v))} <small>no Pix</small>` : brl(v));
-async function abrirProduto(id) {
+async function abrirProduto(id, soAtualizar = false) {
   const p = porId(id);
   if (!p) { location.hash = ''; return; }
   const pg = $('#pagina');
@@ -1073,12 +1116,15 @@ async function abrirProduto(id) {
       <button class="btn" id="btnComprarB">Comprar</button></div>`}`;
   pg.classList.remove('sai'); pg.classList.add('on');
   $('#tela').inert = true; // um <main> ativo por vez: a vitrine atrás da página do produto fica fora do alcance
-  pg.scrollTop = 0;
+  if (!soAtualizar) pg.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   document.title = `${p.nome} | ${loja.nome}`;
-  api.contar(p.id, 'views');
-  rs.produto(p);
-  px('ViewContent', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
+  // soAtualizar: chegou preço/estoque fresco com a página aberta. Redesenha sem contar outra visita.
+  if (!soAtualizar) {
+    api.contar(p.id, 'views');
+    rs.produto(p);
+    px('ViewContent', { content_ids: [p.id], content_type: 'product', content_name: p.nome, value: precoAtual(p) });
+  }
   pg.querySelector('[data-guia]').onclick = () => abrirGuia(p);
   const btnCupom = pg.querySelector('[data-cupomp]');
   if (btnCupom) btnCupom.onclick = async () => {
@@ -1361,3 +1407,6 @@ if (params.get('pedido') || params.get('order_nsu')) {
   aba = 'pedido';
   if (pd.q.demo === 'pagar') render(); else confirmarPedido();
 } else rota();
+// vitrine montada: aplica o que já chegou fresco da rede (config e catálogo)
+iniciado = true;
+pendentes.splice(0).forEach((fn) => fn());

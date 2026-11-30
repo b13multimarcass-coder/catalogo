@@ -131,6 +131,80 @@ test('CSS: espaço da capa reservado com fundo cinza claro enquanto carrega', ()
   assert.match(ler('assets/app.css'), /\.card \.ph \{ aspect-ratio: 1;/);
 });
 
+/* ---------- item 3: segunda visita abre na hora (cópia do catálogo no aparelho) ---------- */
+const cache = await import('../assets/cache.js');
+const memoria = (inicial = {}) => { const m = new Map(Object.entries(inicial)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
+// rede que só responde quando o teste manda
+const redeControlada = (dados) => { let soltar; const p = new Promise((r) => (soltar = () => r(dados))); let chamadas = 0; return { buscar: () => { chamadas++; return p; }, soltar, get chamadas() { return chamadas; } }; };
+const prod = (id, x = {}) => ({ id, nome: 'Camisa ' + id, preco: 100, variacoes: [{ tam: 'M', qtd: 1 }], capaV: 1, ...x });
+
+test('com cópia no aparelho, a vitrine desenha ANTES da resposta da rede', async () => {
+  const store = memoria({ 'b13-cat-v1': JSON.stringify({ em: 0, d: [prod('a')] }) });
+  const rede = redeControlada([prod('a'), prod('b')]);
+  const linha = [];
+  let mudou = null;
+  // mesma sequência da vitrine: pega o catálogo e desenha
+  const ps = await cache.comCache({ chave: 'b13-cat-v1', buscar: rede.buscar, store, agora: () => 10 * 60 * 1000, aoMudar: (d) => { mudou = d; linha.push('trocou'); } });
+  linha.push('desenhou:' + ps.map((p) => p.id).join(','));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(rede.chamadas, 1, 'cópia com mais de 2 min: busca o fresco por trás');
+  assert.deepEqual(linha, ['desenhou:a'], 'desenhou com a cópia e a rede ainda não respondeu');
+  rede.soltar();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(linha, ['desenhou:a', 'trocou']);
+  assert.deepEqual(mudou.map((p) => p.id), ['a', 'b']);
+  assert.deepEqual(JSON.parse(store.getItem('b13-cat-v1')).d.map((p) => p.id), ['a', 'b'], 'cópia atualizada');
+});
+test('cópia com menos de 2 minutos: não busca de novo (economiza leituras)', async () => {
+  const store = memoria({ 'b13-cat-v1': JSON.stringify({ em: 1000, d: [prod('a')] }) });
+  const rede = redeControlada([]);
+  const ps = await cache.comCache({ chave: 'b13-cat-v1', buscar: rede.buscar, store, agora: () => 1000 + 119000 });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(rede.chamadas, 0);
+  assert.equal(ps[0].id, 'a');
+});
+test('fresco igual à cópia: não redesenha', async () => {
+  const store = memoria({ 'b13-cfg-v1': JSON.stringify({ em: 0, d: { nome: 'B13' } }) });
+  let chamou = false;
+  await cache.comCache({ chave: 'b13-cfg-v1', buscar: async () => ({ nome: 'B13' }), store, agora: () => 999999, aoMudar: () => (chamou = true) });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(chamou, false);
+});
+test('primeira visita (sem cópia): espera a rede e guarda o catálogo SEM as fotos antigas', async () => {
+  const store = memoria();
+  const velho = prod('v', { capaV: undefined, thumb: 'data:image/jpeg;base64,' + 'A'.repeat(40000) });
+  const ps = await cache.comCache({ chave: 'b13-cat-v1', buscar: async () => [prod('a'), velho], store, limpar: cache.catalogoSemFotos, precisaRede: cache.temSemCapa });
+  assert.equal(ps[1].thumb.length > 40000, true, 'a vitrine recebe o thumb na hora');
+  const copia = store.getItem('b13-cat-v1');
+  assert.ok(copia.length < 2000, 'cópia leve: ' + copia.length);
+  assert.equal(JSON.parse(copia).d[1].semCapa, true);
+});
+test('cópia com produto antigo (sem capa leve): busca de novo mesmo com menos de 2 min e entrega o thumb', async () => {
+  const store = memoria({ 'b13-cat-v1': JSON.stringify({ em: 1000, d: [{ id: 'v', nome: 'x', semCapa: true }] }) });
+  let recebido = null;
+  await cache.comCache({ chave: 'b13-cat-v1', buscar: async () => [{ id: 'v', nome: 'x', thumb: 'T' }], store, agora: () => 1001, limpar: cache.catalogoSemFotos, precisaRede: cache.temSemCapa, aoMudar: (d) => (recebido = d) });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(recebido?.[0].thumb, 'T');
+});
+test('sem rede com cópia: fica com a cópia, sem erro', async () => {
+  const store = memoria({ k: JSON.stringify({ em: 0, d: [1] }) });
+  assert.deepEqual(await cache.comCache({ chave: 'k', buscar: async () => { throw new Error('offline'); }, store, agora: () => 1e9 }), [1]);
+});
+test('vitrine: usa a cópia para config e catálogo; no pagamento só atualiza os dados', () => {
+  const v = ler('assets/vitrine.js');
+  assert.match(v, /api\.config\(\{ cache: true, aoMudar: quandoPronto\(trocarLoja\) \}\)/);
+  assert.match(v, /api\.produtos\(\{ cache: true, aoMudar: quandoPronto\(trocarProdutos\) \}\)/);
+  const t = v.slice(v.indexOf('function trocarProdutos'), v.indexOf('function trocarLoja'));
+  assert.match(t, /produtos\.splice\(0, produtos\.length/, 'mesmo array (servidor.js enxerga o novo)');
+  const iFin = t.indexOf("if (aba === 'finalizar' || aba === 'pedido') return;"), iRender = t.indexOf('render()');
+  assert.ok(iFin > 0 && iFin < iRender && t.indexOf('splice') < iFin, 'troca os dados antes e não redesenha no pagamento');
+  assert.match(t, /abrirProduto\(decodeURIComponent\(m\[1\]\), true\)/, 'página do produto aberta usa os dados frescos');
+  const d = ler('assets/data.js');
+  assert.match(d, /chave: 'b13-cat-v1'/);
+  assert.match(d, /chave: 'b13-cfg-v1'/);
+  assert.doesNotMatch(ler('assets/admin.js'), /cache: true/, 'o painel sempre lê do banco');
+});
+
 test('regras: capas/{id} público lê e só o lojista grava', () => {
   assert.match(ler('firestore.rules'), /match \/capas\/\{id\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
 });

@@ -4,6 +4,7 @@
 import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129j';
 import { seedDemo, pedidosDemo, rastreioDemo } from './seed.js?v=20261129j';
 import { cepNaLista } from './cep.js?v=20261129j';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261129j';
 
 export const modo = FB_CFG && FB_HOSTS.includes(location.hostname) ? 'firebase' : 'demo';
 
@@ -174,11 +175,18 @@ async function firebaseApi() {
 
   return {
     modo: 'firebase',
-    async config() {
-      const d = await getDoc(doc(db, 'config', 'loja'));
-      return { ...LOJA_PADRAO, ...(d.exists() ? d.data() : {}) };
+    // op.cache (só a vitrine): devolve a cópia do aparelho na hora e chama op.aoMudar(fresco) se mudar
+    // (assets/cache.js). O painel sempre lê do banco.
+    async config(op = {}) {
+      const ler = async () => { const d = await getDoc(doc(db, 'config', 'loja')); return d.exists() ? d.data() : {}; };
+      const junta = (c) => ({ ...LOJA_PADRAO, ...c });
+      if (!op.cache) return junta(await ler());
+      return junta(await comCache({ chave: 'b13-cfg-v1', buscar: ler, aoMudar: op.aoMudar && ((c) => op.aoMudar(junta(c))) }));
     },
-    async produtos() { return lista('produtos'); },
+    async produtos(op = {}) {
+      if (!op.cache) return lista('produtos');
+      return comCache({ chave: 'b13-cat-v1', buscar: () => lista('produtos'), limpar: catalogoSemFotos, precisaRede: temSemCapa, aoMudar: op.aoMudar });
+    },
     async fotos(p) {
       const ds = await Promise.all((p.fotoIds || []).map((id) => getDoc(doc(db, 'fotos', id))));
       return ds.filter((d) => d.exists()).map((d) => ({ id: d.id, ...d.data() }));
