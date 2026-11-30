@@ -1,0 +1,308 @@
+// Banner leve em WebP (config/banner, buscado cedo).
+// Só funções puras, navegador falso e leitura dos arquivos: nada sai do computador e nada toca o Firestore de produção.
+// Rodar: node --test testes/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+globalThis.location ??= { hostname: 'localhost' }; // data.js decide o modo pelo endereço
+const data = await import('../assets/data.js');
+const { FB_CFG, FB_HOSTS } = await import('../assets/config.js');
+const ler = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const cedo = ler('assets/banner-cedo.js'), idx = ler('index.html'), vit = ler('assets/vitrine.js'), adm = ler('assets/admin.js'), dat = ler('assets/data.js');
+
+// trecho de uma função do arquivo (até a próxima função de topo), para rodar com dependências falsas
+function trecho(src, nome) {
+  const ini = src.search(new RegExp(`(^|\\n)(async )?function ${nome}\\(`));
+  assert.ok(ini >= 0, nome);
+  const resto = src.slice(ini + 1);
+  const fim = resto.search(/\n(async )?function |\n\/\*|\nconst /);
+  return resto.slice(0, fim < 0 ? undefined : fim);
+}
+const montar = (src, nome, deps) => new Function(...Object.keys(deps), `${trecho(src, nome)}\nreturn ${nome};`)(...Object.values(deps));
+
+/* ---------- banner-cedo.js: busca antes do SDK ---------- */
+function rodarCedo({ host = 'b13multimarcas.com.br', fetch, guardado = {} } = {}) {
+  const chamadas = [];
+  const ctx = {
+    location: { hostname: host },
+    localStorage: { getItem: (k) => (k in guardado ? guardado[k] : null) },
+    JSON, Number
+  };
+  ctx.window = ctx;
+  if (fetch !== null) ctx.fetch = (url, op) => { chamadas.push([url, op]); return (fetch || (() => Promise.resolve({ ok: false })))(url, op); };
+  vm.runInNewContext(cedo, ctx);
+  return { ctx, chamadas };
+}
+const URL_BANNER = `https://firestore.googleapis.com/v1/projects/${FB_CFG.projectId}/databases/(default)/documents/config/banner?key=${FB_CFG.apiKey}`;
+
+test('banner-cedo: projeto, chave e endereços iguais aos de config.js (FB_CFG e FB_HOSTS)', () => {
+  assert.equal(cedo.match(/var PROJETO = '([^']+)'/)[1], FB_CFG.projectId);
+  assert.equal(cedo.match(/var CHAVE = '([^']+)'/)[1], FB_CFG.apiKey);
+  assert.deepEqual(JSON.parse(cedo.match(/var HOSTS = (\[[^\]]+\])/)[1].replace(/'/g, '"')), FB_HOSTS);
+});
+test('banner-cedo: em cada endereço do site pede config/banner pela API REST certa, sem cookies', () => {
+  for (const host of FB_HOSTS) {
+    const { ctx, chamadas } = rodarCedo({ host });
+    assert.equal(chamadas.length, 1, host);
+    assert.equal(chamadas[0][0], URL_BANNER);
+    assert.equal(chamadas[0][1].credentials, 'omit');
+    assert.ok(ctx.__b13Banner && typeof ctx.__b13Banner.then === 'function');
+  }
+});
+test('banner-cedo: fora dos endereços do site (demonstração, emulador) não busca', () => {
+  for (const host of ['localhost', '127.0.0.1', 'exemplo.com']) {
+    const { ctx, chamadas } = rodarCedo({ host });
+    assert.equal(chamadas.length, 0, host);
+    assert.equal(ctx.__b13Banner, undefined);
+  }
+});
+test('banner-cedo: navegador sem fetch não quebra e não cria a Promise', () => {
+  const { ctx } = rodarCedo({ fetch: null });
+  assert.equal(ctx.__b13Banner, undefined);
+});
+test('banner-cedo: com a cópia do banner no aparelho, ou a cópia da config sem banner, não busca', () => {
+  assert.equal(rodarCedo({ guardado: { 'b13-banner-v1': JSON.stringify({ id: 'f1', src: 'data:image/webp;base64,AA' }) } }).chamadas.length, 0);
+  assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: {} } }) } }).chamadas.length, 0);
+  assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: { banner: { ativo: false, fotoId: 'f1' } } } }) } }).chamadas.length, 0);
+  assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': JSON.stringify({ em: 1, d: { vendas: { banner: { ativo: true, fotoId: 'f1' } } } }) } }).chamadas.length, 1);
+  assert.equal(rodarCedo({ guardado: { 'b13-cfg-v1': '{quebrado' } }).chamadas.length, 1, 'cópia estragada: busca');
+});
+test('banner-cedo: lê os campos do documento; 404 ou erro de rede viram null', async () => {
+  const doc = { fields: { img: { stringValue: 'data:image/webp;base64,LEVE' }, fotoId: { stringValue: 'f9' }, v: { integerValue: '1764460000000' }, w: { integerValue: '640' }, h: { integerValue: '800' } } };
+  const ok = rodarCedo({ fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(doc) }) });
+  assert.deepEqual({ ...(await ok.ctx.__b13Banner) }, { img: 'data:image/webp;base64,LEVE', fotoId: 'f9', v: 1764460000000, w: 640, h: 800 });
+  assert.equal(await rodarCedo({ fetch: () => Promise.resolve({ ok: false, status: 404 }) }).ctx.__b13Banner, null);
+  assert.equal(await rodarCedo({ fetch: () => Promise.reject(new Error('rede')) }).ctx.__b13Banner, null);
+  assert.equal(await rodarCedo({ fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ fields: { fotoId: { stringValue: 'x' } } }) }) }).ctx.__b13Banner, null, 'sem img');
+});
+test('index.html: banner-cedo no <head>, script clássico (sem async nem módulo), antes da vitrine; preconnect do Firestore', () => {
+  const head = idx.slice(0, idx.indexOf('</head>'));
+  assert.match(head, /<script src="assets\/banner-cedo\.js\?v=20261130b"><\/script>/);
+  assert.doesNotMatch(head, /banner-cedo\.js[^>]*(async|defer|type="module")/);
+  assert.match(head, /<link rel="preconnect" href="https:\/\/firestore\.googleapis\.com" crossorigin>/);
+  assert.ok(idx.indexOf('banner-cedo.js') < idx.indexOf('assets/vitrine.js'));
+});
+test('CSP: connect-src do index libera o firestore.googleapis.com (https://*.googleapis.com) e o script é do próprio site', () => {
+  const csp = idx.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1];
+  const conn = csp.match(/connect-src ([^;]*)/)[1].split(/\s+/);
+  assert.ok(conn.includes('https://*.googleapis.com'));
+  assert.match(csp, /script-src 'self'/);
+  assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/, 'sem script na própria página');
+});
+
+/* ---------- vitrine: usa a versão leve só quando o fotoId bate ---------- */
+const LEVE = 'data:image/webp;base64,LEVE', GRANDE = 'data:image/jpeg;base64,GRANDE';
+const grande = () => Promise.resolve({ full: GRANDE });
+test('fotoDoBanner: busca cedo com o mesmo fotoId usa a versão leve e não baixa a grande', async () => {
+  let pediuGrande = 0, pediuLeve = 0;
+  const src = await data.fotoDoBanner('f1', { cedo: Promise.resolve({ img: LEVE, fotoId: 'f1' }), leve: () => (pediuLeve++, null), grande: () => (pediuGrande++, grande()) });
+  assert.equal(src, LEVE);
+  assert.equal(pediuGrande, 0);
+  assert.equal(pediuLeve, 0, 'já houve busca cedo: não lê de novo pelo SDK');
+});
+test('fotoDoBanner: fotoId diferente (banner trocado) ignora a leve e cai na foto grande', async () => {
+  assert.equal(await data.fotoDoBanner('f2', { cedo: Promise.resolve({ img: LEVE, fotoId: 'f1' }), grande }), GRANDE);
+});
+test('fotoDoBanner: busca cedo falhou, deu null ou img estranha → caminho antigo (fotos/{id}.full)', async () => {
+  assert.equal(await data.fotoDoBanner('f1', { cedo: Promise.reject(new Error('rede')), grande }), GRANDE);
+  assert.equal(await data.fotoDoBanner('f1', { cedo: Promise.resolve(null), grande }), GRANDE);
+  assert.equal(await data.fotoDoBanner('f1', { cedo: Promise.resolve({ img: 'javascript:x', fotoId: 'f1' }), grande }), GRANDE);
+});
+test('fotoDoBanner: sem busca cedo lê config/banner pelo SDK; se não bater, a grande; tudo falhou = vazio', async () => {
+  assert.equal(await data.fotoDoBanner('f1', { leve: async () => ({ img: LEVE, fotoId: 'f1' }), grande }), LEVE);
+  assert.equal(await data.fotoDoBanner('f1', { leve: async () => ({ img: LEVE, fotoId: 'f0' }), grande }), GRANDE);
+  assert.equal(await data.fotoDoBanner('f1', { leve: async () => { throw new Error('x'); }, grande }), GRANDE);
+  assert.equal(await data.fotoDoBanner('f1', { leve: async () => null, grande: async () => { throw new Error('x'); } }), '');
+});
+test('vitrine: buscarBanner usa a cópia do aparelho, depois __b13Banner / config/banner, depois fotos/{id}; guarda e pinta', () => {
+  const f = trecho(vit, 'buscarBanner');
+  const iCopia = f.indexOf('bannerGuardado(b.fotoId)'), iLeve = f.indexOf('fotoDoBanner(b.fotoId');
+  assert.ok(iCopia > 0 && iLeve > iCopia, 'cópia do aparelho primeiro');
+  assert.match(f, /cedo: globalThis\.__b13Banner/);
+  assert.match(f, /leve: api\.banner \? \(\) => api\.banner\(\) : null/);
+  assert.match(f, /grande: \(\) => api\.fotosLoja\(\[b\.fotoId\]\)/);
+  assert.match(f, /guardarBanner\(b\.fotoId, src\)/);
+  assert.match(f, /fotoBanner = src;/, 'slide criado depois já nasce com a foto');
+  assert.match(f, /querySelectorAll\('\.banner-img'\)\.forEach\(\(i\) => \(i\.src = src\)\)/, 'slide que já existe é pintado na hora');
+  // o <img> do banner continua igual (prioridade alta, sem CLS)
+  assert.match(vit, /<img class="banner-img" src="\$\{esc\(fotoBanner \|\| ''\)\}" alt="" fetchpriority="high" decoding="async">/);
+});
+
+/* ---------- navegador falso: canvas que gera (ou não) WebP ---------- */
+function navegadorFalso(webp, tamanho = () => 10) {
+  const pedidos = [];
+  globalThis.Image = class { set src(v) { this._src = v; this.width = 1200; this.height = 1500; queueMicrotask(() => this.onload()); } get src() { return this._src; } };
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, drawImage() {} }), toDataURL(tipo = 'image/png', q) { pedidos.push([tipo, q, this.width, this.height]); const t = tipo === 'image/webp' && !webp ? 'image/png' : tipo; return `data:${t};base64,` + 'A'.repeat(tamanho(q)); } }) };
+  globalThis.URL.revokeObjectURL = () => {};
+  return pedidos;
+}
+test('bannerLeve: WebP com 800 px no lado maior, qualidade 0,72, devolve largura e altura', async () => {
+  const pedidos = navegadorFalso(true);
+  const b = await data.bannerLeve('data:image/jpeg;base64,FULL');
+  assert.match(b.img, /^data:image\/webp/);
+  assert.deepEqual([b.w, b.h, b.webp], [640, 800, true]);
+  assert.deepEqual(pedidos, [['image/webp', 0.72, 640, 800]]);
+  assert.equal(data.BANNER_LIMITE, 90 * 1024);
+});
+test('bannerLeve: passou de 90 KB tenta de novo com qualidade menor', async () => {
+  const pedidos = navegadorFalso(true, (q) => (q > 0.7 ? 120000 : 60000));
+  const b = await data.bannerLeve('data:image/jpeg;base64,FULL');
+  assert.ok(b.img.length <= data.BANNER_LIMITE);
+  assert.deepEqual(pedidos.map((p) => p[1]), [0.72, 0.62]);
+});
+test('bannerLeve: sem WebP (Safari antigo) salva JPEG 800 px qualidade 0,7 e avisa (webp: false)', async () => {
+  const pedidos = navegadorFalso(false);
+  const b = await data.bannerLeve('data:image/jpeg;base64,FULL');
+  assert.match(b.img, /^data:image\/jpeg/);
+  assert.equal(b.webp, false);
+  assert.deepEqual(pedidos.at(-1), ['image/jpeg', 0.7, 640, 800]);
+  assert.equal(pedidos.length, 2, 'não fica tentando WebP de novo');
+});
+test('comprimir e capaDe continuam devolvendo só o endereço da imagem', async () => {
+  navegadorFalso(true);
+  assert.equal(typeof await data.comprimir('data:image/jpeg;base64,X', 600, 0.7), 'string');
+  assert.match(await data.capaDe('data:image/jpeg;base64,X'), /^data:image\/webp/);
+});
+
+/* ---------- dados: config/banner (Firebase) e localStorage (demonstração) ---------- */
+test('Firebase: banner() lê, salvarBanner() grava e apagarBanner() apaga só config/banner', () => {
+  const fb = dat.slice(dat.indexOf('async function firebaseApi'));
+  assert.match(fb, /async banner\(\) \{ const d = await getDoc\(doc\(db, 'config', 'banner'\)\)/);
+  assert.match(fb, /async salvarBanner\(b\) \{ await setDoc\(doc\(db, 'config', 'banner'\), \{ img: b\.img, fotoId: b\.fotoId, v: b\.v, w: b\.w, h: b\.h \}\); \}/);
+  assert.match(fb, /async apagarBanner\(\) \{ await deleteDoc\(doc\(db, 'config', 'banner'\)\); \}/);
+});
+test('regras: config/{doc} já é leitura pública e escrita só do lojista (config/banner não precisou mudar a regra)', () => {
+  assert.match(ler('firestore.rules'), /match \/config\/\{doc\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
+});
+test('nada lê a coleção config inteira (config/banner não vaza para quem lê config/loja)', () => {
+  for (const f of ['assets/data.js', 'assets/admin.js', 'assets/vitrine.js', 'servidor/worker.js'])
+    assert.doesNotMatch(ler(f), /collection\(db, 'config'\)|lista\('config'\)|documents\/config['"`]/, f);
+});
+test('escritas no Firestore: só entrou config/banner (capas e produtos.capaV já existiam)', () => {
+  const alvos = [...dat.matchAll(/(setDoc|deleteDoc|\.set|\.update|\.delete)\(doc\(db, '([a-z]+)'(?:, '([a-z]+)')?/g)].map((m) => m[2] + (m[3] ? '/' + m[3] : ''));
+  assert.deepEqual([...new Set(alvos)].sort(), ['capas', 'config/banner', 'config/loja', 'cupons', 'dias', 'fotos', 'interno/remetente', 'leads', 'movimentos', 'pedidos', 'priv', 'produtos', 'stats', 'visitantes']);
+  const iG = dat.indexOf('async gravarCapas'), g = dat.slice(iG, dat.indexOf('async contar', iG));
+  assert.ok(g.indexOf('await bc.commit()') < g.indexOf("bp.update(doc(db, 'produtos', id), { capaV: v"), 'capas antes de capaV');
+});
+test('demonstração: o mesmo fluxo do banner leve guardado no localStorage', async () => {
+  const mem = {};
+  globalThis.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const api = await data.abrir();
+  assert.equal(api.modo, 'demo');
+  assert.equal(await api.banner(), null);
+  const fotoId = await api.salvarFotoLoja({ full: GRANDE, thumb: GRANDE });
+  await api.salvarBanner({ img: LEVE, fotoId, v: 5, w: 640, h: 800, extra: 'não entra' });
+  assert.deepEqual(await api.banner(), { img: LEVE, fotoId, v: 5, w: 640, h: 800 });
+  assert.match(mem['b13-demo-v1'], /LEVE/);
+  assert.equal(await data.fotoDoBanner(fotoId, { leve: () => api.banner(), grande: () => api.fotosLoja([fotoId]).then(([f]) => f) }), LEVE);
+  await api.apagarBanner();
+  assert.equal(await api.banner(), null);
+  assert.equal((await api.fotosLoja([fotoId]))[0].full, GRANDE, 'a foto grande continua');
+});
+
+/* ---------- painel: troca de banner ---------- */
+test('painel: subir foto do banner grava fotos/{id} como antes e também config/banner com o mesmo fotoId', () => {
+  const ini = adm.indexOf("// escudo de um time e foto do banner: salvam na hora");
+  const h = adm.slice(ini, adm.indexOf('$(\'#rCep\')', ini));
+  const iFoto = h.indexOf('api.salvarFotoLoja({ full, thumb })'), iLeve = h.indexOf('bannerLeve(f)'), iCfg = h.indexOf('api.salvarBanner({ img: leve.img, fotoId: id, v: Date.now(), w: leve.w, h: leve.h })'), iVendas = h.indexOf('await salvarVendas(');
+  assert.ok(iFoto > 0 && iLeve > iFoto && iCfg > iLeve && iVendas > iCfg, 'foto de sempre → leve → config/banner → config/loja');
+  assert.match(h, /comprimir\(f, 1200, 0\.74\), comprimir\(f, 500, 0\.72\)/, 'foto grande e miniatura continuam');
+  assert.match(h, /if \(!leve\.webp\) aviso = ' ' \+ AVISO_JPEG_BANNER/);
+  assert.equal(data.AVISO_JPEG_BANNER, 'Para o banner ficar mais leve, use o Chrome no computador.');
+});
+test('painel: tirar a foto do banner apaga config/banner', () => {
+  const t = adm.slice(adm.indexOf("if (a === 'tirarBanner')"), adm.indexOf("if (a === 'copiarLeads')"));
+  assert.match(t, /api\.apagarBanner\(\)/);
+  assert.match(t, /fotoId: ''/);
+});
+
+/* ---------- painel: "Banner mais rápido" (migração por botão) ---------- */
+const esc = (s) => String(s);
+const ico = () => '';
+const tamTxt = (n) => `${Math.max(1, Math.round(n / 1024))} KB`;
+function painelBanner({ fotoId = 'f1', full = 'data:image/jpeg;base64,' + 'A'.repeat(318000), webp = true, copia = false } = {}) {
+  const S = { loja: { vendas: { banner: { ativo: true, fotoId, titulo: 'Nova coleção' } } }, provaFotos: { [fotoId]: { id: fotoId, full } }, copiaBanner: copia };
+  const log = [], baixados = [];
+  const api = {
+    fotosLoja: async (ids) => { log.push(['fotosLoja', ids]); return [{ id: fotoId, full, thumb: 'data:image/jpeg;base64,T', loja: true }]; },
+    salvarBanner: async (b) => { log.push(['salvarBanner', b]); },
+    excluirFotoLoja: async (id) => { log.push(['excluirFotoLoja', id]); },
+    salvarFotoLoja: async () => { log.push(['salvarFotoLoja']); },
+    salvarConfig: async () => { log.push(['salvarConfig']); }
+  };
+  const el = { innerHTML: '' };
+  const deps = {
+    S, api, esc, ico, tamTxt, eJpeg: data.eJpeg, AVISO_JPEG_BANNER: data.AVISO_JPEG_BANNER,
+    $: (s) => (s === '#bannerRapido' ? el : null),
+    comPrazo: (p) => p, msgErro: (e) => 'erro: ' + e.message,
+    bannerLeve: async () => ({ img: (webp ? 'data:image/webp;base64,' : 'data:image/jpeg;base64,') + 'B'.repeat(70000), w: 640, h: 800, webp }),
+    baixarJson: (nome, dados) => baixados.push({ nome, dados })
+  };
+  deps.bannerRapidoHtml = montar(adm, 'bannerRapidoHtml', deps);
+  deps.desenharBannerRapido = montar(adm, 'desenharBannerRapido', deps);
+  const otimizarBanner = montar(adm, 'otimizarBanner', deps);
+  return { S, log, baixados, el, otimizarBanner, html: () => deps.bannerRapidoHtml() };
+}
+const botao = (html, l) => html.match(new RegExp(`<button[^>]*data-l="${l}"[^>]*>`))[0];
+test('Banner mais rápido: mostra "ainda não otimizado" com o tamanho e o botão de otimizar só liga depois da cópia', async () => {
+  const p = painelBanner();
+  p.S.bannerLeve = null;
+  assert.match(p.html(), /Banner atual: 311 KB · ainda não otimizado\./);
+  assert.match(botao(p.html(), 'bannerOtimizar'), /disabled/);
+  assert.doesNotMatch(botao(p.html(), 'bannerCopia'), /disabled/);
+  await p.otimizarBanner('bannerOtimizar');
+  assert.equal(p.log.filter((x) => x[0] === 'salvarBanner').length, 0, 'sem cópia não grava');
+  assert.match(p.S.bannerMsg, /Baixe a cópia de segurança antes/);
+  await p.otimizarBanner('bannerCopia');
+  assert.equal(p.baixados.length, 1);
+  const { nome, dados } = p.baixados[0];
+  assert.match(nome, /^b13-copia-banner-\d{4}-\d\d-\d\d\.json$/);
+  assert.deepEqual(dados.banner, p.S.loja.vendas.banner, 'config/loja.vendas.banner');
+  assert.equal(dados.foto.id, 'f1');
+  assert.ok(dados.foto.full.length > 300000, 'documento fotos/{fotoId} inteiro');
+  assert.equal(p.S.copiaBanner, true);
+  assert.doesNotMatch(botao(p.html(), 'bannerOtimizar'), /disabled/);
+});
+test('Banner mais rápido: otimizar grava só config/banner (WebP) e não apaga nem muda fotos/{fotoId}', async () => {
+  const p = painelBanner({ copia: true });
+  await p.otimizarBanner('bannerOtimizar');
+  const nomes = p.log.map((x) => x[0]);
+  assert.deepEqual(nomes, ['fotosLoja', 'salvarBanner']);
+  const b = p.log[1][1];
+  assert.equal(b.fotoId, 'f1');
+  assert.match(b.img, /^data:image\/webp/);
+  assert.deepEqual([b.w, b.h], [640, 800]);
+  assert.equal(typeof b.v, 'number');
+  assert.match(p.S.bannerMsg, /^Pronto: o banner agora tem 68 KB \(antes 311 KB\)\. A foto original continua guardada\./);
+  assert.match(p.html(), /Banner otimizado: 68 KB em WebP/);
+  assert.equal(p.S.otimizandoBanner, false);
+});
+test('Banner mais rápido: navegador sem WebP salva JPEG 800 px e avisa para usar o Chrome', async () => {
+  const p = painelBanner({ copia: true, webp: false });
+  await p.otimizarBanner('bannerOtimizar');
+  assert.ok(p.S.bannerMsg.endsWith(data.AVISO_JPEG_BANNER));
+  assert.match(p.html(), /em JPEG/);
+});
+test('Banner mais rápido: sem foto no banner, botões desligados e nada é lido', async () => {
+  const p = painelBanner({ fotoId: '' });
+  assert.match(p.html(), /Sem foto no banner/);
+  assert.match(botao(p.html(), 'bannerCopia'), /disabled/);
+  await p.otimizarBanner('bannerCopia');
+  assert.deepEqual(p.log, []);
+});
+test('Banner mais rápido: no painel da aba Loja, fora do bloco que exige Firebase; nada roda sozinho', () => {
+  assert.match(adm, /<div id="bannerRapido">\$\{bannerRapidoHtml\(\)\}<\/div>\s*\$\{otimizarFotosHtml\(\)\}/);
+  assert.match(adm, /if \(a === 'bannerCopia' \|\| a === 'bannerOtimizar'\) return otimizarBanner\(a\);/);
+  assert.equal([...adm.matchAll(/otimizarBanner\(/g)].length, 2, 'só a definição e o clique');
+  assert.doesNotMatch(trecho(adm, 'carregarBannerLeve'), /salvar|apagar|excluir/, 'ao abrir só lê');
+});
+
+/* ---------- cache ---------- */
+test('cache: versão 20261130b em todos os HTML e JS que usam ?v=', () => {
+  const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
+  const versoes = new Set(arqs.flatMap((f) => [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1])));
+  assert.deepEqual([...versoes], ['20261130b']);
+});

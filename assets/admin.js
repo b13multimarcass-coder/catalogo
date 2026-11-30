@@ -1,9 +1,9 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261130a';
-import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261130a';
-import { ORIGENS } from './rastreio.js?v=20261130a';
-import { lerCeps, descreverCeps } from './cep.js?v=20261130a';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, bannerLeve, eJpeg, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261130b';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261130b';
+import { ORIGENS } from './rastreio.js?v=20261130b';
+import { lerCeps, descreverCeps } from './cep.js?v=20261130b';
 // capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261130a';
+import { capaImg, ligarCapas } from './capas.js?v=20261130b';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -1544,6 +1544,7 @@ async function carregarFotosProva() {
   const el = $('#provaFotos'); if (el) el.innerHTML = provaFotosHtml();
   const a = $('#escList'); if (a) a.innerHTML = escListHtml();
   const b = $('#bannerFoto'); if (b) b.innerHTML = bannerFotoHtml();
+  desenharBannerRapido(); // tamanho da foto grande do banner
 }
 async function salvarFotosProva(ids) {
   const vendas = { ...(S.loja.vendas || {}) };
@@ -1598,12 +1599,7 @@ async function otimizarFotos(acao, botao) {
     if (acao === 'capasCopia') {
       // { id, thumb } de todos os produtos que ainda têm a miniatura antiga, baixado neste aparelho
       const dados = todos.filter((p) => p.thumb).map(({ id, thumb }) => ({ id, thumb }));
-      const blob = new Blob([JSON.stringify({ geradoEm: new Date().toISOString(), produtos: dados })], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `b13-copia-fotos-capa-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      baixarJson(`b13-copia-fotos-capa-${new Date().toISOString().slice(0, 10)}.json`, { geradoEm: new Date().toISOString(), produtos: dados });
       S.copiaCapas = true;
       return msg(`Cópia baixada: ${dados.length} ${dados.length === 1 ? 'foto' : 'fotos'} (${tamTxt(dados.reduce((t, d) => t + d.thumb.length, 0))}). Guarde o arquivo.`);
     }
@@ -1641,6 +1637,72 @@ async function otimizarFotos(acao, botao) {
     S.otimizando = false; botoes.forEach((x) => (x.disabled = false)); botao?.focus?.();
   }
 }
+// baixa um arquivo .json neste aparelho (cópias de segurança)
+function baixarJson(nome, dados) {
+  const blob = new Blob([JSON.stringify(dados)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nome;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+/* ---------- Banner mais rápido ----------
+   A vitrine busca config/banner (foto do banner em WebP 800 px, ~70 KB) antes de o Firebase carregar
+   (assets/banner-cedo.js). Banner novo já grava essa versão leve sozinho; o banner que já estava no ar
+   precisa deste botão uma vez. Não apaga nem muda a foto de sempre (fotos/{fotoId}): dá para voltar. */
+function bannerRapidoHtml() {
+  const fotoId = S.loja.vendas?.banner?.fotoId;
+  const grande = S.provaFotos?.[fotoId]?.full?.length || 0;
+  const leve = S.bannerLeve;
+  const pronto = !!fotoId && leve?.fotoId === fotoId;
+  const estado = !fotoId ? 'Sem foto no banner. Quando você puser uma foto, ela já fica leve sozinha.'
+    : S.bannerLeve === undefined ? 'Conferindo o banner…'
+      : pronto ? `Banner otimizado: ${tamTxt(leve.img.length)} em ${eJpeg(leve.img) ? 'JPEG' : 'WebP'}. A foto original continua guardada.`
+        : `Banner atual: ${grande ? tamTxt(grande) : 'carregando…'} · ainda não otimizado.`;
+  const ocupado = !!S.otimizandoBanner;
+  return `<h2 style="margin-top:28px">Banner mais rápido</h2>
+    <p class="muted" style="font-size:14px;margin-bottom:10px">Faz a foto do banner abrir mais rápido no celular, com uma versão leve dela. A foto original não é apagada. Antes, baixe a cópia de segurança.</p>
+    <p id="bannerSt" style="font-size:14px;margin-bottom:10px">${esc(estado)}</p>
+    ${S.bannerMsg ? `<p id="bannerMsg" style="font-size:14px;margin-bottom:10px" aria-live="polite">${esc(S.bannerMsg)}</p>` : '<p id="bannerMsg" aria-live="polite"></p>'}
+    <button class="btn sec" data-l="bannerCopia" ${!fotoId || ocupado ? 'disabled' : ''}>${ico('caixa', 18)} Baixar cópia de segurança</button>
+    <button class="btn" data-l="bannerOtimizar" style="margin-top:10px" ${!fotoId || ocupado || !S.copiaBanner ? 'disabled' : ''}>Otimizar banner agora</button>`;
+}
+function desenharBannerRapido() { const el = $('#bannerRapido'); if (el) el.innerHTML = bannerRapidoHtml(); }
+// estado da versão leve: lê config/banner uma vez por abertura do painel (só se o banner tem foto)
+async function carregarBannerLeve() {
+  if (S.bannerLeve !== undefined) return desenharBannerRapido();
+  if (!S.loja.vendas?.banner?.fotoId) { S.bannerLeve = null; return desenharBannerRapido(); }
+  try { const b = await api.banner(); S.bannerLeve = b ? { img: b.img || '', fotoId: b.fotoId || '' } : null; } catch { S.bannerLeve = null; }
+  desenharBannerRapido();
+}
+async function otimizarBanner(acao) {
+  if (S.otimizandoBanner) return;
+  const fotoId = S.loja.vendas?.banner?.fotoId;
+  const msg = (t) => { S.bannerMsg = t; desenharBannerRapido(); };
+  if (!fotoId) return msg('Ponha uma foto no banner primeiro.');
+  if (acao === 'bannerOtimizar' && !S.copiaBanner) return msg('Baixe a cópia de segurança antes de otimizar.');
+  S.otimizandoBanner = true;
+  try {
+    msg(acao === 'bannerCopia' ? 'Preparando a cópia…' : 'Otimizando o banner…');
+    const [foto] = await comPrazo(api.fotosLoja([fotoId]), 60);
+    if (!foto?.full) return msg('Não achei a foto do banner. Tente de novo.');
+    if (acao === 'bannerCopia') {
+      // config/loja.vendas.banner e o documento fotos/{fotoId} de agora, baixados neste aparelho
+      baixarJson(`b13-copia-banner-${new Date().toISOString().slice(0, 10)}.json`, { geradoEm: new Date().toISOString(), banner: S.loja.vendas.banner, foto: { id: fotoId, full: foto.full, thumb: foto.thumb || '', loja: true } });
+      S.copiaBanner = true;
+      return msg(`Cópia baixada (${tamTxt(foto.full.length + (foto.thumb || '').length)}). Guarde o arquivo. Agora já dá para otimizar.`);
+    }
+    // só lê fotos/{fotoId}; grava apenas config/banner
+    const leve = await bannerLeve(foto.full);
+    await comPrazo(api.salvarBanner({ img: leve.img, fotoId, v: Date.now(), w: leve.w, h: leve.h }));
+    S.bannerLeve = { img: leve.img, fotoId };
+    msg(`Pronto: o banner agora tem ${tamTxt(leve.img.length)} (antes ${tamTxt(foto.full.length)}). A foto original continua guardada. Abra o site no celular e confira.${leve.webp ? '' : ' ' + AVISO_JPEG_BANNER}`);
+  } catch (e) {
+    console.error(e); msg(msgErro(e));
+  } finally {
+    S.otimizandoBanner = false; desenharBannerRapido();
+  }
+}
 
 function telaLoja() {
   const c = S.loja;
@@ -1671,6 +1733,7 @@ function telaLoja() {
       toast(ev.target.checked ? `Cupom ${cod} ligado` : `Cupom ${cod} desligado`);
     });
     carregarFotosProva();
+    carregarBannerLeve();
     $('#app .adm').addEventListener('change', async (ev) => {
       if (ev.target.id !== 'provaInput') return;
       const arqs = [...ev.target.files].slice(0, 12);
@@ -1697,11 +1760,23 @@ function telaLoja() {
         const [full, thumb] = banner ? await Promise.all([comprimir(f, 1200, 0.74), comprimir(f, 500, 0.72)]) : await Promise.all([comprimir(f, 320, 0.86), comprimir(f, 200, 0.86)]);
         const id = await api.salvarFotoLoja({ full, thumb });
         (S.provaFotos ||= {})[id] = { id, full, thumb };
+        // banner: além da foto de sempre (fotos/{id}), a versão leve em config/banner (WebP 800 px) que a vitrine
+        // busca antes do Firebase carregar. Se não der, o banner continua com a foto grande.
+        let aviso = '';
+        if (banner) {
+          try {
+            const leve = await bannerLeve(f);
+            await api.salvarBanner({ img: leve.img, fotoId: id, v: Date.now(), w: leve.w, h: leve.h });
+            S.bannerLeve = { img: leve.img, fotoId: id };
+            if (!leve.webp) aviso = ' ' + AVISO_JPEG_BANNER;
+          } catch (e) { console.error(e); S.bannerLeve = null; aviso = ' A versão leve não deu: use "Otimizar banner agora" depois.'; }
+        }
         await salvarVendas((vd) => {
           if (banner) { const velho = vd.banner?.fotoId; vd.banner = { ...(vd.banner || {}), fotoId: id }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
           else { const velho = vd.escudos?.fotos?.[time]; vd.escudos = { ...(vd.escudos || {}), fotos: { ...(vd.escudos?.fotos || {}), [time]: id } }; if (velho) api.excluirFotoLoja(velho).catch(() => {}); }
         });
-        toast(banner ? 'Foto do banner salva' : `Escudo do ${time} salvo`);
+        toast(banner ? 'Foto do banner salva.' + aviso : `Escudo do ${time} salvo`, aviso ? 6000 : undefined);
+        if (banner) desenharBannerRapido();
       } catch (e) { console.error(e); toast('Não deu para enviar a foto' + (e?.message ? `: ${e.message}` : '. Tente outra foto.')); }
       ev.target.value = '';
     });
@@ -1803,10 +1878,13 @@ function telaLoja() {
         const id = S.loja.vendas?.banner?.fotoId;
         await salvarVendas((vd) => { vd.banner = { ...(vd.banner || {}), fotoId: '' }; });
         if (id) api.excluirFotoLoja(id).catch(() => {});
+        api.apagarBanner().catch(() => {}); // a versão leve (config/banner) sai junto
+        S.bannerLeve = null; desenharBannerRapido();
         return toast('Foto do banner tirada');
       }
       if (a === 'copiarLeads') return copiar(S.leads.map((l) => `${l.nome || 'Sem nome'}\t${l.whats}\t${new Date(l.criadoEm).toLocaleDateString('pt-BR')}`).join('\n'), `${S.leads.length} contatos copiados. Cole numa planilha.`);
       if (a === 'capasCopia' || a === 'capasSimular' || a === 'capasOtimizar') return otimizarFotos(a, b);
+      if (a === 'bannerCopia' || a === 'bannerOtimizar') return otimizarBanner(a);
       if (a === 'sair') api.sair();
       if (a === 'reset' && confirm('Voltar os dados de exemplo? O que foi mexido na demonstração se perde.')) { await api.resetarDemo(); location.reload(); }
     });
@@ -1906,6 +1984,7 @@ function telaLoja() {
         <label class="campo"><span>Parado depois de (dias)</span><input class="in" id="cParado" inputmode="numeric" value="${c.diasParado}"></label>
       </div>
       <button class="btn" data-l="salvar" style="margin-top:20px">Salvar</button>
+      <div id="bannerRapido">${bannerRapidoHtml()}</div>
       ${otimizarFotosHtml()}
       ${api.modo === 'demo' ? '<button class="btn sec" data-l="reset" style="margin-top:10px">Restaurar dados de exemplo</button>' : ''}
       <button class="perigo" data-l="sair" style="color:var(--tx2)">${ico('sair', 18)} Sair</button>

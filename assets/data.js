@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261130a';
-import { cepNaLista } from './cep.js?v=20261130a';
-import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261130a';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261130b';
+import { cepNaLista } from './cep.js?v=20261130b';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261130b';
 
 // Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
 // projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
@@ -20,7 +20,7 @@ export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname))
 let api;
 export async function abrir() {
   // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261130a'));
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261130b'));
   return api;
 }
 
@@ -176,6 +176,10 @@ function demoApi({ seedDemo, pedidosDemo, rastreioDemo }) {
     async salvarFotoLoja(f) { const id = novoId('f'); s.fotos[id] = { full: f.full, thumb: f.thumb, loja: 1 }; salvar(); return id; },
     async excluirFotoLoja(id) { delete s.fotos[id]; salvar(); },
     async fotosLoja(ids) { return (ids || []).map((id) => ({ id, ...s.fotos[id] })).filter((f) => f.full); },
+    // banner leve (config/banner na versão Firebase)
+    async banner() { return s.banner || null; },
+    async salvarBanner(b) { s.banner = { img: b.img, fotoId: b.fotoId, v: b.v, w: b.w, h: b.h }; salvar(); },
+    async apagarBanner() { delete s.banner; salvar(); },
     async dias() { return Object.entries(s.dias || {}).map(([id, d]) => ({ id, ...d })); },
     async visitantes(desde) { return Object.entries(s.visitantes || {}).map(([id, v]) => ({ id, ...v })).filter((v) => v.ultimo >= desde); },
     async marcarVisitante(id, campos) { Object.assign(s.visitantes?.[id] || {}, campos); salvar(); },
@@ -341,6 +345,10 @@ async function firebaseApi() {
       const ds = await Promise.all((ids || []).map((id) => getDoc(doc(db, 'fotos', id))));
       return ds.filter((d) => d.exists()).map((d) => ({ id: d.id, ...d.data() }));
     },
+    // banner leve: config/banner = { img, fotoId, v, w, h } (o painel grava; a vitrine lê cedo pelo banner-cedo.js)
+    async banner() { const d = await getDoc(doc(db, 'config', 'banner')); return d.exists() ? d.data() : null; },
+    async salvarBanner(b) { await setDoc(doc(db, 'config', 'banner'), { img: b.img, fotoId: b.fotoId, v: b.v, w: b.w, h: b.h }); },
+    async apagarBanner() { await deleteDoc(doc(db, 'config', 'banner')); },
     async visitantes(desde) {
       return (await getDocs(query(collection(db, 'visitantes'), where('ultimo', '>=', desde)))).docs.map((d) => ({ id: d.id, ...d.data() }));
     },
@@ -553,6 +561,11 @@ export const TAMANHOS = {
 // Comprime a foto no próprio aparelho antes de salvar. file: arquivo (File/Blob) ou endereço da imagem (data:...).
 // tipo: 'image/jpeg' (padrão) ou 'image/webp'. O Safari devolve PNG quando pede WebP: aí sai JPEG com a mesma qualidade.
 export function comprimir(file, max, q, tipo = 'image/jpeg') {
+  return desenhar(file, max, q, tipo).then((r) => r.url);
+}
+// mesma coisa que comprimir, mas devolve { url, w, h } (largura e altura finais). qJpeg: qualidade do JPEG
+// quando o navegador não gera o tipo pedido (padrão: a mesma q).
+function desenhar(file, max, q, tipo = 'image/jpeg', qJpeg = q) {
   return new Promise((ok, erro) => {
     const img = new Image();
     const src = typeof file === 'string' ? file : URL.createObjectURL(file);
@@ -567,8 +580,8 @@ export function comprimir(file, max, q, tipo = 'image/jpeg') {
       g.drawImage(img, 0, 0, c.width, c.height);
       if (src !== file) URL.revokeObjectURL(src);
       let url = c.toDataURL(tipo, q);
-      if (!url.startsWith('data:' + tipo)) url = c.toDataURL('image/jpeg', q);
-      ok(url);
+      if (!url.startsWith('data:' + tipo)) url = c.toDataURL('image/jpeg', qJpeg);
+      ok({ url, w: c.width, h: c.height });
     };
     img.onerror = erro;
     img.src = src;
@@ -578,6 +591,36 @@ export function comprimir(file, max, q, tipo = 'image/jpeg') {
 // (cerca de 11 KB; uns 15 KB em base64). No Safari sai JPEG 0,7 com 400 px.
 export const CAPA_MAX = 400, CAPA_Q = 0.7;
 export const capaDe = (src) => comprimir(src, CAPA_MAX, CAPA_Q, 'image/webp');
+export const AVISO_JPEG_BANNER = 'Para o banner ficar mais leve, use o Chrome no computador.';
+export const eJpeg = (img) => typeof img === 'string' && img.startsWith('data:image/jpeg');
+
+/* ---------------- banner leve (config/banner) ---------------- */
+// config/banner = { img, fotoId, v, w, h }: a foto do banner em WebP com 800 px no lado maior (o banner nunca
+// passa de ~390 px de largura x 2 de densidade), meta de até 90 KB. A vitrine busca esse documento antes de o
+// Firebase carregar (assets/banner-cedo.js). A foto grande de sempre (fotos/{fotoId}) continua guardada.
+// Sem WebP no navegador: JPEG 800 px qualidade 0,7.
+export const BANNER_LADO = 800, BANNER_Q = 0.72, BANNER_Q_JPEG = 0.7, BANNER_LIMITE = 90 * 1024;
+export async function bannerLeve(src) {
+  let r;
+  for (const q of [BANNER_Q, 0.62, 0.52]) { // passou de 90 KB: tenta de novo com qualidade menor
+    r = await desenhar(src, BANNER_LADO, q, 'image/webp', BANNER_Q_JPEG);
+    if (!r.url.startsWith('data:image/webp') || r.url.length <= BANNER_LIMITE) break;
+  }
+  return { img: r.url, w: r.w, h: r.h, webp: r.url.startsWith('data:image/webp') };
+}
+// Foto do banner da vitrine (fotoId = config/loja.vendas.banner.fotoId). Ordem:
+// 1. cedo: a busca do banner-cedo.js (Promise de { img, fotoId, ... } ou null), quando ela existe;
+// 2. leve(): config/banner pelo SDK, só quando não houve busca cedo (ex.: o aparelho já tinha a cópia de outro banner);
+// 3. grande(): fotos/{fotoId} de sempre (.full).
+// A versão leve só vale se for do mesmo fotoId; senão (ou se falhar) cai na foto grande.
+export async function fotoDoBanner(fotoId, { cedo, leve, grande } = {}) {
+  const bate = (x) => (x && x.fotoId === fotoId && typeof x.img === 'string' && x.img.startsWith('data:image/') ? x.img : '');
+  let src = '';
+  if (cedo !== undefined) { try { src = bate(await cedo); } catch {} }
+  else if (leve) { try { src = bate(await leve()); } catch {} }
+  if (!src && grande) { try { src = (await grande())?.full || ''; } catch {} }
+  return src;
+}
 
 // Pílula que desliza até a aba ativa. A barra é redesenhada a cada troca, então a pílula
 // nasce na posição antiga (guardada por chave) e anima até a nova.
