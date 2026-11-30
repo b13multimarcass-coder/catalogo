@@ -7,6 +7,8 @@
 //   POST /confirmar  o site chama quando o cliente volta do pagamento
 //   POST /webhook    a InfinitePay chama quando o pagamento é aprovado
 //   POST /etiqueta   o painel chama (só lojista): compra e gera a etiqueta no Melhor Envio
+//   POST /cancelar-envio  o painel chama (só lojista): cancela a etiqueta no Melhor Envio (carrinho ou já paga,
+//                    se ainda não foi postada; o valor volta para a carteira do Melhor Envio em até 12 h)
 // Pagamento aprovado: o pedido vira "pago", o estoque baixa (reconferido com escrita condicional, nunca
 // fica negativo) e a venda entra no painel. Se a peça acabou antes, o pedido vira "pago_sem_estoque".
 //
@@ -38,7 +40,7 @@ const STATUS_ETIQUETA = ['pago', 'enviado'];
 
 // Limite simples por IP (memória do Worker: vale por instância, sem custo). Não substitui o
 // Turnstile; só segura rajadas. Janela de 1 minuto.
-const LIMITES = { '/pagar': 6, '/cupom': 10, '/frete': 30, '/confirmar': 30 };
+const LIMITES = { '/pagar': 6, '/cupom': 10, '/frete': 30, '/confirmar': 30, '/cancelar-envio': 10 };
 const JANELA_MS = 60000;
 const contagem = new Map(); // "caminho|ip" -> { n, ate }
 function passouLimite(caminho, ip, agora = Date.now()) {
@@ -112,6 +114,7 @@ export default {
       if (url.pathname === '/cupom') { await conferirTurnstile(env, b.turnstile, ip); return json(await lerCupom(env, b.codigo), 200, cors); }
       if (url.pathname === '/pagar') { await conferirTurnstile(env, b.turnstile, ip); return json(await pagar(env, b, url.origin), 200, cors); }
       if (url.pathname === '/etiqueta') return json(await etiqueta(env, b, req), 200, cors);
+      if (url.pathname === '/cancelar-envio') return json(await cancelarEnvio(env, b, req), 200, cors);
       if (url.pathname === '/confirmar') {
         if (!b.pedido) throw falha('Pedido não informado');
         return json(await verificar(env, b.pedido, b.transaction_nsu, b.slug, b.receipt_url), 200, cors);
@@ -532,6 +535,7 @@ async function etiqueta(env, b, req) {
   if (p.status === 'pago_meio_divergente') throw falha('Esse pedido teve preço de Pix pago no cartão. Resolva e libere para envio antes de gerar a etiqueta.');
   if (!STATUS_ETIQUETA.includes(p.status)) throw falha('A etiqueta só sai depois do pagamento aprovado');
   let et = p.etiqueta || {};
+  if (et.status === 'cancelada' || et.status === 'cancelando') throw falha('A etiqueta deste pedido foi cancelada. Se precisar enviar, gere uma nova no site do Melhor Envio.');
   const salvar = () => fsSet(env, caminho, { etiqueta: et, ...(et.rastreio && !p.rastreio ? { rastreio: et.rastreio } : {}) }, { campos: et.rastreio && !p.rastreio ? ['etiqueta', 'rastreio'] : ['etiqueta'] });
 
   // 1. carrinho: a trava do updateTime impede que dois cliques comprem duas etiquetas
@@ -573,6 +577,64 @@ async function etiqueta(env, b, req) {
   }
   await salvar();
   return et;
+}
+
+// Cancela a etiqueta no Melhor Envio. Ainda no carrinho (não paga): remove do carrinho. Já paga ou gerada:
+// confere antes se o Melhor Envio deixa cancelar (não deixa se já foi postada ou a coleta já foi avisada) e
+// cancela; o valor volta para a carteira do Melhor Envio em até 12 h. Recusa não muda nada no pedido.
+const TRAVA_CANCELAR_MS = 120000;
+async function cancelarEnvio(env, b, req) {
+  await exigirAdmin(env, req);
+  if (!env.MELHOR_ENVIO_TOKEN) throw falha('O token do Melhor Envio não está configurado no servidor');
+  const id = String(b.pedido || '');
+  if (!id) throw falha('Pedido não informado');
+  const caminho = `pedidos/${encodeURIComponent(id)}`;
+  const doc = await fsGet(env, caminho);
+  if (!doc) throw falha('Pedido não encontrado');
+  const p = doc.data;
+  const et = p.etiqueta || {};
+  // já cancelada: devolve o estado sem chamar o Melhor Envio de novo
+  if (et.status === 'cancelada') return et;
+  if (!et.meId) throw falha('Esse pedido não tem etiqueta');
+  if (p.status === 'entregue') throw falha('Esse pedido já foi entregue: não dá para cancelar o envio');
+  // trava: outro clique pode estar cancelando agora (status "cancelando" recente)
+  if (et.status === 'cancelando' && Date.now() - (et.cancelandoEm || 0) < TRAVA_CANCELAR_MS)
+    throw falha('O envio já está sendo cancelado. Espere um minuto e abra o pedido de novo.');
+  // trava velha (o Worker caiu no meio): volta para a etapa de antes e tenta de novo
+  const { antes: etapaAntes, cancelandoEm, ...resto } = et;
+  const atual = et.status === 'cancelando' ? { ...resto, status: etapaAntes } : resto;
+  const meId = String(atual.meId);
+  const noCarrinho = ['carrinho', 'erro'].includes(atual.status) && !atual.url && !atual.rastreio;
+  if (!noCarrinho && !['paga', 'gerada'].includes(atual.status) && !atual.url && !atual.rastreio)
+    throw falha('Não deu para saber em que etapa a etiqueta está. Confira no site do Melhor Envio.');
+
+  // etiqueta paga: pergunta antes ao Melhor Envio (só leitura, não mexe no pedido)
+  if (!noCarrinho) {
+    const c = await me(env, '/shipment/cancellable', { orders: [meId] }).catch((e) => { throw erroME(e); });
+    const pode = c?.[meId]?.cancellable;
+    if (pode === false) throw falha('O Melhor Envio não deixa cancelar esta etiqueta: ela já foi postada ou a coleta já foi avisada. Fale com o suporte do Melhor Envio.');
+    if (pode !== true) throw falha('O Melhor Envio não confirmou se a etiqueta pode ser cancelada. Tente de novo em instantes.');
+  }
+
+  // a trava do updateTime impede que dois cliques cancelem duas vezes
+  const livre = await fsSet(env, caminho, { etiqueta: { ...atual, status: 'cancelando', antes: atual.status, cancelandoEm: Date.now() } }, { campos: ['etiqueta'], updateTime: doc.updateTime, tolerante: true });
+  if (!livre) throw falha('O envio já está sendo cancelado. Espere um minuto e abra o pedido de novo.');
+  try {
+    if (noCarrinho) await me(env, `/cart/${encodeURIComponent(meId)}`, null, 'DELETE');
+    else {
+      const r = await me(env, '/shipment/cancel', { order: { id: meId, reason_id: '2', description: `Pedido ${id} cancelado pela loja` } });
+      if (r?.[meId]?.canceled !== true) throw falha('O Melhor Envio não confirmou o cancelamento da etiqueta. Confira no site do Melhor Envio antes de tentar de novo.');
+    }
+  } catch (e) {
+    // volta a etiqueta como estava (sem a trava) para poder tentar de novo
+    await fsSet(env, caminho, { etiqueta: atual }, { campos: ['etiqueta'] });
+    throw erroME(e);
+  }
+  const nova = { ...atual, status: 'cancelada', canceladaEm: Date.now() };
+  // o rastreio do pedido sai se veio da etiqueta (código digitado à mão fica)
+  const tiraRastreio = !!p.rastreio && p.rastreio === atual.rastreio;
+  await fsSet(env, caminho, { etiqueta: nova, envioCancelado: true, ...(tiraRastreio ? { rastreio: '' } : {}) }, { campos: ['etiqueta', 'envioCancelado', ...(tiraRastreio ? ['rastreio'] : [])] });
+  return nova;
 }
 
 async function montarCarrinho(env, p) {
@@ -624,7 +686,10 @@ async function me(env, caminho, corpo, metodo = 'POST') {
     },
     body: corpo ? JSON.stringify(corpo) : undefined
   });
-  const d = await r.json().catch(() => ({}));
+  // 204 (ex.: DELETE /cart/{id}) ou corpo vazio: devolve {}
+  const bruto = r.status === 204 ? '' : await r.text().catch(() => '');
+  let d = {};
+  if (bruto) { try { d = JSON.parse(bruto); } catch { d = {}; } }
   if (!r.ok) {
     console.error('melhor envio', caminho, r.status, JSON.stringify(d));
     throw Object.assign(new Error(`melhor envio ${caminho} ${r.status}`), { me: d, status: r.status });
