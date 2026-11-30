@@ -99,3 +99,49 @@ test('LEIA-ME: chave de API necessária para desconto no Pix', () => {
   assert.match(l, /necessária para ter desconto no Pix/);
   assert.match(l, /sem ela o site vende só a preço de cartão/);
 });
+
+/* ---------- 3. entrega local em Eunápolis (teste 5 do cliente, CEP 45821-130) ---------- */
+// cepsLocais da config de produção, separada por ponto e vírgula (o worker antigo só separava por vírgula)
+const CEPS_PROD = Array.from({ length: 14 }, (_, k) => String(45820 + k)).join('; '); // "45820; 45821; ...; 45833"
+const cfgProd = { retirada: true, entregaLocal: true, valorEntregaLocal: 10, cidade: 'Eunápolis', cepsLocais: CEPS_PROD };
+
+test('regressão: string de produção "45820; 45821; ...; 45833" (assets/cep.js e worker)', async () => {
+  assert.ok(CEPS_PROD.startsWith('45820; 45821; ') && CEPS_PROD.endsWith('; 45833'));
+  const site = await import('../assets/cep.js');
+  const fonte = ler('servidor/worker.js');
+  const worker = new Function(`${fonte.slice(fonte.indexOf('function lerCeps('), fonte.indexOf('// Mesma regra de assets/data.js (opcoesLocais)'))}; return { lerCeps, cepNaLista };`)();
+  for (const impl of [site, worker]) {
+    assert.equal(impl.lerCeps(CEPS_PROD).erros.length, 0);
+    assert.equal(impl.cepNaLista(CEPS_PROD, '45821130'), true);
+    assert.equal(impl.cepNaLista(CEPS_PROD, '45821-130'), true);
+    assert.equal(impl.cepNaLista(CEPS_PROD, '45810000'), false);
+  }
+});
+
+test('regressão: no site, 45821-130 tem entrega local de R$ 10 e ela vem pré-selecionada; 45810000 não', async () => {
+  globalThis.location ??= { hostname: 'localhost' };
+  const { opcoesLocais, freteInicial } = await import('../assets/data.js');
+  for (const cep of ['45821130', '45821-130']) {
+    const ops = opcoesLocais(cfgProd, cep.replace(/\D/g, ''), 100);
+    const local = ops.find((o) => o.tipo === 'local');
+    assert.ok(local, cep);
+    assert.equal(local.preco, 10);
+    const transp = [{ id: 'me-1', tipo: 'transportadora', preco: 8 }];
+    assert.equal(freteInicial([...ops, ...transp]), 'local', 'entrega local vem marcada no checkout');
+  }
+  assert.equal(opcoesLocais(cfgProd, '45810000', 100).some((o) => o.tipo === 'local'), false);
+});
+
+test('regressão: /frete do worker com a config de produção dá entrega local para 45821-130', () => comBanco(async (db) => {
+  db.por('config/loja', cfgProd);
+  db.por('produtos/p1', produto);
+  const itens = [{ id: 'p1', tam: 'M', qtd: 1 }];
+  for (const cep of ['45821130', '45821-130']) {
+    const r = await (await chamar('/frete', { cep, itens })).json();
+    const local = r.opcoes.find((o) => o.tipo === 'local');
+    assert.ok(local, cep);
+    assert.equal(local.preco, 10);
+  }
+  const fora = await (await chamar('/frete', { cep: '45810000', itens })).json();
+  assert.equal(fora.opcoes.some((o) => o.tipo === 'local'), false);
+}));
