@@ -109,3 +109,99 @@ test('data.js: firebase registrar usa mesmaVar (versão + tamanho) na transaçã
   assert.match(reg, /mesmaVar\(v, m\.tam, m\.modelo\)/);
   assert.doesNotMatch(d, /\.tam === m\.tam/, 'nenhuma comparação só por tamanho sobrou');
 });
+
+/* ---------- 2. painel: cadastro do produto e movimentação manual ---------- */
+const { readFileSync } = await import('node:fs');
+const ler = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const adm = ler('assets/admin.js');
+// liga/desliga de versão do editor (trecho real do admin.js, com e, toast e confirm falsos)
+const trechoModelos = adm.slice(adm.indexOf('function ligarModelo(m)'), adm.indexOf('\n  pg.innerHTML = html();'));
+const editorFalso = (e, confirma = true) => {
+  const avisos = [], perguntas = [];
+  const f = new Function('e', 'toast', 'confirm', `${trechoModelos}; return { ligarModelo, desligarModelo };`)(e, (t) => avisos.push(t), (t) => { perguntas.push(t); return confirma; });
+  return { ...f, avisos, perguntas };
+};
+
+test('editor: ligar a 1ª versão leva os tamanhos sem versão para ela (com aviso)', () => {
+  const e = { modelos: [], variacoes: [{ tam: '39', qtd: 1 }, { tam: '40', qtd: 2 }] };
+  const ed = editorFalso(e);
+  ed.ligarModelo('Futsal');
+  assert.deepEqual(e.modelos, ['Futsal']);
+  assert.ok(e.variacoes.every((v) => v.modelo === 'Futsal'));
+  assert.match(ed.avisos[0], /passaram para a versão Futsal/);
+  ed.ligarModelo('Society');
+  assert.deepEqual(e.modelos, ['Futsal', 'Society'], 'ordem em que o lojista marcou');
+  assert.ok(e.variacoes.every((v) => v.modelo === 'Futsal'), 'a 2ª versão começa vazia');
+});
+test('editor: desligar versão com estoque pergunta antes e tira os tamanhos dela; recusar não muda nada', () => {
+  const base = () => ({ modelos: ['Futsal', 'Society'], variacoes: [{ tam: '40', qtd: 2, modelo: 'Futsal' }, { tam: '40', qtd: 1, modelo: 'Society' }] });
+  let e = base();
+  const nao = editorFalso(e, false);
+  assert.equal(nao.desligarModelo('Society'), false);
+  assert.deepEqual(e, base(), 'recusou: nada mudou');
+  assert.match(nao.perguntas[0], /Desligar a versão Society\?/);
+  e = base();
+  const sim = editorFalso(e, true);
+  assert.equal(sim.desligarModelo('Society'), true);
+  assert.deepEqual(e.modelos, ['Futsal']);
+  assert.deepEqual(e.variacoes, [{ tam: '40', qtd: 2, modelo: 'Futsal' }]);
+  // sem estoque: não pergunta
+  e = { modelos: ['Futsal', 'Campo'], variacoes: [{ tam: '40', qtd: 0, modelo: 'Campo' }] };
+  const sem = editorFalso(e);
+  sem.desligarModelo('Campo');
+  assert.equal(sem.perguntas.length, 0);
+  assert.deepEqual(e.variacoes, []);
+});
+test('editor: desligar a última versão deixa os tamanhos dela sem versão', () => {
+  const e = { modelos: ['Society'], variacoes: [{ tam: '40', qtd: 3, modelo: 'Society' }] };
+  const ed = editorFalso(e);
+  assert.equal(ed.desligarModelo('Society'), true);
+  assert.deepEqual(e.modelos, []);
+  assert.deepEqual(e.variacoes, [{ tam: '40', qtd: 3 }]);
+  assert.equal(ed.perguntas.length, 0, 'o estoque continua: não precisa perguntar');
+});
+test('editor: bloco "Versões (opcional)" acima de "Tamanhos e estoque", padrão da chuteira e "+ Outra" (até 20 letras, sem repetir)', () => {
+  const ed = adm.slice(adm.indexOf('async function editor('), adm.indexOf('function fecharAnimado(pg, depois)'));
+  assert.ok(ed.indexOf('<span>Versões <small class="muted">(opcional)</small></span>') > 0);
+  assert.ok(ed.indexOf('id="eModelos"') < ed.indexOf('<span>Tamanhos e estoque</span>'), 'versões vêm antes dos tamanhos');
+  assert.match(ed, /const padrao = MODELOS_PADRAO\[e\.categoria\] \|\| \[\]/);
+  assert.match(ed, /data-tmod="\$\{esc\(m\)\}" aria-pressed="\$\{on\}"/);
+  assert.match(ed, /<button class="chip" data-outra>\+ Outra<\/button>/);
+  assert.match(ed, /m\.length > MAX_MODELO/);
+  assert.match(ed, /Essa versão já existe/);
+  assert.equal(data.MAX_MODELO, 20);
+  // um grupo por versão, com título escapado, stepper e chips "+ tamanho" do grupo
+  assert.match(ed, /<div class="var-g"><div class="var-gt"><b>\$\{esc\(m\)\}<\/b>/);
+  assert.match(ed, /data-mod="\$\{esc\(mod\)\}"/);
+  assert.match(ed, /e\.variacoes\.push\(\{ tam: t, qtd: 1, \.\.\.\(mod \? \{ modelo: mod \} : \{\}\) \}\)/);
+  // trocar a categoria limpa tamanhos e versões
+  assert.match(ed, /if \(e\.categoria !== d\.cat\) \{ e\.variacoes = \[\]; e\.modelos = \[\]; \}/);
+  // salvar: modelos (ou []) e variações com modelo; sem versão grava como sempre
+  assert.match(ed, /modelos: \[\.\.\.e\.modelos\],/);
+  assert.match(ed, /e\.variacoes\.filter\(\(v\) => e\.modelos\.includes\(v\.modelo\)\)\.map\(\(v\) => \(\{ tam: v\.tam, qtd: v\.qtd, modelo: v\.modelo \}\)\)/);
+  // "Cadastrar outro parecido" copia versões e variações com a versão
+  assert.match(ed, /modelos: modelosCopia\(base\), variacoes: base\.variacoes\.map\(\(v\) => \(\{ tam: v\.tam, qtd: Math\.max\(1, v\.qtd\), \.\.\.\(v\.modelo \? \{ modelo: v\.modelo \} : \{\}\) \}\)\)/);
+});
+test('editor: grupos cabem em 360 px (linha encolhe o texto, nada de largura fixa grande)', () => {
+  const c = ler('assets/admin.css');
+  assert.match(c, /\.var-g \{[^}]*min-width: 0/);
+  assert.match(c, /\.var-g \.var \.st \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+  // 360 - 2x16 (página) - 2x10 (grupo) - 2 (borda) = 306; tamanho 56 + stepper 122 + remover 36 + 3 espaços de 6 = 232
+  assert.ok(306 - (56 + 122 + 36 + 18) >= 70, 'sobra espaço para "Última peça"');
+});
+test('lista de produtos mostra as versões no subtítulo; movimentação manual escolhe a versão antes do tamanho', () => {
+  assert.match(adm, /\$\{modelosDe\(p\)\.length \? `\$\{esc\(modelosDe\(p\)\.join\(' · '\)\)\} · ` : ''\}\$\{totalEstoque\(p\)\} em estoque/);
+  const f = adm.slice(adm.indexOf('function formMov('), adm.indexOf('/* ---------- recursos de venda'));
+  assert.ok(f.indexOf('<span>Versão</span>') > 0 && f.indexOf('<span>Versão</span>') < f.indexOf('<span>Tamanho</span>'));
+  assert.match(f, /Escolha a versão para ver os tamanhos/);
+  assert.match(f, /tam: st\.tam, \.\.\.\(modelo \? \{ modelo \} : \{\}\), tipo: st\.tipo/);
+  assert.match(f, /const v = varDe\(p, st\.tam, modelo\)/);
+  assert.doesNotMatch(f, /x\.tam === st\.tam/, 'nada procura só pelo tamanho');
+  // histórico e desfazer mostram a versão (desfazer usa a movimentação gravada, que tem modelo)
+  assert.match(adm, /\$\{titulo\} · \$\{m\.modelo \? `\$\{esc\(m\.modelo\)\} ` : ''\}\$\{esc\(m\.tam\)\}/);
+  assert.match(adm, /Desfazer \$\{tipo\} de \$\{m\.qtd\}x \$\{m\.nome\} \(\$\{m\.modelo \?/);
+});
+test('cadastro em lote continua sem versão', () => {
+  const lote = adm.slice(adm.indexOf('/* ---------- cadastro em lote'), adm.indexOf('/* ---------- editor de produto'));
+  assert.doesNotMatch(lote, /modelo/);
+});

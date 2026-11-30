@@ -1,4 +1,4 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX } from './data.js?v=20261129m';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe } from './data.js?v=20261129m';
 import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129m';
 import { ORIGENS } from './rastreio.js?v=20261129m';
 import { lerCeps, descreverCeps } from './cep.js?v=20261129m';
@@ -726,7 +726,7 @@ function listaProdutos() {
       p.destaque ? '<span class="badge k">Destaque</span>' : '',
       p.visivel === false ? '<span class="badge">Oculto</span>' : ''
     ].join('');
-    return `<button class="linha" data-acao="editar" data-v="${esc(p.id)}">${capaImg(p)}<div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
+    return `<button class="linha" data-acao="editar" data-v="${esc(p.id)}">${capaImg(p)}<div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${modelosDe(p).length ? `${esc(modelosDe(p).join(' · '))} · ` : ''}${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
   }).join('');
 }
 
@@ -912,11 +912,13 @@ function lote() {
 // base: cadastrar parecido (copia tudo menos nome, time, fotos e descrição)
 async function editor(id, base = null) {
   const orig = id ? S.produtos.find((p) => p.id === id) : null;
+  // versões (modelos): as do cadastro e, por garantia, alguma que só exista nas variações
+  const modelosCopia = (p) => (p ? [...new Set([...modelosDe(p), ...p.variacoes.map((v) => v.modelo).filter(Boolean)])] : []);
   const e = orig
-    ? { ...orig, variacoes: orig.variacoes.map((v) => ({ ...v })), custo: custoDe(id), fotos: orig.fotoIds?.length ? [{ id: orig.fotoIds[0], full: orig.thumb || '', thumb: orig.thumb || '' }] : [] }
+    ? { ...orig, modelos: modelosCopia(orig), variacoes: orig.variacoes.map((v) => ({ ...v })), custo: custoDe(id), fotos: orig.fotoIds?.length ? [{ id: orig.fotoIds[0], full: orig.thumb || '', thumb: orig.thumb || '' }] : [] }
     : base
-      ? { nome: '', categoria: base.categoria, versao: base.versao || '', time: '', marca: base.marca || '', descricao: '', preco: base.preco, promo: base.promo || null, custo: custoDe(base.id), variacoes: base.variacoes.map((v) => ({ tam: v.tam, qtd: Math.max(1, v.qtd) })), fotos: [], visivel: true, destaque: false, esgotadoManual: false }
-      : { nome: '', categoria: 'camisa', time: '', marca: '', descricao: '', preco: 0, promo: null, custo: 0, variacoes: [], fotos: [], visivel: true, destaque: false, esgotadoManual: false };
+      ? { nome: '', categoria: base.categoria, versao: base.versao || '', time: '', marca: base.marca || '', descricao: '', preco: base.preco, promo: base.promo || null, custo: custoDe(base.id), modelos: modelosCopia(base), variacoes: base.variacoes.map((v) => ({ tam: v.tam, qtd: Math.max(1, v.qtd), ...(v.modelo ? { modelo: v.modelo } : {}) })), fotos: [], visivel: true, destaque: false, esgotadoManual: false }
+      : { nome: '', categoria: 'camisa', time: '', marca: '', descricao: '', preco: 0, promo: null, custo: 0, modelos: [], variacoes: [], fotos: [], visivel: true, destaque: false, esgotadoManual: false };
   if (!orig) e.fotos = [];
   const pg = $('#pagina');
   const times = [...new Set(S.produtos.map((p) => p.time).filter(Boolean))].sort();
@@ -926,7 +928,7 @@ async function editor(id, base = null) {
     <div class="pg-top"><button class="icon-btn" data-x="fechar" aria-label="Fechar">${ico('fechar')}</button><b>${orig ? 'Editar produto' : base ? 'Produto parecido' : 'Novo produto'}</b><span style="width:44px"></span></div>
     <div class="cnt">
       ${orig ? `<button class="btn sec" data-x="parecido" style="margin-bottom:14px">${ico('copiar', 18)} Cadastrar outro parecido</button>` : ''}
-      ${base ? `<p class="muted" style="font-size:14px;margin-bottom:12px">Copiei categoria, marca, preço, custo e tamanhos de "${esc(base.nome)}". Coloque a foto e o nome.</p>` : ''}
+      ${base ? `<p class="muted" style="font-size:14px;margin-bottom:12px">Copiei categoria, marca, preço, custo${e.modelos.length ? ', versões' : ''} e tamanhos de "${esc(base.nome)}". Coloque a foto e o nome.</p>` : ''}
       <div class="campo"><span>Fotos</span><div class="fotos" id="eFotos">${fotosHtml()}</div></div>
       <label class="campo"><span>Nome</span><input class="in" data-k="nome" value="${esc(e.nome)}" placeholder="Ex.: Camisa Flamengo I 25/26"></label>
       <div class="campo"><span>Categoria</span><div class="seg" id="eCat">${CATEGORIAS.map((c) => `<button class="${e.categoria === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}</div></div>
@@ -948,6 +950,11 @@ async function editor(id, base = null) {
         <label class="campo"><span>Promoção</span><input class="in" data-k="promo" inputmode="decimal" value="${fmtNum(e.promo)}" placeholder="Opcional"></label>
       </div>
       <div class="lucro" id="eLucro"></div>
+
+      <div class="campo"><span>Versões <small class="muted">(opcional)</small></span>
+        <p class="muted" style="font-size:13px;margin:2px 0 0">Ex.: chuteira Futsal, Society e Campo. Cada versão tem os seus tamanhos e o seu estoque.</p>
+        <div class="chips" id="eModelos" role="group" aria-label="Versões" style="padding:8px 0 0;flex-wrap:wrap"></div>
+      </div>
 
       <div class="campo"><span>Tamanhos e estoque</span>
         <div class="vars" id="eVars"></div>
@@ -986,20 +993,65 @@ async function editor(id, base = null) {
     const l = preco - e.custo;
     return `Lucro por peça: <b class="${l < 0 ? 'neg' : ''}">${brl(l)}</b> · margem de ${pct(l, preco)}%${e.promo && e.promo < e.preco ? ' (no preço de promoção)' : ''}`;
   }
-  function varsHtml() {
-    const ordem = TAMANHOS[e.categoria];
-    e.variacoes.sort((a, b) => (ordem.indexOf(a.tam) + 1 || 99) - (ordem.indexOf(b.tam) + 1 || 99));
-    $('#eVars', pg).innerHTML = e.variacoes.length ? e.variacoes.map((v, i) => `
+  // uma linha de tamanho (stepper − / +); i é a posição em e.variacoes
+  const linhaVar = (v, i) => `
       <div class="var"><span class="tm">${esc(v.tam)}</span><span class="st">${v.qtd <= 0 ? 'Esgotado' : v.qtd === 1 ? 'Última peça' : ''}</span>
         <div class="step"><button data-st="${i}" data-d="-1" aria-label="Menos">−</button><input data-q="${i}" inputmode="numeric" value="${v.qtd}"><button data-st="${i}" data-d="1" aria-label="Mais">+</button></div>
-        <button class="icon-btn rm" data-rmt="${i}" aria-label="Remover tamanho">${ico('fechar', 18)}</button></div>`).join('') : '<p class="muted" style="font-size:14px">Toque nos tamanhos que você tem.</p>';
-    const usados = new Set(e.variacoes.map((v) => v.tam));
-    $('#eAddTam', pg).innerHTML = TAMANHOS[e.categoria].filter((t) => !usados.has(t)).map((t) => `<button class="chip" data-addt="${t}">+ ${t}</button>`).join('') + `<button class="chip" data-addt="?">Outro</button>`;
+        <button class="icon-btn rm" data-rmt="${i}" aria-label="Remover tamanho">${ico('fechar', 18)}</button></div>`;
+  // chips "+ tamanho" (mod: versão do grupo; sem versão fica como sempre)
+  const chipsTam = (usados, mod) => TAMANHOS[e.categoria].filter((t) => !usados.has(t)).map((t) => `<button class="chip" data-addt="${t}"${mod ? ` data-mod="${esc(mod)}"` : ''}>+ ${t}</button>`).join('') + `<button class="chip" data-addt="?"${mod ? ` data-mod="${esc(mod)}"` : ''}>Outro</button>`;
+  function varsHtml() {
+    const ordem = TAMANHOS[e.categoria];
+    const posMod = (v) => (e.modelos.indexOf(v.modelo || '') + 1 || 99);
+    e.variacoes.sort((a, b) => posMod(a) - posMod(b) || (ordem.indexOf(a.tam) + 1 || 99) - (ordem.indexOf(b.tam) + 1 || 99));
+    if (!e.modelos.length) {
+      $('#eVars', pg).innerHTML = e.variacoes.length ? e.variacoes.map(linhaVar).join('') : '<p class="muted" style="font-size:14px">Toque nos tamanhos que você tem.</p>';
+      $('#eAddTam', pg).innerHTML = chipsTam(new Set(e.variacoes.map((v) => v.tam)));
+      return;
+    }
+    // com versões: um grupo por versão, cada um com os seus tamanhos e os chips "+ tamanho"
+    $('#eVars', pg).innerHTML = e.modelos.map((m) => {
+      const doGrupo = e.variacoes.map((v, i) => [v, i]).filter(([v]) => v.modelo === m);
+      const pecas = doGrupo.reduce((t, [v]) => t + Math.max(0, v.qtd), 0);
+      return `<div class="var-g"><div class="var-gt"><b>${esc(m)}</b><small>${pecas} ${pecas === 1 ? 'peça' : 'peças'}</small></div>
+        ${doGrupo.length ? doGrupo.map(([v, i]) => linhaVar(v, i)).join('') : '<p class="muted" style="font-size:14px;padding:4px 0">Toque nos tamanhos desta versão.</p>'}
+        <div class="chips" style="padding:8px 0 0;flex-wrap:wrap">${chipsTam(new Set(doGrupo.map(([v]) => v.tam)), m)}</div></div>`;
+    }).join('');
+    $('#eAddTam', pg).innerHTML = '';
+  }
+  // botões de versão: os padrão da categoria (chuteira: Futsal, Society, Campo) ligam e desligam;
+  // "+ Outra" cria uma versão com nome livre (qualquer categoria)
+  function modelosHtml() {
+    const padrao = MODELOS_PADRAO[e.categoria] || [];
+    const todos = [...padrao, ...e.modelos.filter((m) => !padrao.includes(m))];
+    $('#eModelos', pg).innerHTML = todos.map((m) => { const on = e.modelos.includes(m); return `<button class="chip ${on ? 'on' : ''}" data-tmod="${esc(m)}" aria-pressed="${on}">${on ? ico('check', 16) : ''}${esc(m)}</button>`; }).join('') +
+      `<button class="chip" data-outra>+ Outra</button>`;
+  }
+  function ligarModelo(m) {
+    // 1ª versão num produto que já tem tamanhos: eles passam para ela
+    const soltos = e.variacoes.filter((v) => !v.modelo);
+    if (!e.modelos.length && soltos.length) { soltos.forEach((v) => (v.modelo = m)); toast(`Os tamanhos que já estavam passaram para a versão ${m}`); }
+    e.modelos.push(m);
+  }
+  function desligarModelo(m) {
+    const dela = e.variacoes.filter((v) => v.modelo === m);
+    if (e.modelos.length === 1) {
+      // última versão: os tamanhos dela continuam, agora sem versão
+      dela.forEach((v) => delete v.modelo);
+      if (dela.length) toast('Os tamanhos continuam, agora sem versão');
+    } else {
+      const pecas = dela.reduce((t, v) => t + Math.max(0, v.qtd), 0);
+      if (pecas > 0 && !confirm(`Desligar a versão ${m}? Os tamanhos dela saem do produto (${pecas} ${pecas === 1 ? 'peça' : 'peças'} em estoque).`)) return false;
+      e.variacoes = e.variacoes.filter((v) => v.modelo !== m);
+    }
+    e.modelos = e.modelos.filter((x) => x !== m);
+    return true;
   }
 
   pg.innerHTML = html();
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
   $('#eLucro', pg).innerHTML = lucroHtml();
+  modelosHtml();
   varsHtml();
 
   // fotos em alta resolução do produto existente
@@ -1034,18 +1086,34 @@ async function editor(id, base = null) {
     if (d.i !== undefined && +d.i > 0) { const [f] = e.fotos.splice(+d.i, 1); e.fotos.unshift(f); $('#eFotos', pg).innerHTML = fotosHtml(); toast('Nova capa escolhida'); return; }
     if (d.cat) {
       if (e.categoria !== d.cat && e.variacoes.some((v) => v.qtd > 0) && !confirm('Trocar a categoria apaga os tamanhos já preenchidos. Continuar?')) return;
-      if (e.categoria !== d.cat) e.variacoes = [];
+      if (e.categoria !== d.cat) { e.variacoes = []; e.modelos = []; } // as versões também saem
       e.categoria = d.cat;
       pg.querySelectorAll('#eCat button').forEach((b) => b.classList.toggle('on', b.dataset.cat === d.cat));
       $('#eLigaW', pg).hidden = d.cat !== 'camisa';
-      varsHtml(); return;
+      modelosHtml(); varsHtml(); return;
+    }
+    if (d.tmod !== undefined) {
+      const m = d.tmod;
+      if (e.modelos.includes(m)) { if (!desligarModelo(m)) return; } else ligarModelo(m);
+      modelosHtml(); varsHtml(); return;
+    }
+    if (d.outra !== undefined) {
+      const m = (prompt(`Nome da versão (até ${MAX_MODELO} letras)`) || '').trim().replace(/\s+/g, ' ');
+      if (!m) return;
+      if (m.length > MAX_MODELO) return toast(`Use no máximo ${MAX_MODELO} letras`);
+      // sem repetir (maiúscula e minúscula contam igual); "futsal" na chuteira liga o Futsal
+      const igual = [...(MODELOS_PADRAO[e.categoria] || []), ...e.modelos].find((x) => x.toLowerCase() === m.toLowerCase());
+      if (igual && e.modelos.includes(igual)) return toast('Essa versão já existe');
+      ligarModelo(igual || m);
+      modelosHtml(); varsHtml(); return;
     }
     if (d.st !== undefined) { const v = e.variacoes[+d.st]; v.qtd = Math.max(0, v.qtd + +d.d); varsHtml(); return; }
     if (d.rmt !== undefined) { e.variacoes.splice(+d.rmt, 1); varsHtml(); return; }
     if (d.addt) {
       let t = d.addt;
-      if (t === '?') { t = (prompt('Qual tamanho?') || '').trim(); if (!t || e.variacoes.some((v) => v.tam === t)) return; }
-      e.variacoes.push({ tam: t, qtd: 1 }); varsHtml(); return;
+      const mod = d.mod || '';
+      if (t === '?') { t = (prompt(mod ? `Qual tamanho da versão ${mod}?` : 'Qual tamanho?') || '').trim(); if (!t || e.variacoes.some((v) => mesmaVar(v, t, mod))) return; }
+      e.variacoes.push({ tam: t, qtd: 1, ...(mod ? { modelo: mod } : {}) }); varsHtml(); return;
     }
     const x = d.x;
     if (x === 'fechar') fecharPagina();
@@ -1064,7 +1132,12 @@ async function editor(id, base = null) {
       try {
         const dados = {
           nome: e.nome.trim(), categoria: e.categoria, time: e.time.trim(), liga: e.categoria === 'camisa' ? e.liga || '' : '', versao: e.categoria === 'camisa' ? e.versao || '' : '', marca: e.marca.trim(), descricao: e.descricao.trim(),
-          preco: e.preco, promo: e.promo && e.promo < e.preco ? e.promo : null, variacoes: e.variacoes,
+          preco: e.preco, promo: e.promo && e.promo < e.preco ? e.promo : null,
+          // versões: lista na ordem marcada (ou []); cada variação leva a sua versão. Sem versão: como sempre.
+          modelos: [...e.modelos],
+          variacoes: e.modelos.length
+            ? e.variacoes.filter((v) => e.modelos.includes(v.modelo)).map((v) => ({ tam: v.tam, qtd: v.qtd, modelo: v.modelo }))
+            : e.variacoes.map(({ modelo, ...v }) => v),
           visivel: e.visivel !== false, destaque: !!e.destaque, esgotadoManual: !!e.esgotadoManual
         };
         await comPrazo(api.salvarProduto({ id: orig?.id, dados, custo: e.custo, fotos: e.fotos }), 40);
@@ -1091,9 +1164,11 @@ function fecharPagina() {
 function msgDivulgar(p) {
   const tams = p.variacoes.filter((v) => v.qtd > 0).map((v) => v.tam);
   const promo = p.promo && p.promo < p.preco;
+  // com versões: "Futsal: 39, 40 · Society: 40"
+  const porVersao = modelosDe(p).map((m) => [m, p.variacoes.filter((v) => v.modelo === m && v.qtd > 0).map((v) => v.tam)]).filter(([, t]) => t.length);
   return [
     `*${p.nome}*`,
-    tams.length && !p.esgotadoManual ? `Tamanhos: ${tams.join(', ')}` : 'Esgotado no momento. Me chama para encomendar.',
+    tams.length && !p.esgotadoManual ? (porVersao.length ? `Versões e tamanhos: ${porVersao.map(([m, t]) => `${m}: ${t.join(', ')}`).join(' · ')}` : `Tamanhos: ${tams.join(', ')}`) : 'Esgotado no momento. Me chama para encomendar.',
     promo ? `De ~${brl(p.preco)}~ por *${brl(p.promo)}*` : `Valor: *${brl(p.preco)}*`,
     '',
     `Veja as fotos: ${linkProduto(p.id)}`
@@ -1117,7 +1192,7 @@ function telaMovs() {
     const valor = m.tipo === 'venda'
       ? `${brl(m.preco * m.qtd)}<small style="color:var(--ok)">+${brl((m.preco - m.custo) * m.qtd)}</small>`
       : `${m.tipo === 'entrada' ? '+' : '−'}${m.qtd}<small>${m.tipo === 'entrada' ? 'peças' : 'peças'}</small>`;
-    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? capaImg(p) : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
+    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? capaImg(p) : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${m.modelo ? `${esc(m.modelo)} ` : ''}${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
   }).join('');
   return `
     <div class="adm-h"><h1>Vendas e estoque</h1></div>
@@ -1134,22 +1209,37 @@ async function desfazer(id) {
   const m = S.movs.find((x) => x.id === id);
   if (!m) return;
   const tipo = { venda: 'a venda', entrada: 'a entrada', saida: 'a saída' }[m.tipo];
-  if (!confirm(`Desfazer ${tipo} de ${m.qtd}x ${m.nome} (${m.tam})? O estoque volta como estava.`)) return;
+  if (!confirm(`Desfazer ${tipo} de ${m.qtd}x ${m.nome} (${m.modelo ? `${m.modelo} · ` : ''}${m.tam})? O estoque volta como estava.`)) return;
   await api.excluirMovimento(id);
   toast('Desfeito'); recarregar();
 }
 
 function formMov(tipo = 'venda', produtoId = '') {
-  const st = { tipo, produtoId, tam: '', qtd: 1, valor: 0, data: new Date().toISOString().slice(0, 10), obs: '', busca: '' };
+  const st = { tipo, produtoId, modelo: '', tam: '', qtd: 1, valor: 0, data: new Date().toISOString().slice(0, 10), obs: '', busca: '' };
   const folha = $('#folha');
   const prod = () => S.produtos.find((p) => p.id === st.produtoId);
   const valorPadrao = () => { const p = prod(); if (!p) return 0; return st.tipo === 'venda' ? precoAtual(p) : custoDe(p.id); };
-  if (produtoId) st.valor = valorPadrao();
+  // produto com versões: escolhe a versão antes do tamanho. Só os tamanhos da versão escolhida aparecem.
+  const mods = () => modelosDe(prod());
+  const tamsDaVez = (p) => p.variacoes.filter((x) => (x.modelo || '') === (mods().length ? st.modelo : ''));
+  // escolhe sozinho o que só tem uma opção com estoque (versão e depois tamanho)
+  const autoEscolher = () => {
+    const p = prod(); if (!p) return;
+    if (mods().length && !st.modelo) {
+      const comEst = mods().filter((m) => p.variacoes.some((x) => x.modelo === m && x.qtd > 0));
+      if (comEst.length === 1) st.modelo = comEst[0]; else if (mods().length === 1) st.modelo = mods()[0];
+    }
+    if (mods().length && !st.modelo) return;
+    const disp = tamsDaVez(p).filter((x) => x.qtd > 0);
+    if (disp.length === 1) st.tam = disp[0].tam;
+  };
+  if (produtoId) { st.valor = valorPadrao(); autoEscolher(); }
 
   const desenharF = () => {
     const p = prod();
     const achados = S.produtos.filter((x) => !st.busca || `${x.nome} ${x.time}`.toLowerCase().includes(st.busca.toLowerCase())).slice(0, 30);
-    const v = p?.variacoes.find((x) => x.tam === st.tam);
+    const v = p && varDe(p, st.tam, st.modelo);
+    const comMod = !!p && mods().length > 0;
     folha.innerHTML = `
       <div class="folha-h">${{ venda: 'Registrar venda', entrada: 'Entrada de estoque', saida: 'Saída de estoque' }[st.tipo]}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
       <div class="folha-c">
@@ -1161,7 +1251,8 @@ function formMov(tipo = 'venda', produtoId = '') {
             <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${esc(x.id)}">${capaImg(x)}<div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
         </div>
         ${p ? `
-          <div class="campo"><span>Tamanho</span><div class="tams">${p.variacoes.map((x) => `<button class="tam ${st.tam === x.tam ? 'on' : ''}" data-tam="${esc(x.tam)}" ${st.tipo !== 'entrada' && x.qtd <= 0 ? 'disabled' : ''}>${esc(x.tam)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${x.qtd} un</small></button>`).join('')}</div></div>
+          ${comMod ? `<div class="campo"><span>Versão</span><div class="tams" style="grid-template-columns:repeat(auto-fill,minmax(100px,1fr))">${mods().map((m) => { const n = p.variacoes.filter((x) => x.modelo === m).reduce((t, x) => t + Math.max(0, x.qtd), 0); return `<button class="tam ${st.modelo === m ? 'on' : ''}" data-fmod="${esc(m)}" aria-pressed="${st.modelo === m}">${esc(m)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${n} un</small></button>`; }).join('')}</div></div>` : ''}
+          <div class="campo"><span>Tamanho</span>${comMod && !st.modelo ? '<p class="muted" style="font-size:14px">Escolha a versão para ver os tamanhos.</p>' : `<div class="tams">${tamsDaVez(p).map((x) => `<button class="tam ${st.tam === x.tam ? 'on' : ''}" data-tam="${esc(x.tam)}" ${st.tipo !== 'entrada' && x.qtd <= 0 ? 'disabled' : ''}>${esc(x.tam)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${x.qtd} un</small></button>`).join('')}</div>`}</div>
           <div class="dupla">
             <div class="campo"><span>Quantidade</span><div class="step" style="width:max-content"><button data-qd="-1">−</button><input id="fQtd" inputmode="numeric" value="${st.qtd}"><button data-qd="1">+</button></div></div>
             ${st.tipo !== 'saida' ? `<label class="campo"><span>${st.tipo === 'venda' ? 'Preço por peça' : 'Custo por peça'}</span><input class="in" id="fValor" inputmode="decimal" value="${fmtNum(st.valor)}"></label>` : '<span></span>'}
@@ -1172,7 +1263,7 @@ function formMov(tipo = 'venda', produtoId = '') {
             <label class="campo"><span>Observação</span><input class="in" id="fObs" value="${esc(st.obs)}" placeholder="${st.tipo === 'venda' ? 'Cliente, pagamento…' : 'Fornecedor, motivo…'}"></label>
           </div>` : ''}
       </div>
-      <div class="folha-f"><button class="btn" data-f="ok" ${p && st.tam ? '' : 'disabled'}>${st.tipo === 'venda' ? 'Registrar venda' : 'Salvar'}</button></div>`;
+      <div class="folha-f"><button class="btn" data-f="ok" ${p && st.tam && v && (!comMod || st.modelo) ? '' : 'disabled'}>${st.tipo === 'venda' ? 'Registrar venda' : 'Salvar'}</button></div>`;
     if (!p) setTimeout(() => $('#fBusca')?.focus(), 50);
     if (v && st.tipo !== 'entrada' && st.qtd > v.qtd) toast(`Só tem ${v.qtd} no estoque`);
   };
@@ -1196,20 +1287,24 @@ function formMov(tipo = 'venda', produtoId = '') {
     if (!b) return;
     const d = b.dataset;
     if (d.f === 'fechar') return fechar();
-    if (d.tipo) { st.tipo = d.tipo; st.valor = valorPadrao(); const v = prod()?.variacoes.find((x) => x.tam === st.tam); if (st.tipo !== 'entrada' && v && v.qtd <= 0) st.tam = ''; }
-    if (d.prod) { st.produtoId = d.prod; st.tam = ''; st.valor = valorPadrao(); const disp = prod().variacoes.filter((x) => x.qtd > 0); if (disp.length === 1) st.tam = disp[0].tam; }
-    if (d.f === 'trocar') { st.produtoId = ''; st.tam = ''; }
+    if (d.tipo) { st.tipo = d.tipo; st.valor = valorPadrao(); const v = prod() && varDe(prod(), st.tam, st.modelo); if (st.tipo !== 'entrada' && v && v.qtd <= 0) st.tam = ''; }
+    if (d.prod) { st.produtoId = d.prod; st.modelo = ''; st.tam = ''; st.valor = valorPadrao(); autoEscolher(); }
+    if (d.f === 'trocar') { st.produtoId = ''; st.modelo = ''; st.tam = ''; }
+    if (d.fmod !== undefined) { st.modelo = d.fmod; st.tam = ''; autoEscolher(); }
     if (d.tam) st.tam = d.tam;
     if (d.qd) st.qtd = Math.max(1, st.qtd + +d.qd);
     if (d.f === 'ok') {
       const p = prod();
-      const v = p.variacoes.find((x) => x.tam === st.tam);
-      if (st.tipo !== 'entrada' && st.qtd > v.qtd && !confirm(`O estoque de ${st.tam} é ${v.qtd}. Registrar mesmo assim?`)) return;
+      const modelo = mods().length ? st.modelo : '';
+      const v = varDe(p, st.tam, modelo);
+      if (!v || (mods().length && !modelo)) return toast('Escolha a versão e o tamanho');
+      const nomeVar = `${modelo ? `${modelo} ` : ''}${st.tam}`;
+      if (st.tipo !== 'entrada' && st.qtd > v.qtd && !confirm(`O estoque de ${nomeVar} é ${v.qtd}. Registrar mesmo assim?`)) return;
       b.disabled = true;
       const hora = new Date(); const [y, mo, di] = st.data.split('-').map(Number);
       const data = new Date(y, mo - 1, di, hora.getHours(), hora.getMinutes()).getTime();
       await api.registrar({
-        produtoId: p.id, nome: p.nome, tam: st.tam, tipo: st.tipo, qtd: st.qtd,
+        produtoId: p.id, nome: p.nome, tam: st.tam, ...(modelo ? { modelo } : {}), tipo: st.tipo, qtd: st.qtd,
         preco: st.tipo === 'venda' ? st.valor : 0,
         custo: st.tipo === 'entrada' && st.valor ? st.valor : custoDe(p.id),
         data, obs: st.obs.trim()
