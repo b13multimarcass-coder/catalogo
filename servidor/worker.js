@@ -17,7 +17,8 @@
 //   FIREBASE_PRIVATE_KEY   da chave da conta de serviço (secreto)
 //   FIREBASE_API_KEY       apiKey do app Web (a mesma de assets/config.js); confere o login do painel
 //   INFINITEPAY_HANDLE     InfiniteTag da loja, sem o $
-//   INFINITEPAY_API_KEY    opcional (secreto); link a preço de cartão, desconto do Pix pela InfinitePay e "até 3x sem juros"
+//   INFINITEPAY_API_KEY    secreto; necessário para ter desconto no Pix (a InfinitePay dá o desconto só no Pix)
+//                          e "até 3x sem juros". Sem ela o site vende só a preço de cartão.
 //   MELHOR_ENVIO_TOKEN     token do Melhor Envio (secreto)
 //   MELHOR_ENVIO_EMAIL     e-mail de contato exigido pelo Melhor Envio
 //   MELHOR_ENVIO_URL       opcional; https://sandbox.melhorenvio.com.br para testes
@@ -296,7 +297,8 @@ async function cotar(env, b, linhas) {
     } catch (e) { console.error('cotação melhor envio', e.message); }
   }
   if (!opcoes.length) throw falha('Não achamos entrega para esse CEP. Chame a loja no WhatsApp.');
-  return { cep, subtotal, opcoes };
+  // pixNoCheckout: o site só oferece "Pix com desconto" quando a InfinitePay pode dar o desconto só no Pix (com a chave)
+  return { cep, subtotal, opcoes, pixNoCheckout: Boolean(env.INFINITEPAY_API_KEY) };
 }
 
 /* ---------------- cupom ---------------- */
@@ -318,7 +320,10 @@ async function pagar(env, b, workerUrl) {
   const frete = opcoes.find((o) => o.id === b.freteId);
   if (!frete) throw falha('Escolha a entrega de novo: o valor do frete mudou');
   const cupom = b.cupom ? await lerCupom(env, b.cupom) : null;
-  const metodo = b.metodo === 'pix' ? 'pix' : 'cartao';
+  // Sem a chave de API não dá para a InfinitePay dar o desconto só no Pix (o link sempre aceita cartão):
+  // o desconto do Pix não é dado e o pedido sai a preço de cartão, mesmo que o site mande 'pix'.
+  const comChave = Boolean(env.INFINITEPAY_API_KEY);
+  const metodo = comChave && b.metodo === 'pix' ? 'pix' : 'cartao';
   // preço de cada peça já com os descontos (é o que vai para a InfinitePay e para o lucro no painel)
   const conta = calcularPedido(cfg, linhas, cupom, metodo);
 
@@ -340,7 +345,6 @@ async function pagar(env, b, workerUrl) {
   const total = Math.round((conta.total + frete.preco) * 100) / 100;
   // Com a chave de API o link sai a preço de cartão e a própria InfinitePay dá o desconto se o
   // cliente pagar no Pix (options.discounts.pix). Guardamos os dois preços para conferir em verificar().
-  const comChave = Boolean(env.INFINITEPAY_API_KEY);
   const contaCartao = metodo === 'cartao' ? conta : calcularPedido(cfg, linhas, cupom, 'cartao');
   const contaPix = metodo === 'pix' ? conta : calcularPedido(cfg, linhas, cupom, 'pix');
   const pctPix = contaPix.pix;
@@ -392,8 +396,7 @@ async function pagar(env, b, workerUrl) {
   // Com a chave (documentação: infinitepay.io/checkout-documentacao, objeto options):
   //   single_payment: o link aceita um pagamento só; payment_methods_enabled: cartão e Pix;
   //   discounts.pix: % de desconto que a InfinitePay aplica quando o cliente paga no Pix (> 0 e < 100).
-  // Sem a chave não dá para mandar options: o link sai com o preço escolhido no site e quem escolhe
-  // Pix e paga no cartão é pego em verificar() ("pago_meio_divergente").
+  // Sem a chave não dá para mandar options: o pedido e o link saem a preço de cartão (sem desconto do Pix).
   if (comChave) {
     headers['X-Api-Key'] = env.INFINITEPAY_API_KEY;
     corpo.options = {
@@ -450,8 +453,8 @@ async function verificar(env, id, transacao, slug, recibo) {
     };
   } else {
     if (!(Number(c.amount) >= centavos(p.total))) return publico(p);
-    // Sem a chave o link sai com o preço escolhido no site. Desconto do Pix só vale pago no Pix:
-    // meio diferente (ou não informado) num pedido com desconto Pix vira "pago_meio_divergente".
+    // Sem a chave o pedido novo sai a preço de cartão (sem descontoPix). Reserva para pedido antigo
+    // com desconto Pix: meio diferente (ou não informado) vira "pago_meio_divergente".
     divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
   }
   const pago = {

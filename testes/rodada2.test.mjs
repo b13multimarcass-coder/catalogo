@@ -12,6 +12,8 @@ const produto = { nome: 'Camisa X', categoria: 'camisa', preco: 100, variacoes: 
 const pedidoPix = (id) => ({ ...pedido(id), total: 95, descontoPix: 5, itens: [{ id: 'p1', nome: 'Camisa X', tam: 'M', qtd: 1, preco: 95 }] });
 
 /* ---------- 1. desconto Pix só no Pix ---------- */
+// Rodada 5: sem a chave, /pagar não cria mais pedido com desconto Pix (testes/rodada5.test.mjs).
+// Estes testes ficam como reserva para pedido antigo (criado antes) que ainda tenha descontoPix.
 test('pediu Pix com desconto e pagou no cartão: vira pago_meio_divergente, baixa o estoque e avisa', () => comBanco(async (db) => {
   db.por('produtos/p1', produto);
   db.por('pedidos/A', pedidoPix('A'));

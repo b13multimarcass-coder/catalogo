@@ -620,7 +620,7 @@ const CK_KEY = 'b13-cliente';
 const ck = { cep: '', opcoes: null, freteId: '', carregando: false, erro: '', simulado: false, metodo: 'pix', cupom: null, cupomTxt: '', cupomErro: '', nome: '', telefone: '', cpf: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' };
 try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '', erroPag: '' }); } catch {}
 // o CPF não entra: fica só na memória enquanto a página está aberta (LGPD)
-const CAMPOS_CK = ['cep', 'freteId', 'freteCep', 'metodo', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+const CAMPOS_CK = ['cep', 'freteId', 'freteCep', 'metodo', 'pixNoCheckout', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
 const salvarCk = () => gravar(CK_KEY, Object.fromEntries(CAMPOS_CK.map((k) => [k, ck[k]])));
 if (ck.cpf) { ck.cpf = ''; salvarCk(); } // apaga o CPF guardado por versões antigas do site
 const freteEscolhido = () => ck.opcoes?.find((o) => o.id === ck.freteId);
@@ -634,9 +634,12 @@ const contaSacola = (metodo = ck.metodo) => calcularPedido(loja, sacola.map((i, 
 const subtotalSacola = () => contaSacola().bruto;
 const detalheFrete = (o) => (o.tipo === 'transportadora' ? `${o.empresa ? o.empresa + ' · ' : ''}${o.prazo ? `até ${o.prazo} ${o.prazo === 1 ? 'dia útil' : 'dias úteis'}` : ''}` : o.detalhe || '');
 
+// % do Pix no checkout: 0 quando o Worker avisa que a InfinitePay não pode dar o desconto só no Pix
+// (sem a chave de API ele cobra o preço de cartão). Sem resposta do Worker (demonstração) vale o do painel.
+const pixCk = () => (ck.pixNoCheckout === false ? 0 : pixPct());
 function telaFinalizar() {
   if (!sacola.length) return telaSacola();
-  if (!pixPct()) ck.metodo = 'cartao';
+  if (!pixCk()) ck.metodo = 'cartao';
   const conta = contaSacola();
   const sub = conta.bruto;
   const pecas = conta.pecas;
@@ -644,7 +647,7 @@ function telaFinalizar() {
   const entrega = op && op.tipo !== 'retirada';
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
   const totalFinal = conta.total + (op?.preco || 0);
-  const noPixTxt = ck.metodo === 'pix' && pixPct() ? ' no Pix' : '';
+  const noPixTxt = ck.metodo === 'pix' && pixCk() ? ' no Pix' : '';
   const cupomSugerido = camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : '';
   return `
     <div class="tit"><a href="#sacola" class="voltar-lnk">${ico('voltar', 18)} Carrinho</a><h1>Finalizar compra</h1><p>${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ${brl(sub)}</p></div>
@@ -679,8 +682,8 @@ function telaFinalizar() {
           : `<button class="lnk-cupom" data-abrircupom aria-expanded="false" aria-controls="cupomBox">${ico('cupom', 18)} Tenho um cupom</button>`}
         ${ck.cupomErro ? `<p class="erro-ck" style="margin:6px 0 4px">${esc(ck.cupomErro)}</p>` : ''}
         ${ck.cupom && conta.regra === 'progressivo' ? `<p class="muted" style="font-size:13px;margin-top:6px">O combo (${esc(rotuloDesc(conta))}) dá mais desconto que o cupom, então vale ele. Os dois não somam.</p>` : ''}
-        ${pixPct() ? `<div class="opcoes metodos">
-          <label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixPct()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>
+        ${pixCk() ? `<div class="opcoes metodos">
+          <label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixCk()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>
           <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>Cartão de crédito</b><small>${TXT_PARC}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
         </div>` : ''}
         <div class="l" style="margin-top:12px"><span>Produtos</span><span>${brl(sub)}</span></div>
@@ -688,7 +691,7 @@ function telaFinalizar() {
         ${conta.descontoPix ? `<div class="l desc"><span>Desconto no Pix (${conta.pix}%)</span><span>− ${brl(conta.descontoPix)}</span></div>` : ''}
         <div class="l"><span>Frete</span><span>${op ? (op.preco ? brl(op.preco) : 'Grátis') : '—'}</span></div>
         <div class="l t"><span>Total</span><span>${brl(conta.total + (op?.preco || 0))}</span></div>
-        ${ck.metodo === 'pix' && pixPct() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto vale só pagando no Pix na próxima tela.</p>` : ''}
+        ${ck.metodo === 'pix' && pixCk() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto do Pix é aplicado na próxima tela, ao pagar no Pix. No cartão vale o preço de cartão.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
         <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">Pagar ${brl(totalFinal)}${noPixTxt}</button>
@@ -718,6 +721,8 @@ async function cotarFrete() {
   try {
     const r = await cacheFrete.get(chave);
     ck.opcoes = r.opcoes; ck.simulado = !!r.simulado;
+    // Worker sem a chave da InfinitePay: não oferece Pix com desconto (o link sai a preço de cartão)
+    ck.pixNoCheckout = r.pixNoCheckout === false ? false : undefined;
     // CEP novo (ou escolha que não existe mais): marca a entrega local, ou a transportadora mais barata (assets/data.js)
     if (!freteEscolhido() || ck.freteCep !== cep) ck.freteId = freteInicial(r.opcoes);
     ck.freteCep = cep;
