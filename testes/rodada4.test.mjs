@@ -218,7 +218,8 @@ test('rodapé: links e horário/razão social/CNPJ só quando preenchidos; ender
   assert.match(cheio, /https:\/\/instagram\.com\/loja\.x/);
   assert.doesNotMatch(cheio, /Endereço|Rua A, 10/, 'endereço preenchido no painel não vai para o rodapé');
   assert.match(cheio, /<b>Horário:<\/b> Seg a sáb, 9h às 18h/);
-  assert.match(cheio, /<b>CNPJ:<\/b> 12\.345\.678\/0001-90/);
+  // rodada 6: "nome da loja · CNPJ" (sem nome na config: B13 Multimarcas)
+  assert.match(cheio, /B13 Multimarcas · CNPJ 12\.345\.678\/0001-90/);
   const parcial = rodapeHtml({ horario: 'Seg a sex' });
   assert.match(parcial, /Horário/);
   assert.doesNotMatch(parcial, /Endereço|CNPJ/);
@@ -253,14 +254,15 @@ test('rodapé: dados da empresa vêm de LOJA_PADRAO (config de produção não t
   assert.equal(LOJA_PADRAO.horario, '', 'horário não é inventado');
   const prod = { nome: 'B13 Multimarcas', whatsapp: '5573999999999' }; // config de produção sem cnpj/endereço
   const h = rodapeHtml({ ...LOJA_PADRAO, ...prod });
-  assert.match(h, /<b>CNPJ:<\/b> 49\.092\.467\/0001-06/);
-  assert.match(h, /<b>Razão social:<\/b> 49\.092\.467 JOAO VICTOR LIVRAMENTO DA SILVA/);
+  // rodada 6: nome da loja + CNPJ; a razão social do MEI fica só na política de privacidade
+  assert.match(h, /B13 Multimarcas · CNPJ 49\.092\.467\/0001-06/);
+  assert.doesNotMatch(h, /Razão social|JOAO VICTOR/);
   assert.doesNotMatch(h, /Endereço|Raimundo/);
   // mesmo com o endereço salvo no Firestore pelo painel, o rodapé não mostra
   const comEnd = rodapeHtml({ ...LOJA_PADRAO, endereco: 'Rua Raimundo Nascimento, 202 - Centauro, Eunápolis - BA, 45821-130' });
   assert.doesNotMatch(comEnd, /Endereço|Raimundo|Centauro|45821/);
-  assert.match(comEnd, /<b>Razão social:<\/b> 49\.092\.467 JOAO VICTOR LIVRAMENTO DA SILVA/);
-  assert.match(comEnd, /<b>CNPJ:<\/b> 49\.092\.467\/0001-06/);
+  assert.doesNotMatch(comEnd, /Razão social|JOAO VICTOR/);
+  assert.match(comEnd, /B13 Multimarcas · CNPJ 49\.092\.467\/0001-06/);
   assert.match(ler('assets/admin.js'), /Não aparece no site público/);
   assert.doesNotMatch(h, /Horário/);
   // o painel continua mandando: valor salvo substitui o padrão

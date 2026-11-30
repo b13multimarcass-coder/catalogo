@@ -1832,7 +1832,7 @@ function telaLoja() {
         <label class="campo"><span>Horário de atendimento</span><input class="in" id="cHorario" maxlength="80" value="${esc(c.horario || '')}" placeholder="Opcional. Ex.: Seg a sáb, 9h às 18h"></label>
         <label class="campo"><span>CNPJ</span><input class="in" id="cCnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="Opcional"></label>
       </div>
-      <label class="campo"><span>Razão social</span><input class="in" id="cRazao" maxlength="120" value="${esc(c.razaoSocial || '')}" placeholder="Opcional. Aparece junto do CNPJ"></label>
+      <label class="campo"><span>Razão social</span><input class="in" id="cRazao" maxlength="120" value="${esc(c.razaoSocial || '')}" placeholder="Opcional"><small class="muted" style="font-size:12px">Não aparece no rodapé do site (lá vai o nome da loja + CNPJ). Fica na política de privacidade.</small></label>
       <h2 style="margin-top:28px">Entrega</h2>
       <label class="campo"><span>CEP de onde os pacotes saem</span><input class="in" id="cCepOrigem" inputmode="numeric" value="${esc(c.cepOrigem || '')}" placeholder="Usado no cálculo do Melhor Envio"></label>
       <label class="sw"><span>Retirada na loja<small>Grátis, o cliente busca</small></span><input type="checkbox" id="cRetirada" ${c.retirada ? 'checked' : ''}></label>

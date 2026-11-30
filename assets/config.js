@@ -34,8 +34,8 @@ export const LOJA_PADRAO = {
   whatsapp: '5573999999999',
   instagram: 'b13store',
   cidade: '',
-  // rodapé do site: razão social, horário e CNPJ (vazio = não aparece; Decreto 7.962/2013)
-  // endereço: só no painel e na política de privacidade, nunca no rodapé público
+  // rodapé do site: "nome · CNPJ" e horário (vazio = não aparece; Decreto 7.962/2013)
+  // razão social e endereço: só no painel e na política de privacidade, nunca no rodapé público
   endereco: '',
   horario: '',
   razaoSocial: '49.092.467 JOAO VICTOR LIVRAMENTO DA SILVA',

@@ -16,11 +16,13 @@ export function rodapeHtml(loja = {}, base = '') {
   const cnpj = String(loja.cnpj || loja.vendas?.prova?.cnpj || '').trim();
   // Endereço da empresa NÃO entra no rodapé público (decisão do Carlson, 29/11/2026),
   // nem com loja.endereco preenchido no painel. Ele fica só na política de privacidade.
-  const dados = [
-    [String(loja.horario || '').trim(), 'Horário'],
-    [String(loja.razaoSocial || '').trim(), 'Razão social'],
-    [cnpj, 'CNPJ']
-  ].filter(([v]) => v);
+  // Rodada 6 (Carlson, 30/11/2026): o rodapé mostra o nome da loja + CNPJ ("B13 Multimarcas · CNPJ ...").
+  // A razão social do MEI (loja.razaoSocial) não entra aqui: fica só na política de privacidade.
+  const nome = String(loja.nome || 'B13 Multimarcas').trim();
+  const linhas = [
+    String(loja.horario || '').trim() ? `<span><b>Horário:</b> ${esc(String(loja.horario).trim())}</span>` : '',
+    cnpj ? `<span>${esc(nome)} · CNPJ ${esc(cnpj)}</span>` : ''
+  ].filter(Boolean);
   return `<nav class="rod-links" aria-label="Links da loja">${links.join('')}</nav>` +
-    (dados.length ? `<address class="rod-dados">${dados.map(([v, r]) => `<span><b>${r}:</b> ${esc(v)}</span>`).join('')}</address>` : '');
+    (linhas.length ? `<address class="rod-dados">${linhas.join('')}</address>` : '');
 }
