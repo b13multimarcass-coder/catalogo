@@ -308,6 +308,9 @@ table.guia td:first-child { font-weight: 700; }
 .avisos[hidden] { display: none; }
 .avisos span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avisos span.on { opacity: 1; transform: none; }
+/* rodada 6: com a faixa visível, o menu do topo do computador fica abaixo dela (--faixa-y vem do vitrine.js:
+   34 px no topo da página, 0 quando a faixa já saiu da tela) */
+@media (min-width: 1024px) { body.com-faixa .abas { top: calc(16px + var(--faixa-y, 34px)); } }
 .selos { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .sl { font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 6px; background: #f1f1f1; color: #5c5c5e; } /* 5,9:1 */
 .sl.combo { background: #fff1dc; color: #8a4f00; }

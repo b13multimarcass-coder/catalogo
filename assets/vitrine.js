@@ -65,6 +65,7 @@ function trocarProdutos(novos) {
 function trocarLoja(nova) {
   Object.keys(loja).forEach((k) => { if (!(k in nova)) delete loja[k]; });
   Object.assign(loja, nova);
+  ligarAvisos(nova, true);
   if (aba === 'finalizar' || aba === 'pedido') return;
   $('#rodape').innerHTML = rodapeHtml(loja);
   render();
@@ -510,17 +511,35 @@ function abrirFotoProva(id) {
   $('#folha').onclick = (e) => { if (e.target.closest('[data-fechar]')) fecharFiltros(); };
   $('#veu').classList.add('on'); $('#folha').classList.add('on');
 }
-// faixa de avisos no topo: as frases se alternam
-function ligarAvisos() {
-  const msgs = tem('faixa') ? (V.faixa.msgs || []).filter(Boolean).map(ajustarJuros) : [];
+// faixa de avisos no topo: as frases se alternam.
+// As frases ficam guardadas no aparelho (b13-faixa): na próxima abertura o assets/faixa.js já mostra a faixa
+// antes de a página pintar, então ela não empurra o conteúdo quando a config chega (CLS).
+// fresca = config nova da rede com a vitrine aberta: guarda as frases, esconde se a faixa saiu,
+// troca as frases se ela já está à mostra, mas não faz a faixa aparecer agora (entra na próxima abertura).
+const msgsFaixa = (cfg) => (ligado(cfg?.vendas?.faixa) ? (cfg.vendas.faixa.msgs || []).filter((m) => typeof m === 'string' && m.trim()).map(ajustarJuros) : []);
+function ligarAvisos(cfg = loja, fresca = false) {
+  const msgs = msgsFaixa(cfg);
+  try { msgs.length ? localStorage.setItem('b13-faixa', JSON.stringify(msgs)) : localStorage.removeItem('b13-faixa'); } catch {}
   const el = $('#avisos');
-  if (!el || !msgs.length) return;
-  el.hidden = false;
+  if (!el) return;
+  if (fresca && msgs.length && el.hidden) return;
+  clearInterval(ligarAvisos.t);
+  document.body.classList.toggle('com-faixa', msgs.length > 0);
+  if (!msgs.length) { el.hidden = true; el.innerHTML = ''; return; }
   el.innerHTML = msgs.map((m, i) => `<span class="${i ? '' : 'on'}">${esc(m)}</span>`).join('');
+  el.hidden = false;
+  posFaixa();
   if (msgs.length < 2) return;
   let i = 0;
-  setInterval(() => { const ss = el.children; ss[i].classList.remove('on'); i = (i + 1) % ss.length; ss[i].classList.add('on'); }, 4000);
+  ligarAvisos.t = setInterval(() => { const ss = el.children; ss[i].classList.remove('on'); i = (i + 1) % ss.length; ss[i].classList.add('on'); }, 4000);
 }
+// computador: o menu do topo (.abas, fixo) desce junto com a faixa e sobe quando ela sai da tela ao rolar
+function posFaixa() {
+  const el = $('#avisos');
+  const h = document.body.classList.contains('com-faixa') && el && !el.hidden ? el.offsetHeight : 0;
+  document.documentElement.style.setProperty('--faixa-y', Math.max(0, h - scrollY) + 'px');
+}
+addEventListener('scroll', posFaixa, { passive: true });
 ligarAvisos();
 function ligarHero() {
   const h = $('#hero'), d = $('#dots');
