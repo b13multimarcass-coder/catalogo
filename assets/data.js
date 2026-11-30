@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129k';
-import { cepNaLista } from './cep.js?v=20261129k';
-import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261129k';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261129l';
+import { cepNaLista } from './cep.js?v=20261129l';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261129l';
 
 // Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
 // projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
@@ -20,7 +20,7 @@ export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname))
 let api;
 export async function abrir() {
   // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261129k'));
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261129l'));
   return api;
 }
 

@@ -10,7 +10,7 @@
 //
 // Escritas são agrupadas (uma a cada poucos segundos) para caber no plano gratuito.
 // Quem abriu o painel neste aparelho (o lojista) não é contado.
-import { diaDe, soDigitos, precoAtual } from './data.js?v=20261129k';
+import { diaDe, soDigitos, precoAtual } from './data.js?v=20261129l';
 
 const ler = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
