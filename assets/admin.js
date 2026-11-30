@@ -2,11 +2,15 @@ import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, 
 import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129j';
 import { ORIGENS } from './rastreio.js?v=20261129j';
 import { lerCeps, descreverCeps } from './cep.js?v=20261129j';
+// capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
+import { capaImg, ligarCapas } from './capas.js?v=20261129j';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s, r = document) => r.querySelector(s);
 const api = await abrir();
+ligarCapas((id) => api.capa(id));
+const imgProd = (id, attrs) => capaImg(S.produtos.find((p) => p.id === id), attrs);
 const DIA = 86400000;
 const S = { aba: 'painel', periodo: '30', filtroProd: 'todos', filtroPed: 'pago', busca: '', loja: null, produtos: [], priv: {}, stats: {}, movs: [], pedidos: [], rem: {}, cupons: [], leads: [], dias: [], visitantes: [], rank: 'repor', filtroCli: 'carrinho' };
 const catalogo = new URL('./', location.href).href;
@@ -204,7 +208,6 @@ function telaPainel() {
   });
   const top = Object.values(porProd).sort((a, b) => b.qtd - a.qtd || b.lucro - a.lucro).slice(0, 5);
   const maxQ = top[0]?.qtd || 1;
-  const thumb = (id) => S.produtos.find((p) => p.id === id)?.thumb || '';
 
   const alerta = (ic, cls, titulo, sub, filtro) => `<button class="alerta" data-acao="irProdutos" data-v="${filtro}"><span class="ic ${cls}">${ico(ic)}</span><span class="m">${titulo}<small>${sub}</small></span>${ico('voltar', 18).replace('<svg', '<svg style="transform:rotate(180deg);color:var(--tx3)"')}</button>`;
   const nomes = (l) => esc(l.slice(0, 3).map((p) => p.nome.replace(/^(Camisa|Chuteira|Tênis) /, '')).join(', ') + (l.length > 3 ? ` e mais ${l.length - 3}` : ''));
@@ -231,7 +234,7 @@ function telaPainel() {
     <div class="duas">
     <div class="bloco"><h2>Mais vendidos <small>${PERIODOS.find((x) => x[0] === S.periodo)[1].toLowerCase()}</small></h2>
       ${top.length ? top.map((r) => `
-        <button class="linha" data-acao="editar" data-v="${esc(r.id)}"><img src="${esc(thumb(r.id))}" alt=""><div class="m"><div class="t">${esc(r.nome)}</div><div class="s">${r.qtd} ${r.qtd === 1 ? 'peça' : 'peças'} · lucro ${brl(r.lucro)}</div><div class="bar"><i style="width:${(r.qtd / maxQ) * 100}%"></i></div></div><div class="v">${brl(r.fat)}</div></button>`).join('') : '<p class="muted">Nenhuma venda nesse período.</p>'}
+        <button class="linha" data-acao="editar" data-v="${esc(r.id)}">${imgProd(r.id)}<div class="m"><div class="t">${esc(r.nome)}</div><div class="s">${r.qtd} ${r.qtd === 1 ? 'peça' : 'peças'} · lucro ${brl(r.lucro)}</div><div class="bar"><i style="width:${(r.qtd / maxQ) * 100}%"></i></div></div><div class="v">${brl(r.fat)}</div></button>`).join('') : '<p class="muted">Nenhuma venda nesse período.</p>'}
     </div>
 
     ${blocoDesempenho()}
@@ -281,7 +284,7 @@ function desempenho() {
 function blocoDesempenho() {
   const { semDias, l } = desempenho();
   const min = Number(S.loja.estoqueMinimo) || 2;
-  const linha = (r, sub, v, vs) => `<button class="linha" data-acao="editar" data-v="${esc(r.p.id)}"><img src="${esc(r.p.thumb)}" alt=""><div class="m"><div class="t">${esc(r.p.nome)}</div><div class="s">${sub}</div></div><div class="v">${v}<small>${vs}</small></div></button>`;
+  const linha = (r, sub, v, vs) => `<button class="linha" data-acao="editar" data-v="${esc(r.p.id)}">${capaImg(r.p)}<div class="m"><div class="t">${esc(r.p.nome)}</div><div class="s">${sub}</div></div><div class="v">${v}<small>${vs}</small></div></button>`;
   const cliques = (r) => `${r.views} ${r.views === 1 ? 'visita' : 'visitas'}${r.sac ? ` · ${r.sac} na sacola` : ''}${r.wh ? ` · ${r.wh} no WhatsApp` : ''}`;
   let itens = [], dica = '';
   if (S.rank === 'repor') {
@@ -358,13 +361,13 @@ function chamarResumo() {
 }
 function linhaCliente(r) {
   const prodsIds = r.itens ? r.itens.map((i) => i.id) : r.vistos.map((v) => v.id);
-  const capa = S.produtos.find((x) => x.id === prodsIds[0])?.thumb || '';
+  const capa = imgProd(prodsIds[0]);
   const nomeProd = (id, nome) => (S.produtos.find((x) => x.id === id)?.nome || nome || 'Produto').replace(/^(Camisa|Chuteira|Tênis) /, '');
   const desc = r.itens
     ? r.itens.slice(0, 2).map((i) => `${nomeProd(i.id, i.nome)} (${i.tam})`).join(', ') + (r.itens.length > 2 ? ` e mais ${r.itens.length - 2}` : '')
     : r.vistos.slice(0, 2).map((v) => `${nomeProd(v.id)}${v.n > 1 ? ` (${v.n}x)` : ''}`).join(', ') + (r.vistos.length > 2 ? ` e mais ${r.vistos.length - 2}` : '');
   const [et, cls] = ETAPA[r.etapa] || ['', ''];
-  return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}"><img src="${esc(capa)}" alt=""><div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
+  return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}">${capa}<div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
 }
 function telaClientes() {
   const agora = Date.now();
@@ -479,7 +482,7 @@ function abrirRecuperar(chave) {
       <div class="folha-h">Chamar ${esc(primeiro || 'cliente')}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
       <div class="folha-c">
         <div class="muted" style="font-size:14px">${esc(fmtTel(r.whats))} · ${(ETAPA[r.etapa] || [''])[0]} ${quando(r.quando)}${r.valor ? ` · ${brl(r.valor)}` : ''}${r.contatos ? ` · já chamado ${Number(r.contatos) || 0}x` : ''}</div>
-        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0"><img src="${esc(S.produtos.find((x) => x.id === i.id)?.thumb || '')}" alt="" style="width:40px;height:40px"><div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
+        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0">${imgProd(i.id, 'alt="" style="width:40px;height:40px"')}<div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
         <div class="seg" style="margin-top:14px">${[['lembrete', 'Lembrete'], ['cupom', 'Com cupom'], ['urgencia', 'Últimas peças']].map(([k, n]) => `<button class="${st.modelo === k ? 'on' : ''}" data-modelo="${k}">${n}</button>`).join('')}</div>
         ${st.modelo === 'cupom' ? (ativos.length
           ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>`
@@ -555,8 +558,7 @@ function telaPedidos() {
     <div class="kpis"><div class="kpi"><span>Pagos em 30 dias</span><b>${pagos30.length}</b><small>${brl(pagos30.reduce((t, p) => t + p.total, 0))} com frete</small></div><div class="kpi"><span>A enviar</span><b>${S.pedidos.filter(aEnviarSt).length}</b><small>${S.pedidos.filter((p) => p.status === 'aguardando').length} aguardando pagamento</small></div></div>
     <div class="chips" style="padding-top:4px">${FILTROS_PED.map(([v, n]) => `<button class="chip ${S.filtroPed === v ? 'on' : ''}" data-acao="filtroPed" data-v="${v}">${n}</button>`).join('')}</div>
     <div class="lista2" style="padding:0 16px 24px">${l.length ? l.map((p) => {
-      const capa = S.produtos.find((x) => x.id === p.itens[0]?.id)?.thumb || '';
-      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}"><img src="${esc(capa)}" alt=""><div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
+      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}">${imgProd(p.itens[0]?.id)}<div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
     }).join('') : '<p class="muted" style="padding:30px 0;text-align:center">Nenhum pedido aqui.</p>'}</div>`;
 }
 
@@ -603,7 +605,7 @@ function abrirPedido(id) {
         ${e ? `<div style="white-space:pre-line;margin-top:4px">${esc(endTxt)}</div><button class="btn sec mini" data-x="copiarEnd" style="margin-top:10px">${ico('copiar', 18)} Copiar endereço</button>` : `<div class="muted">${retirada ? 'O cliente vai retirar na loja' : ''}</div>`}
         ${p.rastreio ? `<div style="margin-top:10px">Rastreio: <b>${esc(p.rastreio)}</b></div>` : ''}</div>
       <div class="ped-b"><span>Itens</span>
-        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0"><img src="${esc(x?.thumb || '')}" alt=""><div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
+        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0">${capaImg(x)}<div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
         ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${Number(p.cupom.pct) || 0}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
         ${p.descontoPix ? `<div class="ped-l" style="color:var(--ok)"><span>Desconto no Pix</span><span>− ${brl(p.descontoPix)}</span></div>` : ''}
         <div class="ped-l"><span>Frete</span><span>${p.frete?.preco ? brl(p.frete.preco) : 'Grátis'}</span></div>
@@ -724,7 +726,7 @@ function listaProdutos() {
       p.destaque ? '<span class="badge k">Destaque</span>' : '',
       p.visivel === false ? '<span class="badge">Oculto</span>' : ''
     ].join('');
-    return `<button class="linha" data-acao="editar" data-v="${esc(p.id)}"><img src="${esc(p.thumb)}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
+    return `<button class="linha" data-acao="editar" data-v="${esc(p.id)}">${capaImg(p)}<div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque · lucro ${brl(lp)} (${pct(lp, precoAtual(p))}%)</div>${badges ? `<div style="margin-top:4px">${badges}</div>` : ''}</div><div class="v">${brl(precoAtual(p))}</div></button>`;
   }).join('');
 }
 
@@ -911,7 +913,7 @@ function lote() {
 async function editor(id, base = null) {
   const orig = id ? S.produtos.find((p) => p.id === id) : null;
   const e = orig
-    ? { ...orig, variacoes: orig.variacoes.map((v) => ({ ...v })), custo: custoDe(id), fotos: [{ id: orig.fotoIds?.[0], full: orig.thumb, thumb: orig.thumb }] }
+    ? { ...orig, variacoes: orig.variacoes.map((v) => ({ ...v })), custo: custoDe(id), fotos: orig.fotoIds?.length ? [{ id: orig.fotoIds[0], full: orig.thumb || '', thumb: orig.thumb || '' }] : [] }
     : base
       ? { nome: '', categoria: base.categoria, versao: base.versao || '', time: '', marca: base.marca || '', descricao: '', preco: base.preco, promo: base.promo || null, custo: custoDe(base.id), variacoes: base.variacoes.map((v) => ({ tam: v.tam, qtd: Math.max(1, v.qtd) })), fotos: [], visivel: true, destaque: false, esgotadoManual: false }
       : { nome: '', categoria: 'camisa', time: '', marca: '', descricao: '', preco: 0, promo: null, custo: 0, variacoes: [], fotos: [], visivel: true, destaque: false, esgotadoManual: false };
@@ -974,7 +976,8 @@ async function editor(id, base = null) {
     return ['', ...LIGAS].map((l) => `<option value="${esc(l)}" ${(e.liga || '') === l ? 'selected' : ''}>${l ? esc(l) : `Automática${auto ? ` (${esc(auto)})` : e.time ? ' (Outras)' : ''}`}</option>`).join('');
   }
   function fotosHtml() {
-    return e.fotos.map((f, i) => `<div class="foto" data-i="${i}"><img src="${esc(f.thumb)}" alt="">${i === 0 ? '<span class="capa">Capa</span>' : ''}<button class="x" data-rm="${i}" aria-label="Remover foto">${ico('fechar', 14)}</button></div>`).join('') +
+    // enquanto as fotos grandes não chegam, a 1ª mostra a capa leve do produto
+    return e.fotos.map((f, i) => `<div class="foto" data-i="${i}">${!f.thumb && !i && orig ? capaImg(orig) : `<img src="${esc(f.thumb)}" alt="">`}${i === 0 ? '<span class="capa">Capa</span>' : ''}<button class="x" data-rm="${i}" aria-label="Remover foto">${ico('fechar', 14)}</button></div>`).join('') +
       (e.fotos.length < 6 ? `<label class="foto add">${ico('camera', 24)}<input type="file" accept="image/*" multiple id="eFile"></label>` : '');
   }
   function lucroHtml() {
@@ -1114,7 +1117,7 @@ function telaMovs() {
     const valor = m.tipo === 'venda'
       ? `${brl(m.preco * m.qtd)}<small style="color:var(--ok)">+${brl((m.preco - m.custo) * m.qtd)}</small>`
       : `${m.tipo === 'entrada' ? '+' : '−'}${m.qtd}<small>${m.tipo === 'entrada' ? 'peças' : 'peças'}</small>`;
-    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? `<img src="${esc(p.thumb)}" alt="">` : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
+    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? capaImg(p) : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
   }).join('');
   return `
     <div class="adm-h"><h1>Vendas e estoque</h1></div>
@@ -1153,9 +1156,9 @@ function formMov(tipo = 'venda', produtoId = '') {
         <div class="seg">${[['venda', 'Venda'], ['entrada', 'Entrada'], ['saida', 'Saída']].map(([k, n]) => `<button class="${st.tipo === k ? 'on' : ''}" data-tipo="${k}">${n}</button>`).join('')}</div>
         ${st.tipo === 'saida' ? '<p class="muted" style="font-size:13px;margin-top:8px">Para troca, defeito, brinde ou perda. Não entra no faturamento.</p>' : ''}
         <div class="campo"><span>Produto</span>
-          ${p ? `<div class="linha" style="border:0;padding-top:0"><img src="${esc(p.thumb)}" alt=""><div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque</div></div><button class="chip" data-f="trocar">Trocar</button></div>` : `
+          ${p ? `<div class="linha" style="border:0;padding-top:0">${capaImg(p)}<div class="m"><div class="t">${esc(p.nome)}</div><div class="s">${totalEstoque(p)} em estoque</div></div><button class="chip" data-f="trocar">Trocar</button></div>` : `
             <input class="in" id="fBusca" type="search" placeholder="Buscar produto" value="${esc(st.busca)}">
-            <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${esc(x.id)}"><img src="${esc(x.thumb)}" alt=""><div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
+            <div class="sel-prod">${achados.map((x) => `<button class="linha" data-prod="${esc(x.id)}">${capaImg(x)}<div class="m"><div class="t">${esc(x.nome)}</div><div class="s">${totalEstoque(x)} em estoque</div></div></button>`).join('')}</div>`}
         </div>
         ${p ? `
           <div class="campo"><span>Tamanho</span><div class="tams">${p.variacoes.map((x) => `<button class="tam ${st.tam === x.tam ? 'on' : ''}" data-tam="${esc(x.tam)}" ${st.tipo !== 'entrada' && x.qtd <= 0 ? 'disabled' : ''}>${esc(x.tam)}<small style="display:block;font-size:11px;color:var(--tx2);font-weight:400;line-height:1">${x.qtd} un</small></button>`).join('')}</div></div>

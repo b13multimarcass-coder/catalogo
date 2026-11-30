@@ -70,6 +70,8 @@ a { color: inherit; text-decoration: none; }
 .card .ph { aspect-ratio: 1; background: var(--sf); overflow: hidden; position: relative; }
 .card .ph img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
 .card:hover .ph img { transform: scale(1.03); }
+/* capa leve (assets/capas.js): enquanto não chega, fundo cinza claro no espaço já reservado (sem pular a tela) */
+img[data-capa]:not([data-ok]) { background: #ececec; }
 .card.esg .ph img { opacity: .45; }
 .card .info { padding: 10px 10px 0; }
 .tag { font-size: 14px; font-weight: 600; color: var(--promo); }

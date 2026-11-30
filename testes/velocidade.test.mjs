@@ -77,6 +77,60 @@ test('salvarProduto grava capas/{id} no mesmo lote e não grava mais thumb; excl
   const excluir = fb.slice(fb.indexOf('async excluirProduto'), fb.indexOf('async registrar'));
   assert.match(excluir, /'capas'/);
 });
+/* ---------- item 2: capa só quando o card chega perto da tela ---------- */
+const capas = await import('../assets/capas.js');
+test('capaImg: com capaV nasce vazio com data-capa/data-v; sem capaV usa o thumb antigo', () => {
+  const novo = capas.capaImg({ id: 'p1', capaV: 123, thumb: 'nao-usar' }, 'alt="" loading="lazy"');
+  assert.match(novo, /data-capa="p1"/);
+  assert.match(novo, /data-v="123"/);
+  assert.match(novo, new RegExp(`src="${capas.CAPA_VAZIA.replace(/[+/]/g, '\\$&')}"`));
+  assert.doesNotMatch(novo, /nao-usar/);
+  assert.match(novo, /loading="lazy"/);
+  const antigo = capas.capaImg({ id: 'p2', thumb: 'data:image/jpeg;base64,AAA"x' });
+  assert.equal(antigo, '<img src="data:image/jpeg;base64,AAA&quot;x" alt="">');
+  assert.equal(capas.capaImg(undefined), '<img src="" alt="">');
+});
+test('urlCapa: busca no Firestore uma vez só e depois o capaImg já sai pronto (sem piscar ao redesenhar)', async () => {
+  let n = 0;
+  delete globalThis.document; // sem página: só a busca (o navegador falso dos testes de cima fica de fora)
+  capas.ligarCapas(async (id) => { n++; return 'data:image/webp;base64,' + id; });
+  const [a, b] = await Promise.all([capas.urlCapa('p9', 7), capas.urlCapa('p9', 7)]);
+  assert.equal(a, 'data:image/webp;base64,p9');
+  assert.equal(b, a);
+  assert.equal(n, 1);
+  const html = capas.capaImg({ id: 'p9', capaV: 7 });
+  assert.match(html, /src="data:image\/webp;base64,p9"/);
+  assert.match(html, /data-ok="1"/);
+});
+test('capas.js: um único IntersectionObserver com 300px; ordem memória → IndexedDB (id:v) → Firestore', () => {
+  const c = ler('assets/capas.js');
+  assert.equal((c.match(/new IntersectionObserver/g) || []).length, 1);
+  assert.match(c, /rootMargin: '300px'/);
+  const u = c.slice(c.indexOf('export function urlCapa'), c.indexOf('async function carregar'));
+  assert.ok(u.indexOf('pronto.has') < u.indexOf('lerBanco') && u.indexOf('lerBanco') < u.indexOf('buscar(id)') && u.indexOf('buscar(id)') < u.indexOf('gravarBanco'));
+  assert.match(c, /id \+ ':' \+ v/);
+});
+test('vitrine: nenhuma foto de produto usa mais p.thumb direto (cards, slides, blocos, campanha, times, sacola, galeria)', () => {
+  const v = ler('assets/vitrine.js');
+  assert.doesNotMatch(v, /esc\((p|promo|capa\(c\.id\)|t\.capa)\.thumb\)/);
+  assert.ok((v.match(/capaImg\(/g) || []).length >= 9);
+  assert.match(v, /ligarCapas\(\(id\) => api\.capa\(id\)\)/);
+  const a = ler('assets/admin.js');
+  assert.doesNotMatch(a, /esc\((p|x|r\.p)\.thumb\)|\?\.thumb \|\| ''/);
+  assert.match(a, /ligarCapas\(\(id\) => api\.capa\(id\)\)/);
+});
+test('página do produto: busca a 1ª foto sozinha e as outras depois', () => {
+  const v = ler('assets/vitrine.js');
+  const pg = v.slice(v.indexOf('async function abrirProduto'), v.indexOf('function abrirAdicionado'));
+  const i1 = pg.indexOf('api.fotos({ fotoIds: ids.slice(0, 1) })'), i2 = pg.indexOf('api.fotos({ fotoIds: ids.slice(1) })');
+  assert.ok(i1 > 0 && i2 > i1);
+  assert.doesNotMatch(pg, /api\.fotos\(p\)/);
+});
+test('CSS: espaço da capa reservado com fundo cinza claro enquanto carrega', () => {
+  assert.match(ler('assets/app.css'), /img\[data-capa\]:not\(\[data-ok\]\) \{ background: #ececec; \}/);
+  assert.match(ler('assets/app.css'), /\.card \.ph \{ aspect-ratio: 1;/);
+});
+
 test('regras: capas/{id} público lê e só o lojista grava', () => {
   assert.match(ler('firestore.rules'), /match \/capas\/\{id\}\s+\{ allow read: if true; allow write: if admin\(\); \}/);
 });

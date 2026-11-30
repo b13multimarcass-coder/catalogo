@@ -64,6 +64,7 @@ function demoApi() {
     async config() { return s.config; },
     async produtos() { return Object.values(s.produtos); },
     async fotos(p) { return (p.fotoIds || []).map((id) => ({ id, ...s.fotos[id] })).filter((f) => f.full); },
+    async capa(id) { return s.produtos[id]?.thumb || ''; }, // demonstração não tem capaV: usa a miniatura
     async contar(id, campo) { s.stats[id] = s.stats[id] || { views: 0, whats: 0 }; s.stats[id][campo]++; salvar(); },
 
     onAuth(cb) { ouvintes.push(cb); cb(user); },
@@ -182,6 +183,8 @@ async function firebaseApi() {
       const ds = await Promise.all((p.fotoIds || []).map((id) => getDoc(doc(db, 'fotos', id))));
       return ds.filter((d) => d.exists()).map((d) => ({ id: d.id, ...d.data() }));
     },
+    // capa leve da vitrine (capas/{produtoId}); assets/capas.js chama só quando o card chega perto da tela
+    async capa(id) { const d = await getDoc(doc(db, 'capas', id)); return d.exists() ? d.data().img || '' : ''; },
     async contar(id, campo) {
       try { await setDoc(doc(db, 'stats', id), { [campo]: increment(1) }, { merge: true }); } catch {}
     },

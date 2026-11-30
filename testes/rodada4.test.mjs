@@ -149,8 +149,8 @@ test('card mostra o preço do Pix uma vez só e na ordem foto, nome, preço, par
   const ini = v.indexOf('function precoCard'), fim = v.indexOf('// coração do cartão');
   const fonte = v.slice(ini, fim);
   const brlT = (n) => 'R$ ' + n.toFixed(2).replace('.', ',');
-  const fazer = (pix, selo) => new Function('precoAtual', 'emPromo', 'brl', 'PARC_SEM_JUROS', 'pixPct', 'noPix', 'tem', 'esgotado', 'esc', 'extrasCard', 'tagDe', 'selosCard',
-    `${fonte}; return card;`)((p) => p.preco, () => false, brlT, 3, () => pix, (x) => x * (100 - pix) / 100, () => selo, () => false, String, () => '', () => '', () => '');
+  const fazer = (pix, selo) => new Function('precoAtual', 'emPromo', 'brl', 'PARC_SEM_JUROS', 'pixPct', 'noPix', 'tem', 'esgotado', 'esc', 'extrasCard', 'tagDe', 'selosCard', 'capaImg',
+    `${fonte}; return card;`)((p) => p.preco, () => false, brlT, 3, () => pix, (x) => x * (100 - pix) / 100, () => selo, () => false, String, () => '', () => '', () => '', (p, a) => `<img src="${p.thumb}" ${a}>`);
   const html = fazer(10, false)({ id: 'a', nome: 'Camisa X', thumb: 't.jpg', preco: 120 });
   assert.equal((html.match(/Pix/g) || []).length, 1, 'Pix aparece uma vez');
   assert.equal((html.match(/R\$ 108,00/g) || []).length, 1, 'preço do Pix aparece uma vez');

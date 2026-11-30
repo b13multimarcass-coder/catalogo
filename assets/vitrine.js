@@ -4,11 +4,14 @@ import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261129
 import { criarRastreio } from './rastreio.js?v=20261129j';
 import { ESCUDOS, BRASOES } from './escudos.js?v=20261129j';
 import { rodapeHtml } from './rodape.js?v=20261129j';
+// capaImg(p, attrs): capa leve (capas/{id}) que só carrega perto da tela; produto antigo usa o thumb
+import { capaImg, ligarCapas } from './capas.js?v=20261129j';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
 const $ = (s) => document.querySelector(s);
 const api = await abrir();
+ligarCapas((id) => api.capa(id));
 const loja = await api.config();
 let produtos = (await api.produtos()).filter((p) => p.visivel !== false);
 const f = { cat: '', tams: new Set(), times: new Set(), ligas: new Set(), versoes: new Set(), promo: false, q: '', ordem: '', col: null, meuTam: '' };
@@ -133,7 +136,7 @@ function precoCard(p) {
 }
 function card(p) {
   return `<a class="card ${esgotado(p) ? 'esg' : ''}" href="#p/${esc(p.id)}">
-    <div class="ph"><img src="${esc(p.thumb)}" alt="" loading="lazy">${extrasCard(p)}</div>
+    <div class="ph">${capaImg(p, 'alt="" loading="lazy"')}${extrasCard(p)}</div>
     <div class="info"><div class="nome">${esc(p.nome)}</div>${precoCard(p)}${tagDe(p) ? `<div class="tag-l">${tagDe(p)}</div>` : ''}${selosCard(p)}</div></a>`;
 }
 
@@ -277,7 +280,7 @@ function telaInicio() {
   const daCamp = produtos.filter((p) => naCampanha(p) && !esgotado(p));
   const linkCamp = camp ? `#comprar/${camp.tipo}/${encodeURIComponent(camp.valor)}` : '';
   const slideCamp = camp && daCamp.length ? `<a class="slide camp" href="${linkCamp}">
-      <div class="camp-fotos">${daCamp.slice(0, 3).map((p, i) => `<img src="${esc(p.thumb)}" alt="" style="--i:${i}">`).join('')}</div>
+      <div class="camp-fotos">${daCamp.slice(0, 3).map((p, i) => capaImg(p, `alt="" style="--i:${i}"`)).join('')}</div>
       <div class="camp-txt"><small>${camp.tipo === 'liga' ? esc(camp.valor) : 'Campanha'}</small><b>${esc(camp.titulo || (camp.tipo === 'time' ? `Semana ${camp.valor}` : camp.valor))}</b>${camp.texto ? `<p>${esc(camp.texto)}</p>` : ''}
         <div class="camp-acoes"><i>Ver as peças</i>${camp.cupom ? `<span class="camp-cupom">Cupom <b>${esc(camp.cupom)}</b></span>` : ''}</div></div></a>` : '';
   const linkBanner = BANNER && /^#[\w/%.-]*$/.test(BANNER.link || '') ? BANNER.link : '#comprar';
@@ -290,12 +293,12 @@ function telaInicio() {
     ...(slideBanner ? [slideBanner] : []),
     ...(slideCamp ? [slideCamp] : []),
     `<a class="slide marca-s" href="#comprar"><img src="assets/marca/logo-branco.png" alt="${esc(loja.nome)}"><p>${esc(loja.slogan || '')}</p><i>Ver o catálogo</i></a>`,
-    ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${esc(p.id)}"><img src="${esc(p.thumb)}" alt=""><div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
+    ...dest.map((p) => `<a class="slide ${p.fotoIds?.length ? '' : 'sem-foto'}" href="#p/${esc(p.id)}">${capaImg(p)}<div class="txt"><small>${emPromo(p) ? 'Promoção' : 'Destaque'}</small><b>${esc(p.nome)}</b><span>${brl(precoAtual(p))}</span></div></a>`)
   ];
   const capa = (cat) => produtos.find((p) => p.categoria === cat && p.destaque && !esgotado(p)) || produtos.find((p) => p.categoria === cat);
   const promo = produtos.find((p) => emPromo(p) && !esgotado(p));
-  const blocos = catsComProduto().map((c) => `<a class="bloco" href="#comprar/${c.id}"><img src="${esc(capa(c.id).thumb)}" alt=""><b>${c.nome}</b></a>`);
-  if (promo) blocos.push(`<a class="bloco promo" href="#comprar/promo"><img src="${esc(promo.thumb)}" alt=""><b>Promoções</b></a>`);
+  const blocos = catsComProduto().map((c) => `<a class="bloco" href="#comprar/${c.id}">${capaImg(capa(c.id))}<b>${c.nome}</b></a>`);
+  if (promo) blocos.push(`<a class="bloco promo" href="#comprar/promo">${capaImg(promo)}<b>Promoções</b></a>`);
   const novos = produtos.filter((p) => !esgotado(p)).sort((a, b) => b.criadoEm - a.criadoEm).slice(0, 8);
   const altas = produtos.filter((p) => !esgotado(p) && p.destaque && !(slideCamp && naCampanha(p))).slice(0, 8);
   const times = [...new Set(produtos.map((p) => p.time).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -344,7 +347,7 @@ function timesCorpo(todos = dadosTimes(), ligas = LIGAS.filter((l) => todos.some
   const aba = (v, rot, n) => `<button class="lg ${ligaTimes === v ? 'on' : ''}" data-ligat="${esc(v)}">${brasaoDe(v)}${esc(rot)}${n ? `<small>${n}</small>` : ''}</button>`;
   return `<nav class="lg-t" aria-label="Ligas">${aba('top', 'Mais procurados')}${ligas.map((l) => aba(l, l, todos.filter((t) => t.liga === l).length)).join('')}</nav>
     <div class="tm-g">${lista.map((t) => `<a class="tm" href="#comprar/time/${encodeURIComponent(t.time)}">
-      <span class="tm-f"><img src="${esc(t.capa.thumb)}" alt="" loading="lazy">${t.promo ? '<i class="tm-pr">Promo</i>' : ''}</span>
+      <span class="tm-f">${capaImg(t.capa, 'alt="" loading="lazy"')}${t.promo ? '<i class="tm-pr">Promo</i>' : ''}</span>
       <span class="tm-n"><span class="tm-e">${escudoDe(t.time)}</span><b>${esc(t.time)}</b></span><small>${t.n} ${t.n === 1 ? 'peça' : 'peças'} · a partir de <em>${brl(pixPct() ? noPix(t.min) : t.min)}</em>${pixPct() ? ' no Pix' : ''}</small></a>`).join('')}</div>
     ${ligaTimes !== 'top' ? `<a class="btn sec tm-mais" href="#comprar/liga/${encodeURIComponent(ligaTimes)}">Ver todas as camisas ${ligaTimes === 'Seleções' ? 'de seleções' : `da ${esc(ligaTimes)}`}</a>` : ''}`;
 }
@@ -561,7 +564,7 @@ function telaSacola() {
     <div class="itens">${sacola.map((i, k) => {
       const p = porId(i.id);
       const max = estoqueDe(p, i.tam);
-      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}"><img src="${esc(p.thumb)}" alt=""></a><div>
+      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}">${capaImg(p)}</a><div>
         <div class="nm">${esc(p.nome)}</div><div class="sb">Tamanho ${esc(i.tam)}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
         ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
         ${precoHtml(p, precoLinha(i))}
@@ -1025,7 +1028,7 @@ async function abrirProduto(id) {
     <div class="pg-top"><button class="icon-btn" data-voltar aria-label="Voltar">${ico('voltar')}</button><a href="#inicio" aria-label="${esc(loja.nome)}"><img src="assets/marca/simbolo-azul.png" alt="" style="height:30px"></a>
       <div class="dir"><a class="icon-btn pg-sac" href="#sacola" aria-label="Ver carrinho">${ico('carrinho')}<span class="badge-n" id="pgSacN" ${nSacola() ? '' : 'hidden'}>${nSacola()}</span></a><button class="icon-btn coracao ${fav() ? 'on' : ''}" data-fav aria-label="Favoritar" aria-pressed="${fav()}">${ico('coracao')}</button><button class="icon-btn" data-share aria-label="Compartilhar">${ico('share')}</button></div></div>
     <main class="pg-in" id="pgMain">
-      <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar."><img src="${esc(p.thumb)}" alt="${esc(p.nome)}"></div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
+      <div><div class="gal-w"><div class="galeria" id="gal" tabindex="0" role="region" aria-label="Fotos de ${esc(p.nome)}. Use as setas do teclado para passar.">${capaImg(p, `alt="${esc(p.nome)}"`)}</div>${CARTAO && emPromo(p) && !esg ? `<span class="off">-${Math.round((1 - p.promo / p.preco) * 100)}%</span>` : ''}</div><div class="pontos" id="pts"></div>${PAGINA ? '<div class="minis" id="minis"></div>' : ''}</div>
       <div class="pd">
         ${tagDe(p)}
         <h1>${esc(p.nome)}</h1>
@@ -1187,25 +1190,30 @@ async function abrirProduto(id) {
   };
   pg.querySelector('[data-voltar]').onclick = () => (voltarPossivel ? history.back() : (location.hash = '#inicio'));
 
-  // fotos em alta só na página do produto
-  const fotos = await api.fotos(p);
-  if (fotos.length && location.hash === '#p/' + p.id) {
+  // fotos em alta só na página do produto: primeiro a 1ª (a que aparece na tela), depois as outras
+  // (cada documento de foto tem uns 300 KB; antes vinham todas juntas antes de mostrar qualquer uma)
+  const ids = p.fotoIds || [];
+  const aberto = () => location.hash === '#p/' + p.id;
+  const fotoHtml = (ft, i) => `<img src="${esc(ft.full)}" alt="${esc(p.nome)} foto ${i + 1}">`;
+  const [f0] = ids.length ? await api.fotos({ fotoIds: ids.slice(0, 1) }) : [];
+  if (!aberto()) return;
+  if (f0) pg.querySelector('#gal').innerHTML = fotoHtml(f0, 0);
+  const fotos = ids.length > 1 ? [...(f0 ? [f0] : []), ...await api.fotos({ fotoIds: ids.slice(1) })] : [];
+  if (fotos.length > 1 && aberto()) {
     const gal = pg.querySelector('#gal');
-    gal.innerHTML = fotos.map((ft, i) => `<img src="${esc(ft.full)}" alt="${esc(p.nome)} foto ${i + 1}">`).join('');
+    gal.innerHTML = fotos.map(fotoHtml).join('');
     const pts = pg.querySelector('#pts'), minis = pg.querySelector('#minis');
-    if (fotos.length > 1) {
-      pts.innerHTML = fotos.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
-      // miniaturas (página nova): tocar leva à foto
-      if (minis) {
-        minis.innerHTML = fotos.map((ft, i) => `<button class="${i ? '' : 'on'}" data-i="${i}" aria-label="Foto ${i + 1}"><img src="${esc(ft.thumb || ft.full)}" alt=""></button>`).join('');
-        minis.onclick = (e) => { const b = e.target.closest('button'); if (b) gal.scrollTo({ left: +b.dataset.i * gal.clientWidth, behavior: 'smooth' }); };
-      }
-      gal.onscroll = () => {
-        const i = Math.round(gal.scrollLeft / gal.clientWidth);
-        pts.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
-        minis?.querySelectorAll('button').forEach((d, k) => d.classList.toggle('on', k === i));
-      };
+    pts.innerHTML = fotos.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
+    // miniaturas (página nova): tocar leva à foto
+    if (minis) {
+      minis.innerHTML = fotos.map((ft, i) => `<button class="${i ? '' : 'on'}" data-i="${i}" aria-label="Foto ${i + 1}"><img src="${esc(ft.thumb || ft.full)}" alt=""></button>`).join('');
+      minis.onclick = (e) => { const b = e.target.closest('button'); if (b) gal.scrollTo({ left: +b.dataset.i * gal.clientWidth, behavior: 'smooth' }); };
     }
+    gal.onscroll = () => {
+      const i = Math.round(gal.scrollLeft / gal.clientWidth);
+      pts.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
+      minis?.querySelectorAll('button').forEach((d, k) => d.classList.toggle('on', k === i));
+    };
   }
 }
 // depois de pôr na sacola: ir para a sacola ou continuar comprando, com o empurrão do combo e sugestões
@@ -1215,7 +1223,7 @@ function abrirAdicionado(p, i) {
   $('#folha').innerHTML = `
     <div class="folha-h"><span class="add-tit">${ico('check', 20)} Adicionado ao carrinho</span><button class="icon-btn" data-fechar aria-label="Fechar">${ico('fechar')}</button></div>
     <div class="folha-c add-ok">
-      <div class="add-it"><img src="${esc(p.thumb)}" alt=""><div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
+      <div class="add-it">${capaImg(p)}<div><b>${esc(p.nome)}</b><small>Tamanho ${esc(i.tam)}${i.pers ? ` · ${esc(persTxt(i.pers))}` : ''}</small>${precoHtml(p, precoLinha(i))}</div></div>
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
       <a class="btn" href="#finalizar" data-ir>${ico('carrinho', 20)} Finalizar compra · ${brl(conta.total)}</a>
