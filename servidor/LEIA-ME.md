@@ -26,11 +26,14 @@ A InfinitePay não tem ambiente de teste. O teste final é uma compra real de R$
    | Permissão | Para quê |
    |---|---|
    | `shipping-calculate` | cotar o frete no site |
-   | `cart-read`, `cart-write` | montar a etiqueta |
+   | `cart-read`, `cart-write` | montar a etiqueta e tirar do carrinho a etiqueta ainda não paga (Cancelar envio) |
    | `shipping-checkout` | pagar a etiqueta com o saldo da carteira |
    | `shipping-generate` | gerar a etiqueta |
    | `shipping-print` | abrir o PDF para imprimir |
    | `shipping-tracking`, `orders-read` | pegar o código de rastreio |
+   | `shipping-cancel` | cancelar a etiqueta já paga pelo botão **Cancelar envio** do painel |
+
+   **O token atual precisa ser gerado de novo: gere um novo com todas as permissões acima (incluindo `shipping-cancel` e `cart-write`) e troque `MELHOR_ENVIO_TOKEN` no Worker.** Sem elas, o Cancelar envio avisa que o token não tem permissão.
 
    Se essa opção não aparecer, o token sai por um "aplicativo" na Área Dev e eu configuro.
 3. Anotar a validade do token e renovar antes de vencer. Com o token vencido, o site mostra só retirada e entrega na cidade, e o botão de etiqueta avisa o erro.
@@ -104,7 +107,9 @@ Para testar o frete sem mexer na conta real, `MELHOR_ENVIO_URL` = `https://sandb
 
 Sem nota fiscal, a etiqueta vai com **declaração de conteúdo** (o Melhor Envio gera junto). O cliente informa o CPF no checkout porque as transportadoras pedem.
 
-Se algo falhar no meio (sem saldo, token vencido), o painel mostra o motivo. Tocar de novo continua de onde parou, sem pagar duas vezes. Para cancelar uma etiqueta paga e ainda não postada, é pelo site do Melhor Envio (o valor volta para a carteira).
+Se algo falhar no meio (sem saldo, token vencido), o painel mostra o motivo. Tocar de novo continua de onde parou, sem pagar duas vezes.
+
+**Cancelar envio:** no pedido, o botão **Cancelar envio** cancela a etiqueta no Melhor Envio (e o **Cancelar pedido** pergunta se cancela a etiqueta antes). Só funciona se a etiqueta ainda não foi postada e a coleta ainda não foi avisada; se não der, o painel avisa e nada muda. O valor volta para a carteira do Melhor Envio em até 12 h. O dinheiro do cliente não volta sozinho: devolva pela InfinitePay.
 
 ## Como funciona
 1. O cliente digita o CEP. O servidor lê os produtos no Firestore e cota no Melhor Envio. Ele soma a retirada e a entrega na cidade conforme a aba Loja.
