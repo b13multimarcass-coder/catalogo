@@ -1511,7 +1511,7 @@ function telaLoja() {
       if (a === 'salvar') {
         const v = (id) => $('#' + id).value.trim();
         const nova = { nome: v('cNome') || 'B13 Multimarcas', slogan: v('cSlogan'), whatsapp: v('cWhats').replace(/\D/g, ''), instagram: v('cInsta').replace('@', ''), cidade: v('cCidade'),
-          endereco: v('cEndereco').slice(0, 160), horario: v('cHorario').slice(0, 80), cnpj: v('cCnpj').slice(0, 18), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
+          endereco: v('cEndereco').slice(0, 160), horario: v('cHorario').slice(0, 80), razaoSocial: v('cRazao').slice(0, 120), cnpj: v('cCnpj').slice(0, 18), estoqueMinimo: +v('cMin') || 2, diasParado: +v('cParado') || 30,
           cepOrigem: soDigitos(v('cCepOrigem')), retirada: $('#cRetirada').checked, enderecoRetirada: v('cEndRet'), entregaLocal: $('#cLocal').checked,
           valorEntregaLocal: num(v('cValLocal')), cepsLocais: v('cCepsLocais'), freteGratisAcima: num(v('cGratis')), parcelasSemJuros: PARC_SEM_JUROS,
           pixDesconto: Math.min(30, Math.max(0, parseInt(v('cPix')) || 0)), parcelasMax: PARC_MAX,
@@ -1621,6 +1621,7 @@ function telaLoja() {
         <label class="campo"><span>Horário de atendimento</span><input class="in" id="cHorario" maxlength="80" value="${esc(c.horario || '')}" placeholder="Opcional. Ex.: Seg a sáb, 9h às 18h"></label>
         <label class="campo"><span>CNPJ</span><input class="in" id="cCnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="Opcional"></label>
       </div>
+      <label class="campo"><span>Razão social</span><input class="in" id="cRazao" maxlength="120" value="${esc(c.razaoSocial || '')}" placeholder="Opcional. Aparece junto do CNPJ"></label>
       <h2 style="margin-top:28px">Entrega</h2>
       <label class="campo"><span>CEP de onde os pacotes saem</span><input class="in" id="cCepOrigem" inputmode="numeric" value="${esc(c.cepOrigem || '')}" placeholder="Usado no cálculo do Melhor Envio"></label>
       <label class="sw"><span>Retirada na loja<small>Grátis, o cliente busca</small></span><input type="checkbox" id="cRetirada" ${c.retirada ? 'checked' : ''}></label>

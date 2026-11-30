@@ -17,6 +17,7 @@ export function rodapeHtml(loja = {}, base = '') {
   const dados = [
     [String(loja.endereco || '').trim(), 'Endereço'],
     [String(loja.horario || '').trim(), 'Horário'],
+    [String(loja.razaoSocial || '').trim(), 'Razão social'],
     [cnpj, 'CNPJ']
   ].filter(([v]) => v);
   return `<nav class="rod-links" aria-label="Links da loja">${links.join('')}</nav>` +

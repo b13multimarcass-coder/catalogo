@@ -34,9 +34,11 @@ export const LOJA_PADRAO = {
   whatsapp: '5573999999999',
   instagram: 'b13store',
   cidade: '',
-  endereco: '',             // rodapé do site: endereço, horário e CNPJ (vazio = não aparece)
+  // rodapé do site: razão social, endereço, horário e CNPJ (vazio = não aparece; Decreto 7.962/2013)
+  endereco: 'Rua Raimundo Nascimento, 202 - Centauro, Eunápolis - BA, 45821-130',
   horario: '',
-  cnpj: '',
+  razaoSocial: '49.092.467 JOAO VICTOR LIVRAMENTO DA SILVA',
+  cnpj: '49.092.467/0001-06',
   estoqueMinimo: 2,
   diasParado: 30,
   // entrega e pagamento

@@ -234,8 +234,30 @@ test('rodapé em todas as páginas da loja e campos novos no painel', () => {
   assert.match(pol, /assets\/privacidade\.js/);
   for (const id of ['cEndereco', 'cHorario', 'cCnpj']) assert.match(adm, new RegExp(`id="${id}"`));
   assert.match(adm, /endereco: v\('cEndereco'\)/);
-  // os [PREENCHER] da política continuam lá, intactos
-  assert.equal((pol.match(/\[PREENCHER/g) || []).length, 5);
+  // rodada 5: dados da empresa preenchidos, nenhum [PREENCHER] sobrando
+  assert.equal((pol.match(/\[PREENCHER/g) || []).length, 0);
+  assert.doesNotMatch(pol, /class="pendente"/);
+  assert.match(pol, /<b>CNPJ:<\/b> 49\.092\.467\/0001-06/);
+  assert.match(pol, /49\.092\.467 JOAO VICTOR LIVRAMENTO DA SILVA/);
+  assert.match(pol, /Rua Raimundo Nascimento, 202 - Centauro, Eunápolis - BA, CEP 45821-130/);
+  assert.equal((pol.match(/href="mailto:joaovyctor63@gmail\.com"/g) || []).length, 2);
+  assert.match(adm, /id="cRazao"/);
+  assert.match(adm, /razaoSocial: v\('cRazao'\)/);
+});
+test('rodapé: dados da empresa vêm de LOJA_PADRAO (config de produção não tem esses campos)', async () => {
+  const { LOJA_PADRAO } = await import('../assets/config.js');
+  assert.equal(LOJA_PADRAO.cnpj, '49.092.467/0001-06');
+  assert.equal(LOJA_PADRAO.endereco, 'Rua Raimundo Nascimento, 202 - Centauro, Eunápolis - BA, 45821-130');
+  assert.equal(LOJA_PADRAO.razaoSocial, '49.092.467 JOAO VICTOR LIVRAMENTO DA SILVA');
+  assert.equal(LOJA_PADRAO.horario, '', 'horário não é inventado');
+  const prod = { nome: 'B13 Multimarcas', whatsapp: '5573999999999' }; // config de produção sem cnpj/endereço
+  const h = rodapeHtml({ ...LOJA_PADRAO, ...prod });
+  assert.match(h, /<b>CNPJ:<\/b> 49\.092\.467\/0001-06/);
+  assert.match(h, /<b>Razão social:<\/b> 49\.092\.467 JOAO VICTOR LIVRAMENTO DA SILVA/);
+  assert.match(h, /<b>Endereço:<\/b> Rua Raimundo Nascimento, 202/);
+  assert.doesNotMatch(h, /Horário/);
+  // o painel continua mandando: valor salvo substitui o padrão
+  assert.match(rodapeHtml({ ...LOJA_PADRAO, cnpj: '11.111.111/0001-11' }), /11\.111\.111\/0001-11/);
 });
 
 /* ---------- 2. checkout: total fixo no celular e cupom recolhido ---------- */
