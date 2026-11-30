@@ -395,6 +395,28 @@ test('worker: mesmaVar e modelosDe iguais aos do site', async () => {
   assert.match(w, /await baixarEstoque\(env, i\.id, i\.tam, i\.modelo, i\.qtd\)/);
 });
 
+/* ---------- 6. painel: pedidos e recuperação de carrinho ---------- */
+test('ficha do visitante: versão vira texto curto (20) e passa pelo sanitizador; sem versão não ganha campo', () => {
+  const adm2 = ler('assets/admin.js');
+  const trecho = adm2.slice(adm2.indexOf('const txtCurto = '), adm2.indexOf('const limparLead'));
+  const limpar = new Function('soDigitos', `${trecho}; return limparVisitante;`)(data.soDigitos);
+  const r = limpar({ sacola: [{ id: 'c1', nome: 'Chuteira', tam: '40', modelo: 'Society' + 'x'.repeat(40), qtd: 1, preco: 300 }, { id: 'p1', tam: 'M', qtd: 1 }, { id: 'c2', tam: '41', modelo: { mal: 1 }, qtd: 1 }] });
+  assert.equal(r.sacola[0].modelo, ('Society' + 'x'.repeat(40)).slice(0, 20));
+  assert.equal('modelo' in r.sacola[1], false);
+  assert.equal(r.sacola[2].modelo, '', 'objeto no lugar do texto vira vazio');
+});
+test('pedido, lista de pedidos, estoque zerado e recuperação mostram a versão; link #volta leva a versão como 4º campo', () => {
+  const a = ler('assets/admin.js');
+  assert.match(a, /<div class="s">\$\{esc\(rotuloVar\(i\.tam, i\.modelo\)\)\} · /, 'detalhe do pedido');
+  assert.match(a, /\$\{versoesPed\(p\) \? ` · \$\{esc\(versoesPed\(p\)\)\}` : ''\}/, 'lista de pedidos');
+  const versoesPed = new Function(`${a.match(/const versoesPed = [^\n]+/)[0]}; return versoesPed;`)();
+  assert.equal(versoesPed({ itens: [{ tam: '40', modelo: 'Society' }, { tam: 'M' }] }), 'Society 40');
+  assert.equal(versoesPed({ itens: [{ tam: 'M' }] }), '');
+  assert.match(a, /\.map\(\(v\) => \(v\.modelo \? `\$\{v\.modelo\} \$\{v\.tam\}` : v\.tam\)\)/, 'aviso de tamanho zerado com a versão');
+  assert.match(a, /\[i\.id, i\.tam, i\.qtd, \.\.\.\(i\.modelo \? \[i\.modelo\] : \[\]\)\]\.map\(\(x\) => encodeURIComponent\(x\)\)\.join\('~'\)/);
+  assert.match(a, /\(\$\{i\.modelo \? `\$\{i\.modelo\}, ` : ''\}\$\{i\.tam\}\)/, 'linha do cliente para recuperar');
+});
+
 test('cadastro em lote continua sem versão', () => {
   const lote = adm.slice(adm.indexOf('/* ---------- cadastro em lote'), adm.indexOf('/* ---------- editor de produto'));
   assert.doesNotMatch(lote, /modelo/);

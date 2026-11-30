@@ -1,4 +1,4 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe } from './data.js?v=20261129m';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261129m';
 import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261129m';
 import { ORIGENS } from './rastreio.js?v=20261129m';
 import { lerCeps, descreverCeps } from './cep.js?v=20261129m';
@@ -98,7 +98,7 @@ function limparVisitante(v) {
   ['aparelho', 'origem', 'etapa'].forEach((k) => (r[k] = txtCurto(v[k], 20)));
   ['ultimo', 'criadoEm', 'visitas', 'valor', 'sacolaEm', 'checkoutEm', 'comprouEm', 'contatadoEm', 'contatos'].forEach((k) => (r[k] = numOk(v[k])));
   r.whats = soDigitos(txtCurto(v.whats, 20)).slice(0, 13);
-  r.sacola = listaOk(v.sacola, 30).map((i) => ({ id: txtCurto(i.id, 40), nome: txtCurto(i.nome), tam: txtCurto(i.tam, 20), qtd: Math.max(0, Math.floor(numOk(i.qtd))), preco: numOk(i.preco), ...(i.pers ? { pers: txtCurto(i.pers) } : {}) }));
+  r.sacola = listaOk(v.sacola, 30).map((i) => ({ id: txtCurto(i.id, 40), nome: txtCurto(i.nome), tam: txtCurto(i.tam, 20), ...(i.modelo ? { modelo: txtCurto(i.modelo, 20) } : {}), qtd: Math.max(0, Math.floor(numOk(i.qtd))), preco: numOk(i.preco), ...(i.pers ? { pers: txtCurto(i.pers) } : {}) }));
   r.vistos = listaOk(v.vistos, 15).map((x) => ({ id: txtCurto(x.id, 40), n: Math.max(0, Math.floor(numOk(x.n))), t: numOk(x.t) }));
   return r;
 }
@@ -292,7 +292,7 @@ function blocoDesempenho() {
       const porDia = r.v30 / 30;
       const dias = porDia ? r.est / porDia : Infinity;
       const procura = r.views >= 8 || r.sac > 0 || r.wh >= 2;
-      const zerados = r.p.variacoes.filter((v) => v.qtd <= 0).map((v) => v.tam);
+      const zerados = r.p.variacoes.filter((v) => v.qtd <= 0).map((v) => (v.modelo ? `${v.modelo} ${v.tam}` : v.tam));
       return { ...r, dias, procura, zerados };
     }).filter((r) => (r.est === 0 && (r.v30 > 0 || r.procura)) || (r.v30 > 0 && (r.dias <= 21 || r.est <= min)) || (r.est > 0 && r.est <= min && r.procura))
       .sort((a, b) => a.dias - b.dias || b.v30 - a.v30).slice(0, 8)
@@ -364,7 +364,7 @@ function linhaCliente(r) {
   const capa = imgProd(prodsIds[0]);
   const nomeProd = (id, nome) => (S.produtos.find((x) => x.id === id)?.nome || nome || 'Produto').replace(/^(Camisa|Chuteira|Tênis) /, '');
   const desc = r.itens
-    ? r.itens.slice(0, 2).map((i) => `${nomeProd(i.id, i.nome)} (${i.tam})`).join(', ') + (r.itens.length > 2 ? ` e mais ${r.itens.length - 2}` : '')
+    ? r.itens.slice(0, 2).map((i) => `${nomeProd(i.id, i.nome)} (${i.modelo ? `${i.modelo}, ` : ''}${i.tam})`).join(', ') + (r.itens.length > 2 ? ` e mais ${r.itens.length - 2}` : '')
     : r.vistos.slice(0, 2).map((v) => `${nomeProd(v.id)}${v.n > 1 ? ` (${v.n}x)` : ''}`).join(', ') + (r.vistos.length > 2 ? ` e mais ${r.vistos.length - 2}` : '');
   const [et, cls] = ETAPA[r.etapa] || ['', ''];
   return `<button class="linha" data-acao="recuperar" data-v="${r.tipo}:${esc(r.id)}">${capa}<div class="m"><div class="t">${esc(r.nome || 'Sem nome')} <span class="muted" style="font-weight:400;font-size:13px">${esc(fmtTel(r.whats || ''))}</span></div><div class="s">${esc(desc)}</div><div style="margin-top:4px">${et ? `<span class="badge ${cls}">${et}</span>` : ''}${r.contatadoEm ? `<span class="badge k">Chamado ${quando(r.contatadoEm)}</span>` : ''}</div></div><div class="v">${r.valor ? brl(r.valor) : ''}<small>${quando(r.quando)}</small></div></button>`;
@@ -458,12 +458,12 @@ function abrirRecuperar(chave) {
   const nomeP = (pid, nome) => S.produtos.find((x) => x.id === pid)?.nome || nome || 'a peça';
   const itens = r.itens || [];
   const topVisto = r.vistos?.slice().sort((a, b) => b.n - a.n)[0];
-  // link que remonta a sacola no aparelho do cliente (e já aplica o cupom)
+  // link que remonta a sacola no aparelho do cliente (e já aplica o cupom): id~tam~qtd e, com versão, ~versão
   const linkVolta = (cod) => itens.length
-    ? catalogo + '#volta/' + itens.map((i) => [i.id, i.tam, i.qtd].map((x) => encodeURIComponent(x)).join('~')).join(',') + (cod ? '/' + cod : '')
+    ? catalogo + '#volta/' + itens.map((i) => [i.id, i.tam, i.qtd, ...(i.modelo ? [i.modelo] : [])].map((x) => encodeURIComponent(x)).join('~')).join(',') + (cod ? '/' + cod : '')
     : topVisto ? linkProduto(topVisto.id) : catalogo;
   const oQue = () => itens.length
-    ? (itens.length === 1 ? `a *${nomeP(itens[0].id, itens[0].nome)}* (${itens[0].tam})` : `${itens.reduce((t, i) => t + i.qtd, 0)} peças`)
+    ? (itens.length === 1 ? `a *${nomeP(itens[0].id, itens[0].nome)}* (${itens[0].modelo ? `${itens[0].modelo}, ` : ''}${itens[0].tam})` : `${itens.reduce((t, i) => t + i.qtd, 0)} peças`)
     : topVisto ? `a *${nomeP(topVisto.id)}*` : 'umas peças';
   const montar = () => {
     const k = ativos.find((x) => x.codigo === st.cupom);
@@ -482,7 +482,7 @@ function abrirRecuperar(chave) {
       <div class="folha-h">Chamar ${esc(primeiro || 'cliente')}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
       <div class="folha-c">
         <div class="muted" style="font-size:14px">${esc(fmtTel(r.whats))} · ${(ETAPA[r.etapa] || [''])[0]} ${quando(r.quando)}${r.valor ? ` · ${brl(r.valor)}` : ''}${r.contatos ? ` · já chamado ${Number(r.contatos) || 0}x` : ''}</div>
-        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0">${imgProd(i.id, 'alt="" style="width:40px;height:40px"')}<div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
+        ${itens.length ? `<div style="margin-top:8px">${itens.map((i) => `<div class="linha" style="padding:6px 0">${imgProd(i.id, 'alt="" style="width:40px;height:40px"')}<div class="m"><div class="t" style="font-size:14px">${esc(nomeP(i.id, i.nome))}</div><div class="s" style="font-size:13px">${Number(i.qtd) || 0}x · ${i.modelo ? `${esc(i.modelo)} · ` : ''}${esc(i.tam)}${i.pers ? ` · ${esc(i.pers)}` : ''}</div></div></div>`).join('')}</div>` : ''}
         <div class="seg" style="margin-top:14px">${[['lembrete', 'Lembrete'], ['cupom', 'Com cupom'], ['urgencia', 'Últimas peças']].map(([k, n]) => `<button class="${st.modelo === k ? 'on' : ''}" data-modelo="${k}">${n}</button>`).join('')}</div>
         ${st.modelo === 'cupom' ? (ativos.length
           ? `<label class="campo"><span>Cupom</span><select class="in" id="rCupom">${ativos.map((k) => `<option value="${esc(k.codigo)}" ${st.cupom === k.codigo ? 'selected' : ''}>${esc(k.codigo)} · ${Number(k.pct) || 0}%</option>`).join('')}</select></label>`
@@ -539,6 +539,8 @@ const CLASSE_ST = { aguardando: 'a', pago: 'k', pago_sem_estoque: 'r', pago_meio
 const badgeSt = (st) => `<span class="badge ${CLASSE_ST[st] || ''}">${esc(STATUS_PEDIDO[st] || st)}</span>`;
 const fmtTel = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : t; };
 const pecasDe = (p) => p.itens.reduce((t, i) => t + i.qtd, 0);
+// versões das chuteiras do pedido, ex.: "Society 40, Futsal 39" (pedido sem versão: vazio)
+const versoesPed = (p) => p.itens.filter((i) => i.modelo).map((i) => `${i.modelo} ${i.tam}`).join(', ');
 const metodoTxt = (pg) => (pg?.metodo === 'pix' ? 'Pix' : pg?.metodo === 'credit_card' ? `Cartão${pg.parcelas > 1 ? ` em ${pg.parcelas}x` : ''}` : '');
 
 function aEnviarResumo() {
@@ -558,7 +560,7 @@ function telaPedidos() {
     <div class="kpis"><div class="kpi"><span>Pagos em 30 dias</span><b>${pagos30.length}</b><small>${brl(pagos30.reduce((t, p) => t + p.total, 0))} com frete</small></div><div class="kpi"><span>A enviar</span><b>${S.pedidos.filter(aEnviarSt).length}</b><small>${S.pedidos.filter((p) => p.status === 'aguardando').length} aguardando pagamento</small></div></div>
     <div class="chips" style="padding-top:4px">${FILTROS_PED.map(([v, n]) => `<button class="chip ${S.filtroPed === v ? 'on' : ''}" data-acao="filtroPed" data-v="${v}">${n}</button>`).join('')}</div>
     <div class="lista2" style="padding:0 16px 24px">${l.length ? l.map((p) => {
-      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}">${imgProd(p.itens[0]?.id)}<div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
+      return `<button class="linha" data-acao="pedido" data-v="${esc(p.id)}">${imgProd(p.itens[0]?.id)}<div class="m"><div class="t">${esc(p.cliente.nome)}</div><div class="s">${pecasDe(p)} ${pecasDe(p) === 1 ? 'peça' : 'peças'}${versoesPed(p) ? ` · ${esc(versoesPed(p))}` : ''} · ${esc(p.frete?.nome || '')} · ${quando(p.criadoEm)}</div><div style="margin-top:4px">${badgeSt(p.status)}${p.envioCancelado ? '<span class="badge r">Envio cancelado</span>' : ''}</div></div><div class="v">${brl(p.total)}<small>${esc(p.id)}</small></div></button>`;
     }).join('') : '<p class="muted" style="padding:30px 0;text-align:center">Nenhum pedido aqui.</p>'}</div>`;
 }
 
@@ -605,7 +607,7 @@ function abrirPedido(id) {
         ${e ? `<div style="white-space:pre-line;margin-top:4px">${esc(endTxt)}</div><button class="btn sec mini" data-x="copiarEnd" style="margin-top:10px">${ico('copiar', 18)} Copiar endereço</button>` : `<div class="muted">${retirada ? 'O cliente vai retirar na loja' : ''}</div>`}
         ${p.rastreio ? `<div style="margin-top:10px">Rastreio: <b>${esc(p.rastreio)}</b></div>` : ''}</div>
       <div class="ped-b"><span>Itens</span>
-        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0">${capaImg(x)}<div class="m"><div class="t">${esc(i.nome)}</div><div class="s">Tamanho ${esc(i.tam)} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
+        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0">${capaImg(x)}<div class="m"><div class="t">${esc(i.nome)}</div><div class="s">${esc(rotuloVar(i.tam, i.modelo))} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
         ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${Number(p.cupom.pct) || 0}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
         ${p.descontoPix ? `<div class="ped-l" style="color:var(--ok)"><span>Desconto no Pix</span><span>− ${brl(p.descontoPix)}</span></div>` : ''}
         <div class="ped-l"><span>Frete</span><span>${p.frete?.preco ? brl(p.frete.preco) : 'Grátis'}</span></div>
