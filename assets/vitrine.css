@@ -268,9 +268,9 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 
 /* ordenar */
 .chip.ordem { position: relative; gap: 6px; padding-right: 10px; }
-/* rodada 6: o texto à mostra é o <span>; o <select> fica transparente por cima do chip todo e desce 6 px
-   (alvo de 44 px de altura sem mudar o visual; a nav .chips tem 16 px de folga embaixo) */
-.chip.ordem select { appearance: none; -webkit-appearance: none; position: absolute; left: 0; right: 0; top: 0; bottom: -6px; width: 100%; opacity: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+/* rodada 6: o texto à mostra é o <span>; o <select> fica transparente por cima do chip todo (borda incluída) e
+   desce mais 7 px (alvo de 44 px de altura sem mudar o visual; a nav .chips tem 16 px de folga embaixo) */
+.chip.ordem select { appearance: none; -webkit-appearance: none; position: absolute; left: -1px; right: -1px; top: -1px; bottom: -8px; width: 100%; opacity: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .chip.ordem select:focus-visible { outline: none; }
 .chip.ordem:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .chip.ordem.on select option { color: var(--tx); }
@@ -555,6 +555,8 @@ body.r-pagina .pers-c { margin-top: 12px; }
 .card .preco { margin-top: 4px; }
 .card .preco .vpix { font-size: 17px; font-weight: 700; }
 .card .parc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* rodada 6: com Pix ligado, a linha de parcelas (sem quebra) alargava a coluna e a grade passava de 360 px */
+.grid > .card, .trilho > .card, .rel > .card { min-width: 0; }
 .card .tag-l { margin-top: 4px; line-height: 1.2; }
 .card .tag-l .tag { font-size: 12.5px; }
 .pix-off { font-weight: 700; color: #17803f; }
