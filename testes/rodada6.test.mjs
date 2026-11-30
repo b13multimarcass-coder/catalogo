@@ -183,7 +183,18 @@ test('foto do item do carrinho com aria-label do nome do produto (escapado)', ()
 });
 
 /* ---------- 12. alvos de toque ---------- */
-test('sacola: botões − / + (38x36 no visual) com área de toque de 44 px ou mais por pseudo-elemento', () => {
+test('frete: Worker sem resposta mostra frase em português, nunca "Failed to fetch"; erro do servidor passa como veio', () => {
+  const { msgErroFrete, ERRO_FRETE } = data;
+  assert.equal(ERRO_FRETE, 'Não conseguimos calcular o frete agora. Tente de novo ou fale com a loja no WhatsApp.');
+  for (const e of [new TypeError('Failed to fetch'), new TypeError('Load failed'), new Error('NetworkError when attempting to fetch resource.'), new Error(''), null])
+    assert.equal(msgErroFrete(e), ERRO_FRETE, String(e?.message));
+  assert.equal(msgErroFrete(new Error('CEP não encontrado.')), 'CEP não encontrado.');
+  const fn = vit.slice(vit.indexOf('async function cotarFrete('), vit.indexOf('async function pagarAgora('));
+  assert.match(fn, /ck\.erro = msgErroFrete\(e\)/);
+  assert.doesNotMatch(fn, /ck\.erro = e\.message/);
+  assert.match(fn, /filter\(\(o\) => o\.tipo !== 'transportadora'\)/, 'retirada e entrega local continuam');
+});
+test('sacola: botões − / +(38x36 no visual) com área de toque de 44 px ou mais por pseudo-elemento', () => {
   assert.match(css, /\.qtd button \{ width: 38px; height: 36px;[^}]*position: relative;/, 'visual igual');
   const m = css.match(/\.qtd button::after \{ content: ''; position: absolute; inset: -(\d+)px; \}/);
   assert.ok(m, 'camada invisível no botão');

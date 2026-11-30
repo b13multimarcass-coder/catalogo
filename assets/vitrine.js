@@ -1,4 +1,4 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis } from './data.js?v=20261130a';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis, msgErroFrete } from './data.js?v=20261130a';
 import { prepararTurnstile } from './turnstile.js?v=20261130a';
 import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261130a';
 import { criarRastreio } from './rastreio.js?v=20261130a';
@@ -844,7 +844,13 @@ async function cotarFrete() {
     if (ck.freteCep !== cep) ck.verMaisFrete = false; // CEP novo: lista curta de novo
     if (!freteEscolhido() || ck.freteCep !== cep) ck.freteId = freteInicial(r.opcoes);
     ck.freteCep = cep;
-  } catch (e) { cacheFrete.delete(chave); ck.erro = e.message; ck.opcoes = null; }
+  } catch (e) {
+    cacheFrete.delete(chave); ck.erro = msgErroFrete(e);
+    // retirada e entrega local que já estavam na tela para este CEP continuam (não dependem do Worker)
+    const locais = ck.freteCep === cep ? (ck.opcoes || []).filter((o) => o.tipo !== 'transportadora') : [];
+    ck.opcoes = locais.length ? locais : null;
+    if (locais.length && !freteEscolhido()) ck.freteId = freteInicial(locais);
+  }
   ck.carregando = false; salvarCk(); render();
 }
 async function pagarAgora(b) {

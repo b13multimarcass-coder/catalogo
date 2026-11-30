@@ -370,6 +370,15 @@ export function freteInicial(opcoes) {
   const transp = l.filter((o) => o.tipo === 'transportadora').sort((a, b) => (Number(a.preco) || 0) - (Number(b.preco) || 0));
   return (transp[0] || l.find((o) => o.tipo === 'retirada') || l[0]).id;
 }
+// Erro da cotação de frete na tela. Sem resposta do Worker (sem internet, Worker fora do ar) o navegador
+// solta "Failed to fetch" / "Load failed" / "NetworkError" em inglês: troca por uma frase em português.
+// Mensagem do próprio servidor (já em português, ex.: CEP não encontrado) passa como veio.
+export const ERRO_FRETE = 'Não conseguimos calcular o frete agora. Tente de novo ou fale com a loja no WhatsApp.';
+export function msgErroFrete(e) {
+  const m = String(e?.message || '').trim();
+  if (!m || e?.name === 'TypeError' || /failed to fetch|load failed|networkerror|network request failed|fetch/i.test(m)) return ERRO_FRETE;
+  return m;
+}
 // Nome da opção de frete na tela. Transportadora: "Empresa · serviço", sem o ponto que o Melhor Envio põe no
 // começo de alguns serviços (".Package" → "Jadlog · Package"). Não inventa serviço: só limpa o que veio.
 export function nomeFrete(o) {
