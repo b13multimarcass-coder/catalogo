@@ -614,7 +614,7 @@ function telaSacola() {
     <div class="itens">${sacola.map((i, k) => {
       const p = porId(i.id);
       const max = estoqueDe(p, i.tam, i.modelo);
-      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}">${capaImg(p)}</a><div>
+      return `<div class="item"><a class="ph" href="#p/${esc(p.id)}" aria-label="${esc(p.nome)}">${capaImg(p)}</a><div>
         <div class="nm">${esc(p.nome)}</div><div class="sb">${esc(rotuloVar(i.tam, i.modelo))}${i.pers ? ` · <b>${esc(persTxt(i.pers))}</b>` : ''}${max < i.qtd ? ' · <span style="color:var(--promo)">sem estoque suficiente</span>' : ''}</div>
         ${gratis[k] ? `<span class="gratis-combo">${ico('presente', 14)} ${gratis[k] === i.qtd ? 'Sai de graça no combo' : `${gratis[k]} sai de graça no combo`}</span>` : ''}
         ${precoHtml(p, precoLinha(i))}

@@ -512,7 +512,7 @@ body.r-pagina .pers-c { margin-top: 12px; }
 /* LGPD: aviso curto no checkout e link da política no rodapé */
 .aviso-lgpd { font-size: 13px; color: var(--tx2); margin: -4px 0 14px; line-height: 1.45; }
 .aviso-lgpd a, .rodape-site a { color: var(--tx); text-decoration: underline; }
-.rodape-site { text-align: center; font-size: 13px; color: var(--tx2); padding: 28px 16px 8px; }
+.rodape-site { text-align: center; font-size: 13px; color: #5c5c5e; padding: 28px 16px 8px; }
 /* galeria do produto: dá para focar e passar as fotos com as setas do teclado */
 .galeria:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 
