@@ -300,6 +300,101 @@ test('o que vai para o servidor leva a versão (demonstração: pedido e baixa n
   assert.match(ler('assets/rastreio.js'), /\.\.\.\(i\.modelo \? \{ modelo: String\(i\.modelo\)\.slice\(0, 20\) \} : \{\}\)/, 'ficha do visitante guarda a versão (texto curto)');
 });
 
+/* ---------- 5. Worker (Firestore, InfinitePay e Melhor Envio FALSOS: nada sai do computador) ---------- */
+const { comBanco, chamar, pedido: pedidoBase } = await import('./apoio.mjs');
+const prodChuteira = () => structuredClone({ ...chuteira, vendidos: 0 });
+const corpo = (itens, x = {}) => ({ itens, cep: '45830432', freteId: 'retirada', metodo: 'cartao', cliente: { nome: 'Fulano', telefone: '73999999999' }, ...x });
+const semear = (db) => { db.por('config/loja', { retirada: true }); db.por('produtos/c1', prodChuteira()); db.por('produtos/p1', { ...camisa, vendidos: 0 }); db.por('priv/c1', { custo: 120 }); };
+
+test('worker: pagar chuteira com versão grava a versão no pedido e no link; pagamento baixa só a versão certa', () => comBanco(async (db) => {
+  semear(db);
+  const r = await chamar('/pagar', corpo([{ id: 'c1', tam: '40', modelo: 'Society', qtd: 2 }]));
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  const ped = db.ler(`pedidos/${d.pedido}`);
+  assert.equal(ped.itens[0].modelo, 'Society');
+  assert.equal(ped.itens[0].tam, '40');
+  assert.match(db.links[0].corpo.items[0].description, /^Chuteira Pro Touch \(Society, 40\)/, 'descrição da InfinitePay com a versão');
+  const c = await (await chamar('/confirmar', { pedido: d.pedido, transaction_nsu: 't1', slug: 's1' })).json();
+  assert.equal(c.status, 'pago');
+  assert.equal(c.itens[0].modelo, 'Society', 'o cliente vê a versão no pedido pago');
+  const p = db.ler('produtos/c1');
+  assert.equal(estoqueDe(p, '40', 'Society'), 3);
+  assert.equal(estoqueDe(p, '40', 'Futsal'), 2, 'a outra versão do mesmo tamanho não mexe');
+  assert.equal(p.vendidos, 2);
+  const movs = [...db.docs.keys()].filter((k) => k.startsWith('movimentos/')).map((k) => db.ler(k));
+  assert.equal(movs.length, 1);
+  assert.deepEqual([movs[0].tam, movs[0].modelo, movs[0].tipo, movs[0].qtd, movs[0].custo], ['40', 'Society', 'venda', 2, 120]);
+}));
+test('worker: sem versão num produto que exige, ou com versão que não existe: recusa e não cria pedido', () => comBanco(async (db) => {
+  semear(db);
+  for (const [item, frase] of [[{ id: 'c1', tam: '40', qtd: 1 }, /Escolha a versão de Chuteira Pro Touch/], [{ id: 'c1', tam: '40', modelo: 'Campo', qtd: 1 }, /versão Campo de Chuteira Pro Touch não existe/], [{ id: 'c1', tam: '40', modelo: '', qtd: 1 }, /Escolha a versão/]]) {
+    const r = await chamar('/pagar', corpo([item]));
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).erro, frase);
+  }
+  // /frete também confere
+  const f = await chamar('/frete', { cep: '45830432', itens: [{ id: 'c1', tam: '40', qtd: 1 }] });
+  assert.equal(f.status, 400);
+  assert.equal([...db.docs.keys()].filter((k) => k.startsWith('pedidos/')).length, 0);
+}));
+test('worker: estoque somado por versão + tamanho (Futsal não soma com Society)', () => comBanco(async (db) => {
+  semear(db);
+  const r = await chamar('/pagar', corpo([{ id: 'c1', tam: '40', modelo: 'Futsal', qtd: 1 }, { id: 'c1', tam: '40', modelo: 'Futsal', qtd: 2 }]));
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).erro, /Chuteira Pro Touch \(Futsal, 40\) tem só 2 em estoque/);
+  const ok = await chamar('/pagar', corpo([{ id: 'c1', tam: '40', modelo: 'Futsal', qtd: 2 }, { id: 'c1', tam: '40', modelo: 'Society', qtd: 5 }]));
+  assert.equal(ok.status, 200, 'cada versão tem o seu estoque');
+}));
+test('worker: produto antigo sem versão igual a hoje (pedido sem modelo; versão preenchida é recusada)', () => comBanco(async (db) => {
+  semear(db);
+  const r = await chamar('/pagar', corpo([{ id: 'p1', tam: 'M', qtd: 1 }]));
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  const ped = db.ler(`pedidos/${d.pedido}`);
+  assert.equal('modelo' in ped.itens[0], false);
+  assert.match(db.links[0].corpo.items[0].description, /^Camisa X \(M\)$/);
+  await chamar('/confirmar', { pedido: d.pedido, transaction_nsu: 't', slug: 's' });
+  assert.equal(estoqueDe(db.ler('produtos/p1'), 'M'), 2);
+  const mov = [...db.docs.keys()].filter((k) => k.startsWith('movimentos/')).map((k) => db.ler(k))[0];
+  assert.equal('modelo' in mov, false);
+  const rec = await chamar('/pagar', corpo([{ id: 'p1', tam: 'M', modelo: 'Society', qtd: 1 }]));
+  assert.equal(rec.status, 400);
+  assert.match((await rec.json()).erro, /não tem mais versões/);
+}));
+test('worker: cotação no Melhor Envio com id por versão e etiqueta com a versão no nome do produto', () => comBanco(async (db) => {
+  semear(db);
+  db.por('config/loja', { retirada: true, cepOrigem: '45830000' });
+  db.meResposta = (caminho) => {
+    if (caminho === '/shipment/calculate') return Response.json([{ id: 1, name: 'PAC', custom_price: 20, custom_delivery_time: 5, company: { name: 'Correios' }, packages: [{ dimensions: { height: 10, width: 20, length: 30 }, weight: 1 }] }]);
+    if (caminho === '/cart') return Response.json({ id: 'cart1' });
+    if (caminho === '/shipment/checkout') return Response.json({ purchase: { total: 20, protocol: 'P' } });
+    if (caminho === '/shipment/generate') return Response.json({});
+    if (caminho === '/shipment/print') return Response.json({ url: 'https://melhorenvio.com.br/x.pdf' });
+    return Response.json({ tracking: 'AA123' });
+  };
+  const ME = { env: { MELHOR_ENVIO_TOKEN: 'me', FIREBASE_API_KEY: 'k' } };
+  const f = await chamar('/frete', { cep: '45830432', itens: [{ id: 'c1', tam: '40', modelo: 'Society', qtd: 1 }, { id: 'p1', tam: 'M', qtd: 1 }] }, ME);
+  assert.equal(f.status, 200);
+  assert.deepEqual(db.me[0].corpo.products.map((x) => x.id), ['c1-Society-40', 'p1-M']);
+  // etiqueta de um pedido pago com a chuteira Society
+  db.por('admins/uid-loja', { ok: true });
+  db.por('interno/remetente', { nome: 'B13', documento: '12345678909', rua: 'Rua A', numero: '1', cidade: 'Eunápolis', uf: 'BA', cep: '45830000' });
+  db.por('pedidos/E', { ...pedidoBase('E'), status: 'pago', itens: [{ id: 'c1', nome: 'Chuteira Pro Touch', tam: '40', modelo: 'Society', qtd: 1, preco: 300 }], frete: { id: 'me-1', tipo: 'transportadora', servicoId: 1, nome: 'PAC', empresa: 'Correios', preco: 20 }, endereco: { cep: '45830432', rua: 'Rua B', numero: '2', bairro: 'Centro', cidade: 'Eunápolis', uf: 'BA' } });
+  const r = await chamar('/etiqueta', { pedido: 'E' }, { ...ME, headers: { Authorization: 'Bearer tk-admin' } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const cart = db.me.find((x) => x.caminho === '/cart');
+  assert.equal(cart.corpo.products[0].name, 'Chuteira Pro Touch (Society, 40)');
+  assert.equal(db.me.filter((x) => x.caminho === '/shipment/calculate').at(-1).corpo.products[0].id, 'c1-Society-40');
+}));
+test('worker: mesmaVar e modelosDe iguais aos do site', async () => {
+  const w = ler('servidor/worker.js');
+  const fonte = (s, nome) => s.match(new RegExp(`(?:export )?const ${nome} = [^\\n]+`))[0].replace(/^export /, '');
+  for (const nome of ['mesmaVar', 'modelosDe']) assert.equal(fonte(w, nome), fonte(ler('assets/data.js'), nome), nome);
+  assert.match(w, /async function baixarEstoque\(env, produtoId, tam, modelo, qtd\)/);
+  assert.match(w, /await baixarEstoque\(env, i\.id, i\.tam, i\.modelo, i\.qtd\)/);
+});
+
 test('cadastro em lote continua sem versão', () => {
   const lote = adm.slice(adm.indexOf('/* ---------- cadastro em lote'), adm.indexOf('/* ---------- editor de produto'));
   assert.doesNotMatch(lote, /modelo/);

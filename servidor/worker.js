@@ -235,23 +235,37 @@ function calcularPedido(cfg, linhas, cupom, metodo) {
   return { itens, pecas, grupos, combo: { categorias: cats, pecas: nCombo }, bruto, pct, regra, faixa, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
 }
 
+// Versão da chuteira (Futsal, Society, Campo). MESMA regra de assets/data.js (mesmaVar e modelosDe): mude nos dois.
+// Produto com modelos (lista não vazia): cada variação tem modelo e o cliente escolhe a versão. Sem modelos: como sempre.
+const mesmaVar = (v, tam, modelo) => !!v && v.tam === tam && (v.modelo || '') === (modelo || '');
+const modelosDe = (p) => [...new Set((Array.isArray(p?.modelos) ? p.modelos : []).map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean))];
+// "Nome (Society, 40)" ou, sem versão, "Nome (40)"
+const nomeVar = (nome, tam, modelo) => `${nome} (${modelo ? `${modelo}, ` : ''}${tam})`;
+
 // Lê a sacola com os preços e o estoque de verdade (nunca confia no que o navegador mandou)
 async function lerSacola(env, itens, cfg) {
   const pers = { ativo: false, preco: 30, maxNome: 12, ...(cfg.pers || {}) };
   if (!Array.isArray(itens) || !itens.length || itens.length > 30) throw falha('Sacola vazia ou grande demais');
   const linhas = [];
-  const somado = {}; // mesma peça e tamanho em mais de uma linha (ex.: com e sem personalização) soma
+  const somado = {}; // mesma peça, versão e tamanho em mais de uma linha (ex.: com e sem personalização) soma
   for (const i of itens) {
     const qtd = Math.floor(Number(i.qtd));
     if (!(qtd >= 1 && qtd <= 20)) throw falha('Quantidade inválida');
     const p = await fsGet(env, `produtos/${encodeURIComponent(String(i.id))}`);
     if (!p || p.data.visivel === false) throw falha('Um produto da sacola não está mais disponível');
-    const v = (p.data.variacoes || []).find((x) => x.tam === i.tam);
+    // versão: obrigatória (e da lista do produto) quando o produto tem versões. Produto sem versão RECUSA
+    // versão preenchida: a peça escolhida (ex.: Society 40) pode não ser a que ficou no cadastro.
+    const modelos = modelosDe(p.data);
+    const modelo = typeof i.modelo === 'string' ? i.modelo.trim() : '';
+    if (modelos.length && !modelo) throw falha(`Escolha a versão de ${p.data.nome}`);
+    if (modelos.length && !modelos.includes(modelo)) throw falha(`A versão ${modelo.slice(0, 20)} de ${p.data.nome} não existe mais. Escolha de novo.`);
+    if (!modelos.length && modelo) throw falha(`${p.data.nome} não tem mais versões. Tire da sacola e escolha de novo.`);
+    const v = (p.data.variacoes || []).find((x) => mesmaVar(x, i.tam, modelo));
     const estoque = p.data.esgotadoManual ? 0 : Number(v?.qtd) || 0;
-    const chave = `${p.id}|${i.tam}`;
+    const chave = `${p.id}|${modelo}|${i.tam}`;
     somado[chave] = (somado[chave] || 0) + qtd;
-    if (estoque < somado[chave]) throw falha(`${p.data.nome} (${i.tam}) tem só ${Math.max(0, estoque)} em estoque`);
-    const l = { id: p.id, nome: p.data.nome, categoria: p.data.categoria, tam: i.tam, qtd, preco: precoAtual(p.data) };
+    if (estoque < somado[chave]) throw falha(`${nomeVar(p.data.nome, i.tam, modelo)} tem só ${Math.max(0, estoque)} em estoque`);
+    const l = { id: p.id, nome: p.data.nome, categoria: p.data.categoria, tam: i.tam, ...(modelo ? { modelo } : {}), qtd, preco: precoAtual(p.data) };
     if (i.pers) {
       if (!ligado(pers) || p.data.categoria !== 'camisa') throw falha('A personalização não está disponível agora');
       const nome = String(i.pers.nome || '').toUpperCase().replace(/[^A-ZÀ-Ú .'-]/g, '').trim().slice(0, Number(pers.maxNome) || 12);
@@ -274,7 +288,7 @@ function produtosME(cfg, linhas) {
   const emb = { ...EMBALAGENS, ...(cfg.embalagens || {}) };
   return linhas.map((l) => {
     const e = emb[l.categoria] || emb.camisa;
-    return { id: `${l.id}-${l.tam}`, width: e.largura, height: e.altura, length: e.comprimento, weight: e.peso, insurance_value: Math.round(l.preco * 100) / 100, quantity: l.qtd };
+    return { id: l.modelo ? `${l.id}-${l.modelo}-${l.tam}` : `${l.id}-${l.tam}`, width: e.largura, height: e.altura, length: e.comprimento, weight: e.peso, insurance_value: Math.round(l.preco * 100) / 100, quantity: l.qtd };
   });
 }
 
@@ -366,7 +380,7 @@ async function pagar(env, b, workerUrl) {
   }
   const pedido = {
     id, criadoEm: Date.now(), status: 'aguardando',
-    itens: conta.itens.map(({ id, nome, tam, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
+    itens: conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
     subtotal: conta.bruto, metodo,
     ...(conta.regra ? { regra: conta.regra, desconto: conta.desconto } : {}), ...(conta.cupom ? { cupom: conta.cupom } : {}),
     ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}),
@@ -417,7 +431,7 @@ async function pagar(env, b, workerUrl) {
   await fsSet(env, `pedidos/${id}`, { linkPagamento: resp.url }, { campos: ['linkPagamento'] });
   return { pedido: id, url: resp.url };
 }
-const descItem = (l) => `${l.nome} (${l.tam})${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`;
+const descItem = (l) => `${nomeVar(l.nome, l.tam, l.modelo)}${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`;
 // só aceita comprovante hospedado pela própria InfinitePay
 function reciboSeguro(u) {
   try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)infinitepay\.(io|com\.br)$/.test(x.hostname) ? x.href : ''; } catch { return ''; }
@@ -479,13 +493,13 @@ async function verificar(env, id, transacao, slug, recibo) {
   // Nunca fica negativo: o que faltar marca o pedido como "pago_sem_estoque" para a loja resolver.
   const faltas = [];
   for (const i of pago.itens || p.itens) {
-    const baixado = await baixarEstoque(env, i.id, i.tam, i.qtd);
-    if (baixado === null) faltas.push(`${i.nome} (${i.tam}): não deu para conferir o estoque, confira à mão`);
-    else if (baixado < i.qtd) faltas.push(`${i.nome} (${i.tam}): faltou ${i.qtd - baixado} de ${i.qtd}`);
+    const baixado = await baixarEstoque(env, i.id, i.tam, i.modelo, i.qtd);
+    if (baixado === null) faltas.push(`${nomeVar(i.nome, i.tam, i.modelo)}: não deu para conferir o estoque, confira à mão`);
+    else if (baixado < i.qtd) faltas.push(`${nomeVar(i.nome, i.tam, i.modelo)}: faltou ${i.qtd - baixado} de ${i.qtd}`);
     if (!baixado) continue;
     const priv = await fsGet(env, `priv/${encodeURIComponent(i.id)}`);
     await fsCriar(env, 'movimentos', {
-      produtoId: i.id, nome: i.nome, tam: i.tam, tipo: 'venda', qtd: baixado, preco: i.preco,
+      produtoId: i.id, nome: i.nome, tam: i.tam, ...(i.modelo ? { modelo: i.modelo } : {}), tipo: 'venda', qtd: baixado, preco: i.preco,
       custo: priv?.data?.custo || 0, data: Date.now(), obs: `Pedido ${id} pelo site`
     });
   }
@@ -498,19 +512,20 @@ async function verificar(env, id, transacao, slug, recibo) {
 }
 // Escrita condicional (só grava se ninguém mexeu no produto desde a leitura). Devolve quantas peças
 // baixou (0 se não tinha) ou null se não conseguiu gravar depois de várias tentativas.
-async function baixarEstoque(env, produtoId, tam, qtd) {
+// modelo: versão da chuteira (só a variação dessa versão + tamanho baixa); vazio = produto sem versão.
+async function baixarEstoque(env, produtoId, tam, modelo, qtd) {
   const caminho = `produtos/${encodeURIComponent(produtoId)}`;
   for (let tentativa = 0; tentativa < 6; tentativa++) {
     const d = await fsGet(env, caminho);
     if (!d) return 0;
-    const v = (d.data.variacoes || []).find((x) => x.tam === tam);
+    const v = (d.data.variacoes || []).find((x) => mesmaVar(x, tam, modelo));
     const baixa = Math.min(qtd, Math.max(0, Number(v?.qtd) || 0));
     if (!baixa) return 0;
-    const variacoes = d.data.variacoes.map((x) => (x.tam === tam ? { ...x, qtd: x.qtd - baixa } : x));
+    const variacoes = d.data.variacoes.map((x) => (mesmaVar(x, tam, modelo) ? { ...x, qtd: x.qtd - baixa } : x));
     const vendidos = (Number(d.data.vendidos) || 0) + baixa;
     if (await fsSet(env, caminho, { variacoes, vendidos }, { campos: ['variacoes', 'vendidos'], updateTime: d.updateTime, tolerante: true })) return baixa;
   }
-  console.error('estoque não baixou', produtoId, tam);
+  console.error('estoque não baixou', produtoId, modelo || '', tam);
   return null;
 }
 // O que o cliente pode ver do pedido
@@ -669,7 +684,7 @@ async function montarCarrinho(env, p) {
   };
   return {
     service: servico, from, to,
-    products: p.itens.map((i) => ({ name: `${i.nome} (${i.tam})`, quantity: i.qtd, unitary_value: i.preco })),
+    products: p.itens.map((i) => ({ name: nomeVar(i.nome, i.tam, i.modelo), quantity: i.qtd, unitary_value: i.preco })),
     volumes: s.packages.map((k) => ({ height: Number(k.dimensions.height), width: Number(k.dimensions.width), length: Number(k.dimensions.length), weight: Number(k.weight) })),
     // sem nota fiscal: vai com declaração de conteúdo
     options: { insurance_value: Math.round(p.subtotal * 100) / 100, receipt: false, own_hand: false, reverse: false, non_commercial: true, platform: 'Catalogo B13', tags: [{ tag: p.id }] }
