@@ -541,7 +541,7 @@ function telaComprar() {
   const cats = [{ id: '', nome: 'Tudo' }, ...catsComProduto()];
   return `
     <div class="tit"><h1>${f.q ? 'Busca' : esc(rotuloSel())}</h1><p>${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}${n || f.q ? ` · <button data-limpar style="text-decoration:underline;color:var(--tx)">Limpar filtros</button>` : ''}</p></div>
-    <nav class="chips"><button class="chip meu-tam ${f.meuTam ? 'on' : ''}" data-meutam aria-haspopup="dialog">${ico('regua', 16)} ${f.meuTam ? `Meu tamanho: <b>${esc(f.meuTam)}</b>` : 'Meu tamanho'}</button>${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
+    <nav class="chips"><button class="chip meu-tam ${f.meuTam ? 'on' : ''}" data-meutam aria-haspopup="dialog">${ico('regua', 16)} ${f.meuTam ? `Meu tamanho: <b>${esc(f.meuTam)}</b>` : 'Meu tamanho'}</button>${cats.map((c) => `<button class="chip ${f.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${c.nome}</button>`).join('')}<button class="chip ${n ? 'on' : ''}" data-filtro>${ico('filtro', 18)} Filtrar${n ? `<span class="n">${n}</span>` : ''}</button><label class="chip ordem ${f.ordem ? 'on' : ''}">${ico('setas', 16)}<span aria-hidden="true">${ORDENS.find(([v]) => v === f.ordem)?.[1] || ORDENS[0][1]}</span><select id="ordem" aria-label="Ordenar">${ORDENS.map(([v, t]) => `<option value="${v}" ${f.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></nav>
     ${ligasHtml()}
     <section class="grid">${lista.length ? lista.map(card).join('') : `<div class="vazio" style="grid-column:1/-1">Nada encontrado com esses filtros.</div>`}</section>`;
 }
@@ -654,7 +654,7 @@ function telaLoja() {
         <div><b>2</b><span>Peça direto pelo WhatsApp ou junte tudo no carrinho.</span></div>
         <div><b>3</b><span>Combine entrega e pagamento com a loja.</span></div>
       </div>
-      <a class="lnk-p" href="privacidade.html" style="text-align:center">Política de privacidade</a>
+      <a class="lnk-p" href="privacidade.html" style="justify-content:center">Política de privacidade</a>
     </div>`;
 }
 
@@ -1329,7 +1329,7 @@ function abrirAdicionado(p, i) {
       ${avisoProgressivo(conta, p.categoria)}
       ${barraFrete(conta.bruto)}
       <a class="btn" href="#finalizar" data-ir>${ico('carrinho', 20)} Finalizar compra · ${brl(conta.total)}</a>
-      <a class="lnk-p" href="#sacola" data-ir style="text-align:center;display:block;margin-top:8px">Ver ou editar o carrinho</a>
+      <a class="lnk-p" href="#sacola" data-ir style="display:flex;justify-content:center;margin-top:2px">Ver ou editar o carrinho</a>
       <button class="btn sec" data-continuar style="margin-top:10px">Continuar comprando</button>
       ${sug.length ? `<div class="sec-t" style="margin-top:22px">Combine com</div><div class="add-sug">${sug.map(card).join('')}</div>` : ''}
     </div>`;

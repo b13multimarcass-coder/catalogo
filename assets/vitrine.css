@@ -55,7 +55,7 @@ body.fundo .vtop { background: rgba(242,242,242,.97); }
 /* faixas de produtos */
 .faixa { background: #fff; border-radius: 22px; margin: 18px 24px 0; padding: 18px 0 18px; }
 .faixa h2 { font-size: 19px; font-weight: 600; padding: 0 18px 12px; display: flex; justify-content: space-between; align-items: baseline; }
-.faixa h2 a { font-size: 14px; font-weight: 500; color: var(--tx2); }
+.faixa h2 a { font-size: 14px; font-weight: 500; color: var(--tx2); display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; padding-left: 12px; }
 .trilho { display: grid; grid-auto-flow: column; grid-auto-columns: 42%; gap: 8px; overflow-x: auto; padding: 0 18px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .trilho::-webkit-scrollbar { display: none; }
 .trilho .card { scroll-snap-align: start; }
@@ -170,7 +170,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 }
 
 /* finalizar compra */
-.voltar-lnk { display: inline-flex; align-items: center; gap: 4px; color: var(--tx2); font-size: 14px; margin-bottom: 6px; }
+.voltar-lnk { display: inline-flex; align-items: center; gap: 4px; color: var(--tx2); font-size: 14px; min-height: 44px; margin: -10px 0 -4px; }
 .fin { padding: 0 16px 20px; display: flex; flex-direction: column; gap: 12px; }
 .passo { border: 1px solid var(--ln); border-radius: 18px; padding: 18px 16px; }
 .passo h2 { font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -180,7 +180,7 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .cep-l input:focus-visible, .cmp input:focus-visible, .cmp select:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .cep-l input:focus, .cmp input:focus { border-color: var(--tx); }
 .cep-l .btn.mini { height: 50px; }
-.lnk-p { display: inline-block; font-size: 13px; color: var(--tx2); text-decoration: underline; margin-top: 8px; }
+.lnk-p { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--tx2); text-decoration: underline; margin-top: 0; }
 .erro-ck { color: var(--promo); font-size: 14px; margin-top: 10px; }
 .opcoes { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .op { display: flex; align-items: center; gap: 12px; border: 1px solid var(--ln); border-radius: 14px; padding: 14px; cursor: pointer; }
@@ -267,14 +267,16 @@ body.vit .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 
 /* ordenar */
 .chip.ordem { position: relative; gap: 6px; padding-right: 10px; }
-.chip.ordem select { appearance: none; -webkit-appearance: none; border: 0; background: none; font: inherit; color: inherit; padding-right: 2px; cursor: pointer; }
+/* rodada 6: o texto à mostra é o <span>; o <select> fica transparente por cima do chip todo e desce 6 px
+   (alvo de 44 px de altura sem mudar o visual; a nav .chips tem 16 px de folga embaixo) */
+.chip.ordem select { appearance: none; -webkit-appearance: none; position: absolute; left: 0; right: 0; top: 0; bottom: -6px; width: 100%; opacity: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .chip.ordem select:focus-visible { outline: none; }
 .chip.ordem:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .chip.ordem.on select option { color: var(--tx); }
 
 /* produto: guia, últimas unidades, personalização */
 .sec-t { display: flex; justify-content: space-between; align-items: center; }
-.lnk-guia { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--tx2); text-decoration: underline; font-weight: 400; }
+.lnk-guia { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--tx2); text-decoration: underline; font-weight: 400; min-height: 44px; margin: -12px 0; }
 .tam { position: relative; }
 .restam { color: var(--promo); font-size: 14px; font-weight: 600; min-height: 0; margin-top: 8px; }
 .restam:empty { display: none; }
@@ -321,7 +323,7 @@ table.guia td:first-child { font-weight: 700; }
 .info-l { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 0 14px; font-size: 14px; color: var(--tx2); }
 .info-l svg { color: var(--brand); flex: none; }
 .dica-tam { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--tx2); margin-top: 8px; }
-.lnk-duvida { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; font-weight: 600; color: #17733b; }
+.lnk-duvida { display: inline-flex; align-items: center; gap: 6px; margin-top: 0; min-height: 44px; font-size: 14px; font-weight: 600; color: #17733b; }
 .confia { text-align: center; color: var(--tx2); font-size: 13px; }
 .confia .prova-n { justify-content: center; margin-top: 0; }
 .confia p { margin-top: 6px; }
