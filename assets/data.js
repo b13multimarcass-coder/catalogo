@@ -164,6 +164,8 @@ function demoApi({ seedDemo, pedidosDemo, rastreioDemo }) {
     async salvarCupom(c) { s.cupons = { ...(s.cupons || {}), [c.codigo]: c }; salvar(); },
     async excluirCupom(codigo) { delete (s.cupons || {})[codigo]; salvar(); },
     async salvarRemetente(r) { s.remetente = r; salvar(); },
+    async gestao() { return s.gestao || {}; },
+    async salvarGestao(g) { s.gestao = { ...(s.gestao || {}), ...g }; salvar(); },
     async token() { return 'demo'; },
     // rastreio do site: contadores do dia e ficha de cada visitante
     async somar(chaves) { const o = ((s.dias ||= {})[diaDe()] ||= {}); chaves.forEach((k) => (o[k] = (o[k] || 0) + 1)); salvar(); },
@@ -331,6 +333,8 @@ async function firebaseApi() {
     async salvarCupom(c) { await setDoc(doc(db, 'cupons', c.codigo), { pct: c.pct, ativo: c.ativo !== false, criadoEm: c.criadoEm || Date.now() }); },
     async excluirCupom(codigo) { await deleteDoc(doc(db, 'cupons', codigo)); },
     async salvarRemetente(r) { await setDoc(doc(db, 'interno', 'remetente'), r); },
+    async gestao() { const d = await getDoc(doc(db, 'interno', 'gestao')); return d.exists() ? d.data() : {}; },
+    async salvarGestao(g) { await setDoc(doc(db, 'interno', 'gestao'), g, { merge: true }); },
     async token() { await comAuth(); await auth.authStateReady(); return auth.currentUser?.getIdToken(); },
     // rastreio do site (regras: só soma +1, no máximo 4 contadores por vez)
     async somar(chaves) {
@@ -687,6 +691,7 @@ export const ICO = {
   pix: '<path d="M12 3l9 9-9 9-9-9z"/><path d="M8 12h8"/>',
   escudo: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   cupom: '<path d="M3 8a2 2 0 002-2h14a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H5a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  grafico: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
   pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18 14a6.5 6.5 0 013.5 6"/>'
 };
 export const ico = (n, s = 22) =>

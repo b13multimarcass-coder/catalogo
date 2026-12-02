@@ -81,8 +81,8 @@ function telaLogin(erro = '') {
 }
 
 async function carregar() {
-  const [loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes] = await Promise.all([api.config(), api.produtos(), api.privados(), api.stats(), api.movimentos(), api.pedidos(), api.remetente().catch(() => ({})), api.cupons().catch(() => []), api.leads().catch(() => []), api.dias().catch(() => []), api.visitantes(Date.now() - 30 * DIA).catch(() => [])]);
-  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads: leads.map(limparLead), dias, visitantes: visitantes.map(limparVisitante) });
+  const [loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes, gestao] = await Promise.all([api.config(), api.produtos(), api.privados(), api.stats(), api.movimentos(), api.pedidos(), api.remetente().catch(() => ({})), api.cupons().catch(() => []), api.leads().catch(() => []), api.dias().catch(() => []), api.visitantes(Date.now() - 30 * DIA).catch(() => []), (api.gestao ? api.gestao() : Promise.resolve({})).catch(() => ({}))]);
+  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads: leads.map(limparLead), dias, visitantes: visitantes.map(limparVisitante), gestao });
   S.produtos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 async function recarregar() { await carregar(); desenhar(); }
@@ -111,6 +111,7 @@ const ABAS = [
   { id: 'clientes', nome: 'Clientes', ic: 'pessoas' },
   { id: 'produtos', nome: 'Produtos', ic: 'caixa' },
   { id: 'movs', nome: 'Estoque', ic: 'setas' },
+  { id: 'gestao', nome: 'Gestão', ic: 'grafico' },
   { id: 'loja', nome: 'Loja', ic: 'loja' }
 ];
 const pilulaTabs = () => moverPilula($('.tabs'), 'tabs', matchMedia('(min-width: 1024px)').matches ? [0, 0] : [12, 7]);
@@ -120,7 +121,7 @@ function desenhar() {
   const chave = [S.aba, S.filtroProd, S.filtroPed, S.periodo, S.rank, S.filtroCli].join('|');
   const anima = chave !== chaveAdm;
   chaveAdm = chave;
-  const corpo = { painel: telaPainel, pedidos: telaPedidos, clientes: telaClientes, produtos: telaProdutos, movs: telaMovs, loja: telaLoja }[S.aba]();
+  const corpo = { painel: telaPainel, pedidos: telaPedidos, clientes: telaClientes, produtos: telaProdutos, movs: telaMovs, gestao: telaGestao, loja: telaLoja }[S.aba]();
   const aEnviar = S.pedidos.filter(aEnviarSt).length;
   const aChamar = recuperaveis().filter((r) => !r.contatadoEm).length;
   $('#app').innerHTML = `
@@ -159,6 +160,11 @@ function ligar() {
     else if (acao === 'filtroCli') { S.filtroCli = v; desenhar(); }
     else if (acao === 'recuperar') abrirRecuperar(v);
     else if (acao === 'atualizarCli') { b.disabled = true; recarregar(); }
+    else if (acao === 'conta') formConta(v);
+    else if (acao === 'pagarConta') pagarConta(v);
+    else if (acao === 'verPagas') { S.verPagas = !S.verPagas; desenhar(); }
+    else if (acao === 'taxas') { S.verTaxas = !S.verTaxas; desenhar(); }
+    else if (acao === 'salvarTaxas') salvarTaxas(b);
     else if (acao === 'irClientes') { S.aba = 'clientes'; S.filtroCli = 'carrinho'; desenhar(); scrollTo(0, 0); }
   };
   const busca = $('#bProd');
@@ -1194,7 +1200,7 @@ function telaMovs() {
     const valor = m.tipo === 'venda'
       ? `${brl(m.preco * m.qtd)}<small style="color:var(--ok)">+${brl((m.preco - m.custo) * m.qtd)}</small>`
       : `${m.tipo === 'entrada' ? '+' : '−'}${m.qtd}<small>${m.tipo === 'entrada' ? 'peças' : 'peças'}</small>`;
-    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? capaImg(p) : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${m.modelo ? `${esc(m.modelo)} ` : ''}${esc(m.tam)} · ${m.qtd}x${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
+    return `${cab}<button class="linha" data-acao="desfazer" data-v="${esc(m.id)}">${p ? capaImg(p) : '<img alt="">'}<div class="m"><div class="t">${esc(m.nome)}</div><div class="s">${titulo} · ${m.modelo ? `${esc(m.modelo)} ` : ''}${esc(m.tam)} · ${m.qtd}x${m.pagamentos?.length ? ' · ' + m.pagamentos.map((x) => nomeForma(x.forma) + (m.pagamentos.length > 1 ? ' ' + brl(x.valor) : '')).join(' + ') : ''}${m.obs ? ' · ' + esc(m.obs) : ''}</div></div><div class="v">${valor}</div></button>`;
   }).join('');
   return `
     <div class="adm-h"><h1>Vendas e estoque</h1></div>
@@ -1217,7 +1223,10 @@ async function desfazer(id) {
 }
 
 function formMov(tipo = 'venda', produtoId = '') {
-  const st = { tipo, produtoId, modelo: '', tam: '', qtd: 1, valor: 0, data: new Date().toISOString().slice(0, 10), obs: '', busca: '' };
+  const st = { tipo, produtoId, modelo: '', tam: '', qtd: 1, valor: 0, data: new Date().toISOString().slice(0, 10), obs: '', busca: '', fp1: 'pix', fp2: 'credito', duas: false, v2: 0 };
+  const totalV = () => Math.round(st.valor * st.qtd * 100) / 100;
+  const pags = () => (st.duas ? [{ forma: st.fp1, valor: Math.round((totalV() - st.v2) * 100) / 100 }, { forma: st.fp2, valor: st.v2 }] : [{ forma: st.fp1, valor: totalV() }]);
+  const restoTxt = () => `Na 1ª forma (${nomeForma(st.fp1)}): <b>${brl(totalV() - st.v2)}</b>`;
   const folha = $('#folha');
   const prod = () => S.produtos.find((p) => p.id === st.produtoId);
   const valorPadrao = () => { const p = prod(); if (!p) return 0; return st.tipo === 'venda' ? precoAtual(p) : custoDe(p.id); };
@@ -1259,7 +1268,16 @@ function formMov(tipo = 'venda', produtoId = '') {
             <div class="campo"><span>Quantidade</span><div class="step" style="width:max-content"><button data-qd="-1">−</button><input id="fQtd" inputmode="numeric" value="${st.qtd}"><button data-qd="1">+</button></div></div>
             ${st.tipo !== 'saida' ? `<label class="campo"><span>${st.tipo === 'venda' ? 'Preço por peça' : 'Custo por peça'}</span><input class="in" id="fValor" inputmode="decimal" value="${fmtNum(st.valor)}"></label>` : '<span></span>'}
           </div>
-          ${st.tipo === 'venda' ? `<div class="lucro" id="fLucro">${lucroMov()}</div>` : ''}
+          ${st.tipo === 'venda' ? `
+          <div class="campo"><span>${st.duas ? '1ª forma de pagamento' : 'Forma de pagamento'}</span><div class="fp">${FORMAS.map(([k, n]) => `<button class="chip ${st.fp1 === k ? 'on' : ''}" data-fp1="${k}">${n}</button>`).join('')}</div></div>
+          ${st.duas ? `
+          <div class="campo"><span>2ª forma de pagamento</span><div class="fp">${FORMAS.map(([k, n]) => `<button class="chip ${st.fp2 === k ? 'on' : ''}" data-fp2="${k}">${n}</button>`).join('')}</div></div>
+          <div class="dupla">
+            <label class="campo"><span>Valor na 2ª forma</span><input class="in" id="fValor2" inputmode="decimal" value="${fmtNum(st.v2)}" placeholder="0,00"></label>
+            <div class="campo"><span>&nbsp;</span><p class="fp-resto" id="fResto">${restoTxt()}</p></div>
+          </div>` : ''}
+          <button class="fp-dividir" data-f="duas">${st.duas ? 'Usar só 1 forma de pagamento' : '+ Dividir em 2 formas de pagamento'}</button>
+          <div class="lucro" id="fLucro">${lucroMov()}</div>` : ''}
           <div class="dupla">
             <label class="campo"><span>Data</span><input class="in" id="fData" type="date" value="${st.data}"></label>
             <label class="campo"><span>Observação</span><input class="in" id="fObs" value="${esc(st.obs)}" placeholder="${st.tipo === 'venda' ? 'Cliente, pagamento…' : 'Fornecedor, motivo…'}"></label>
@@ -1269,7 +1287,7 @@ function formMov(tipo = 'venda', produtoId = '') {
     if (!p) setTimeout(() => $('#fBusca')?.focus(), 50);
     if (v && st.tipo !== 'entrada' && st.qtd > v.qtd) toast(`Só tem ${v.qtd} no estoque`);
   };
-  const lucroMov = () => { const l = (st.valor - custoDe(st.produtoId)) * st.qtd; return `Lucro desta venda: <b class="${l < 0 ? 'neg' : ''}">${brl(l)}</b>`; };
+  const lucroMov = () => { const tx = taxaPags(pags()); const l = (st.valor - custoDe(st.produtoId)) * st.qtd - tx; return `Lucro desta venda: <b class="${l < 0 ? 'neg' : ''}">${brl(l)}</b>${tx ? ` <span style="font-size:13px">(já tirando ${brl(tx)} de taxa)</span>` : ''}`; };
 
   desenharF();
   $('#veu').classList.add('on'); folha.classList.add('on');
@@ -1279,8 +1297,10 @@ function formMov(tipo = 'venda', produtoId = '') {
   folha.oninput = (ev) => {
     const id = ev.target.id;
     if (id === 'fBusca') { st.busca = ev.target.value; const pos = ev.target.selectionStart; desenharF(); const i = $('#fBusca'); i.focus(); i.setSelectionRange(pos, pos); }
-    if (id === 'fValor') { st.valor = num(ev.target.value); const l = $('#fLucro'); if (l) l.innerHTML = lucroMov(); }
-    if (id === 'fQtd') { st.qtd = Math.max(1, parseInt(ev.target.value) || 1); const l = $('#fLucro'); if (l) l.innerHTML = lucroMov(); }
+    if (id === 'fValor') st.valor = num(ev.target.value);
+    if (id === 'fQtd') st.qtd = Math.max(1, parseInt(ev.target.value) || 1);
+    if (id === 'fValor2') st.v2 = num(ev.target.value);
+    if (['fValor', 'fQtd', 'fValor2'].includes(id)) { const l = $('#fLucro'); if (l) l.innerHTML = lucroMov(); const r = $('#fResto'); if (r) r.innerHTML = restoTxt(); }
     if (id === 'fData') st.data = ev.target.value;
     if (id === 'fObs') st.obs = ev.target.value;
   };
@@ -1294,12 +1314,16 @@ function formMov(tipo = 'venda', produtoId = '') {
     if (d.f === 'trocar') { st.produtoId = ''; st.modelo = ''; st.tam = ''; }
     if (d.fmod !== undefined) { st.modelo = d.fmod; st.tam = ''; autoEscolher(); }
     if (d.tam) st.tam = d.tam;
+    if (d.fp1) st.fp1 = d.fp1;
+    if (d.fp2) st.fp2 = d.fp2;
+    if (d.f === 'duas') { st.duas = !st.duas; st.v2 = 0; }
     if (d.qd) st.qtd = Math.max(1, st.qtd + +d.qd);
     if (d.f === 'ok') {
       const p = prod();
       const modelo = mods().length ? st.modelo : '';
       const v = varDe(p, st.tam, modelo);
       if (!v || (mods().length && !modelo)) return toast('Escolha a versão e o tamanho');
+      if (st.tipo === 'venda' && st.duas && !(st.v2 > 0 && st.v2 < totalV())) return toast(`Coloque quanto foi na 2ª forma (menos que ${brl(totalV())})`);
       const nomeVar = `${modelo ? `${modelo} ` : ''}${st.tam}`;
       if (st.tipo !== 'entrada' && st.qtd > v.qtd && !confirm(`O estoque de ${nomeVar} é ${v.qtd}. Registrar mesmo assim?`)) return;
       b.disabled = true;
@@ -1309,13 +1333,202 @@ function formMov(tipo = 'venda', produtoId = '') {
         produtoId: p.id, nome: p.nome, tam: st.tam, ...(modelo ? { modelo } : {}), tipo: st.tipo, qtd: st.qtd,
         preco: st.tipo === 'venda' ? st.valor : 0,
         custo: st.tipo === 'entrada' && st.valor ? st.valor : custoDe(p.id),
-        data, obs: st.obs.trim()
+        data, obs: st.obs.trim(),
+        ...(st.tipo === 'venda' ? { pagamentos: pags() } : {})
       });
       fechar();
       toast(st.tipo === 'venda' ? 'Venda registrada' : 'Estoque atualizado');
       return recarregar();
     }
     desenharF();
+  };
+}
+
+/* ---------- gestão: DRE simplificado, contas a pagar e taxas das formas de pagamento ---------- */
+const FORMAS = [['pix', 'Pix'], ['dinheiro', 'Dinheiro'], ['debito', 'Débito'], ['credito', 'Crédito']];
+const nomeForma = (k) => (FORMAS.find((f) => f[0] === k) || [k, k])[1];
+const TAXAS = [['pix', 'Pix na loja'], ['dinheiro', 'Dinheiro'], ['debito', 'Débito na maquininha'], ['credito', 'Crédito na maquininha'], ['sitePix', 'Pix pelo site'], ['siteCartao', 'Cartão pelo site']];
+const taxasDe = () => ({ pix: 0, dinheiro: 0, debito: 0, credito: 0, sitePix: 0, siteCartao: 0, ...(S.gestao?.taxas || {}) });
+const taxaPags = (pags) => { const t = taxasDe(); return Math.round(pags.reduce((s, x) => s + x.valor * (Number(t[x.forma]) || 0) / 100, 0) * 100) / 100; };
+// compra de mercadoria já entra no custo das peças: fica nas contas a pagar, mas não soma de novo no DRE
+const CATS_CONTA = ['Aluguel', 'Funcionários', 'Frete e embalagem', 'Marketing e anúncios', 'Impostos', 'Sistemas e internet', 'Compra de mercadoria', 'Outros'];
+const contasDe = () => (S.gestao?.contas || []);
+const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+const isoDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// de onde veio o dinheiro de uma venda: as formas registradas na venda manual ou o pagamento do pedido do site
+function pagsDaVenda(m) {
+  const total = m.preco * m.qtd;
+  if (m.pagamentos?.length) return m.pagamentos;
+  const id = /Pedido (\S+) pelo site/.exec(m.obs || '')?.[1];
+  if (id) {
+    const p = S.pedidos.find((x) => x.id === id);
+    return [{ forma: p?.pagamento?.metodo === 'pix' ? 'sitePix' : 'siteCartao', valor: total, site: true }];
+  }
+  return [{ forma: '', valor: total }];
+}
+function dre() {
+  const ini = inicioPeriodo();
+  const hoje = new Date();
+  const fim = S.periodo === 'mes' ? new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0, 23, 59, 59).getTime() : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate(), 23, 59, 59).getTime();
+  const vendas = S.movs.filter((m) => m.tipo === 'venda' && m.data >= ini && m.data <= fim);
+  const receita = vendas.reduce((s, m) => s + m.preco * m.qtd, 0);
+  const cmv = vendas.reduce((s, m) => s + (m.custo || 0) * m.qtd, 0);
+  const t = taxasDe();
+  const porForma = {};
+  let taxas = 0, semForma = 0;
+  vendas.forEach((m) => pagsDaVenda(m).forEach((x) => {
+    const k = x.forma || 'sem';
+    porForma[k] = (porForma[k] || 0) + x.valor;
+    if (!x.forma) semForma += x.valor;
+    taxas += x.valor * (Number(t[x.forma]) || 0) / 100;
+  }));
+  const iniIso = ini ? isoDe(ini) : '0000-00-00', fimIso = isoDe(fim);
+  const doPeriodo = contasDe().filter((c) => c.venc >= iniIso && c.venc <= fimIso && c.cat !== 'Compra de mercadoria');
+  const despesas = doPeriodo.reduce((s, c) => s + c.valor, 0);
+  const porCat = {};
+  doPeriodo.forEach((c) => (porCat[c.cat || 'Outros'] = (porCat[c.cat || 'Outros'] || 0) + c.valor));
+  const bruto = receita - cmv;
+  return { vendas, receita, cmv, bruto, taxas, despesas, porCat, liquido: bruto - taxas - despesas, porForma, semForma, abertasPeriodo: doPeriodo.filter((c) => !c.pagoEm).length };
+}
+
+function telaGestao() {
+  const d = dre();
+  const pc = (v) => String(Math.round((v / (d.receita || 1)) * 100)).replace('-', '−');
+  const pct = (v) => (d.receita ? ` <small>${pc(v)}%</small>` : '');
+  const ln = (rot, v, cls = '', extra = '') => `<div class="dre-l ${cls}"><span>${rot}${extra}</span><b>${v < 0 ? '−' : ''}${brl(Math.abs(v))}</b></div>`;
+  const hoje = hojeIso();
+  const em7 = isoDe(Date.now() + 7 * DIA);
+  const abertas = contasDe().filter((c) => !c.pagoEm).sort((a, b) => a.venc.localeCompare(b.venc));
+  const vencidas = abertas.filter((c) => c.venc < hoje);
+  const semana = abertas.filter((c) => c.venc >= hoje && c.venc <= em7);
+  const pagas = contasDe().filter((c) => c.pagoEm).sort((a, b) => b.venc.localeCompare(a.venc)).slice(0, 30);
+  const soma = (l) => l.reduce((s, c) => s + c.valor, 0);
+  const linhaConta = (c) => {
+    const venc = !c.pagoEm && c.venc < hoje;
+    return `<div class="conta ${venc ? 'venc' : ''} ${c.pagoEm ? 'paga' : ''}">
+      <button class="conta-m" data-acao="conta" data-v="${esc(c.id)}"><b>${esc(c.desc)}</b><small>${c.pagoEm ? `Paga em ${dataBr(isoDe(c.pagoEm))}` : `${venc ? 'Venceu' : 'Vence'} ${dataBr(c.venc)}`} · ${esc(c.cat || 'Outros')}${c.repete ? ' · todo mês' : ''}</small></button>
+      <span class="conta-v">${brl(c.valor)}</span>
+      ${c.pagoEm ? '' : `<button class="chip" data-acao="pagarConta" data-v="${esc(c.id)}">Pagar</button>`}
+    </div>`;
+  };
+  const tx = taxasDe();
+  const formas = Object.entries(d.porForma).sort((a, b) => b[1] - a[1]);
+  const nomeF = (k) => ({ sitePix: 'Pix pelo site', siteCartao: 'Cartão pelo site', sem: 'Sem forma registrada' }[k] || nomeForma(k));
+  return `
+    <div class="adm-h"><h1>Gestão</h1></div>
+    ${chipsPeriodo()}
+    <div class="kpis">
+      <div class="kpi"><span>Lucro bruto</span><b>${brl(d.bruto)}</b><small>${pc(d.bruto)}% das vendas</small></div>
+      <div class="kpi escuro"><span>Lucro líquido</span><b>${d.liquido < 0 ? '−' : ''}${brl(Math.abs(d.liquido))}</b><small>${pc(d.liquido)}% das vendas</small></div>
+      <div class="kpi"><span>Contas a pagar</span><b>${brl(soma(abertas))}</b><small>${abertas.length} em aberto</small></div>
+      <div class="kpi"><span>Vencidas</span><b style="${vencidas.length ? 'color:var(--promo)' : ''}">${brl(soma(vencidas))}</b><small>${semana.length ? `${brl(soma(semana))} vence em 7 dias` : 'nada vence em 7 dias'}</small></div>
+    </div>
+
+    <div class="sec-g">
+      <h2>DRE simplificado</h2>
+      <div class="dre">
+        ${ln(`Vendas`, d.receita, '', ` <small>${((n) => `${n} ${n === 1 ? 'peça' : 'peças'}`)(d.vendas.reduce((s, m) => s + m.qtd, 0))}</small>`)}
+        ${ln('(−) Custo das peças', -d.cmv, 'menos', pct(d.cmv))}
+        ${ln('= Lucro bruto', d.bruto, 'total', pct(d.bruto))}
+        ${ln('(−) Taxas de pagamento', -d.taxas, 'menos', pct(d.taxas))}
+        ${Object.entries(d.porCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => ln(`(−) ${esc(k)}`, -v, 'menos')).join('') || ln('(−) Despesas', 0, 'menos')}
+        ${ln('= Lucro líquido', d.liquido, `total final ${d.liquido < 0 ? 'neg' : ''}`, pct(d.liquido))}
+      </div>
+      <p class="muted dre-nota">Despesas são as contas com vencimento no período${d.abertasPeriodo ? ` (${d.abertasPeriodo} ainda não ${d.abertasPeriodo === 1 ? 'foi paga' : 'foram pagas'})` : ''}. Compra de mercadoria não entra aqui porque já está no custo das peças.${d.semForma ? ` ${brl(d.semForma)} em vendas sem forma de pagamento registrada ficaram sem taxa.` : ''}</p>
+      ${formas.length ? `<h3>Recebido por forma de pagamento</h3><div class="dre">${formas.map(([k, v]) => ln(nomeF(k), v)).join('')}</div>` : ''}
+    </div>
+
+    <div class="sec-g">
+      <div class="sec-g-h"><h2>Contas a pagar</h2><button class="btn" data-acao="conta" data-v="">${ico('mais', 18)} Conta</button></div>
+      ${abertas.length ? abertas.map(linhaConta).join('') : '<p class="muted" style="padding:14px 0">Nenhuma conta em aberto.</p>'}
+      ${pagas.length ? `<button class="fp-dividir" data-acao="verPagas">${S.verPagas ? 'Esconder as pagas' : `Ver as pagas (${pagas.length})`}</button>${S.verPagas ? pagas.map(linhaConta).join('') : ''}` : ''}
+    </div>
+
+    <div class="sec-g" style="padding-bottom:28px">
+      <button class="sec-g-h tg" data-acao="taxas"><h2>Taxas das formas de pagamento</h2>${ico('baixo', 20)}</button>
+      ${S.verTaxas ? `
+        <p class="muted" style="font-size:13px;margin-bottom:8px">Em % sobre o valor. Entram no lucro líquido e no lucro da venda manual.</p>
+        <div class="taxas">${TAXAS.map(([k, n]) => `<label class="campo"><span>${n}</span><input class="in" data-taxa="${k}" inputmode="decimal" value="${tx[k] ? String(tx[k]).replace('.', ',') : ''}" placeholder="0"></label>`).join('')}</div>
+        <button class="btn" data-acao="salvarTaxas" style="margin-top:12px">Salvar taxas</button>`
+        : `<p class="muted" style="font-size:13px">${TAXAS.map(([k, n]) => `${n} ${String(tx[k] || 0).replace('.', ',')}%`).join(' · ')}</p>`}
+    </div>`;
+}
+
+async function salvarTaxas(b) {
+  const taxas = {};
+  document.querySelectorAll('[data-taxa]').forEach((i) => (taxas[i.dataset.taxa] = Math.max(0, Math.min(30, num(i.value)))));
+  if (!api.salvarGestao) return toast('Atualize a página (puxe para baixo) e tente de novo');
+  b.disabled = true;
+  await api.salvarGestao({ taxas });
+  S.gestao = { ...(S.gestao || {}), taxas };
+  S.verTaxas = false;
+  toast('Taxas salvas'); desenhar();
+}
+
+async function gravarContas(contas) {
+  if (!api.salvarGestao) { toast('Atualize a página (puxe para baixo) e tente de novo'); throw new Error('data.js antigo'); }
+  await api.salvarGestao({ contas });
+  S.gestao = { ...(S.gestao || {}), contas };
+}
+const mesSeguinte = (iso) => { const [y, m, d] = iso.split('-').map(Number); const ult = new Date(y, m + 1, 0).getDate(); const n = new Date(y, m, Math.min(d, ult)); return isoDe(n.getTime()); };
+
+async function pagarConta(id) {
+  const c = contasDe().find((x) => x.id === id);
+  if (!c) return;
+  let contas = contasDe().map((x) => (x.id === id ? { ...x, pagoEm: Date.now() } : x));
+  if (c.repete) contas = contas.concat({ ...c, id: 'c' + Date.now().toString(36), venc: mesSeguinte(c.venc), pagoEm: null });
+  await gravarContas(contas);
+  toast(c.repete ? `Paga. A do mês que vem (${dataBr(mesSeguinte(c.venc))}) já está na lista` : 'Conta paga', 4000);
+  desenhar();
+}
+
+function formConta(id) {
+  const antiga = contasDe().find((x) => x.id === id);
+  const st = antiga ? { ...antiga } : { desc: '', valor: 0, venc: hojeIso(), cat: 'Outros', repete: false, pagoEm: null };
+  const folha = $('#folha');
+  folha.innerHTML = `
+    <div class="folha-h">${antiga ? 'Conta' : 'Nova conta a pagar'}<button class="icon-btn" data-f="fechar" aria-label="Fechar">${ico('fechar')}</button></div>
+    <div class="folha-c">
+      <label class="campo"><span>Descrição</span><input class="in" id="cDesc" value="${esc(st.desc)}" placeholder="Aluguel da loja, fornecedor…"></label>
+      <div class="dupla">
+        <label class="campo"><span>Valor</span><input class="in" id="cValor" inputmode="decimal" value="${fmtNum(st.valor)}" placeholder="0,00"></label>
+        <label class="campo"><span>Vencimento</span><input class="in" id="cVenc" type="date" value="${st.venc}"></label>
+      </div>
+      <div class="campo"><span>Tipo</span><div class="fp">${CATS_CONTA.map((k) => `<button class="chip ${st.cat === k ? 'on' : ''}" data-cat="${esc(k)}">${esc(k)}</button>`).join('')}</div></div>
+      <label class="sw" style="margin-top:12px"><span><b>Repete todo mês</b><small>Ao pagar, a do mês seguinte já entra na lista.</small></span><input type="checkbox" id="cRepete" ${st.repete ? 'checked' : ''}></label>
+      ${antiga?.pagoEm ? `<p class="muted" style="font-size:14px;margin-top:10px">Paga em ${dataBr(isoDe(antiga.pagoEm))}.</p>` : ''}
+      ${antiga?.pagoEm ? '<button class="btn sec" data-f="reabrir" style="margin-top:14px">Marcar como não paga</button>' : ''}
+      ${antiga ? '<button class="perigo" data-f="excluir">Excluir conta</button>' : ''}
+    </div>
+    <div class="folha-f"><button class="btn" data-f="ok">${antiga ? 'Salvar' : 'Adicionar conta'}</button></div>`;
+  $('#veu').classList.add('on'); folha.classList.add('on');
+  $('#veu').onclick = fechar;
+  function fechar() { $('#veu').classList.remove('on'); folha.classList.remove('on'); }
+  if (!antiga) setTimeout(() => $('#cDesc')?.focus(), 50);
+  folha.oninput = null;
+  folha.onclick = async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.f === 'fechar') return fechar();
+    if (d.cat) { st.cat = d.cat; folha.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('on', x === b)); return; }
+    if (d.f === 'excluir') {
+      if (!confirm(`Excluir a conta "${antiga.desc}"?`)) return;
+      await gravarContas(contasDe().filter((x) => x.id !== id));
+      fechar(); toast('Conta excluída'); return desenhar();
+    }
+    if (d.f === 'reabrir') { await gravarContas(contasDe().map((x) => (x.id === id ? { ...x, pagoEm: null } : x))); fechar(); return desenhar(); }
+    if (d.f === 'ok') {
+      const c = { ...st, desc: $('#cDesc').value.trim(), valor: num($('#cValor').value), venc: $('#cVenc').value, repete: $('#cRepete').checked };
+      if (!c.desc) return toast('Escreva o que é a conta');
+      if (!(c.valor > 0)) return toast('Coloque o valor');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(c.venc)) return toast('Coloque o vencimento');
+      b.disabled = true;
+      const contas = antiga ? contasDe().map((x) => (x.id === id ? c : x)) : contasDe().concat({ ...c, id: 'c' + Date.now().toString(36) });
+      await gravarContas(contas);
+      fechar(); toast(antiga ? 'Conta salva' : 'Conta adicionada'); desenhar();
+    }
   };
 }
 
