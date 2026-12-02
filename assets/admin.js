@@ -1,9 +1,9 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261130b';
-import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261130b';
-import { ORIGENS } from './rastreio.js?v=20261130b';
-import { lerCeps, descreverCeps } from './cep.js?v=20261130b';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261202a';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261202a';
+import { ORIGENS } from './rastreio.js?v=20261202a';
+import { lerCeps, descreverCeps } from './cep.js?v=20261202a';
 // capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261130b';
+import { capaImg, ligarCapas } from './capas.js?v=20261202a';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -547,7 +547,7 @@ const fmtTel = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, '');
 const pecasDe = (p) => p.itens.reduce((t, i) => t + i.qtd, 0);
 // versões das chuteiras do pedido, ex.: "Society 40, Futsal 39" (pedido sem versão: vazio)
 const versoesPed = (p) => p.itens.filter((i) => i.modelo).map((i) => `${i.modelo} ${i.tam}`).join(', ');
-const metodoTxt = (pg) => (pg?.metodo === 'pix' ? 'Pix' : pg?.metodo === 'credit_card' ? `Cartão${pg.parcelas > 1 ? ` em ${pg.parcelas}x` : ''}` : '');
+const metodoTxt = (pg) => (pg?.metodo === 'misto' ? (pg.partes || []).map((x) => `${metodoTxt(x)} ${brl(x.valor)}`).join(' + ') : pg?.metodo === 'pix' ? 'Pix' : pg?.metodo === 'credit_card' ? `Cartão${pg.parcelas > 1 ? ` em ${pg.parcelas}x` : ''}` : '');
 
 function aEnviarResumo() {
   const l = S.pedidos.filter(aEnviarSt);
@@ -613,12 +613,14 @@ function abrirPedido(id) {
         ${e ? `<div style="white-space:pre-line;margin-top:4px">${esc(endTxt)}</div><button class="btn sec mini" data-x="copiarEnd" style="margin-top:10px">${ico('copiar', 18)} Copiar endereço</button>` : `<div class="muted">${retirada ? 'O cliente vai retirar na loja' : ''}</div>`}
         ${p.rastreio ? `<div style="margin-top:10px">Rastreio: <b>${esc(p.rastreio)}</b></div>` : ''}</div>
       <div class="ped-b"><span>Itens</span>
-        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); return `<div class="linha" style="padding:10px 0">${capaImg(x)}<div class="m"><div class="t">${esc(i.nome)}</div><div class="s">${esc(rotuloVar(i.tam, i.modelo))} · ${Number(i.qtd) || 0}x ${brl(i.preco)}${i.cheio && i.cheio !== i.preco ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(i.preco * i.qtd)}</div></div>`; }).join('')}
+        ${((somaIt) => { p._fx = p.partes && p.descontoPix && somaIt > 0 ? (somaIt + p.descontoPix) / somaIt : 1; return ''; })(p.itens.reduce((t, i) => t + i.preco * i.qtd, 0))}
+        ${p.itens.map((i) => { const x = S.produtos.find((y) => y.id === i.id); const pr = p._fx !== 1 && !p.desconto && i.cheio ? (i.brinde ? 0 : i.cheio) : Math.round(i.preco * p._fx * 100) / 100; return `<div class="linha" style="padding:10px 0">${capaImg(x)}<div class="m"><div class="t">${esc(i.nome)}</div><div class="s">${esc(rotuloVar(i.tam, i.modelo))} · ${Number(i.qtd) || 0}x ${brl(pr)}${i.cheio && i.cheio !== pr ? ` <s style="color:var(--tx3)">${brl(i.cheio)}</s>` : ''}</div>${i.pers ? `<div class="s" style="color:var(--tx);font-weight:600">Personalizar: ${esc([i.pers.nome, i.pers.numero].filter(Boolean).join(' · '))}</div>` : ''}</div><div class="v">${brl(pr * i.qtd)}</div></div>`; }).join('')}
         ${p.desconto ? `<div class="ped-l" style="color:var(--ok)"><span>${p.cupom ? `Cupom ${esc(p.cupom.codigo)} (${Number(p.cupom.pct) || 0}%)` : 'Desconto por quantidade'}</span><span>− ${brl(p.desconto)}</span></div>` : ''}
         ${p.descontoPix ? `<div class="ped-l" style="color:var(--ok)"><span>Desconto no Pix</span><span>− ${brl(p.descontoPix)}</span></div>` : ''}
         <div class="ped-l"><span>Frete</span><span>${p.frete?.preco ? brl(p.frete.preco) : 'Grátis'}</span></div>
         <div class="ped-l t"><span>Total</span><span>${brl(p.total)}</span></div>
         ${metodoTxt(p.pagamento) ? `<div class="ped-l"><span>Pagamento</span><span>${metodoTxt(p.pagamento)}</span></div>` : ''}
+        ${p.status === 'aguardando' && Array.isArray(p.partes) ? `<div class="ped-l"><span>Pix + cartão</span><span>${p.partes.filter((x) => x.pago).length} de 2 partes pagas</span></div>${p.partes.map((x) => `<div class="ped-l" style="font-size:14px"><span>${x.metodo === 'pix' ? 'Parte no Pix' : 'Parte no cartão'}</span><span>${brl(x.valor)} · ${x.pago ? '<b style="color:var(--ok)">paga</b>' : 'falta pagar'}</span></div>`).join('')}` : ''}
         ${/^https:\/\//i.test(String(p.pagamento?.recibo || '')) ? `<a href="${esc(p.pagamento.recibo)}" target="_blank" rel="noopener" style="text-decoration:underline;font-size:14px">Ver comprovante</a>` : ''}</div>
       ${blocoEtiqueta}
       ${p.status === 'pago_sem_estoque' ? `<div class="alerta" style="margin:0 0 12px;border:1px solid var(--promo)"><span class="ic r">${ico('alerta')}</span><span class="m">Pago, mas faltou estoque<small>Outra pessoa pagou a mesma peça antes. Fale com o cliente: trocar por outro tamanho ou modelo, esperar a reposição ou devolver o dinheiro pela InfinitePay. Se resolver (conseguiu a peça ou o cliente aceitou a troca), toque em "Resolvido: liberar para envio": o pedido volta para "Pago, a enviar" e a etiqueta fica liberada.</small></span></div>` : ''}
@@ -628,7 +630,7 @@ function abrirPedido(id) {
         ${retirada ? '' : `<label class="campo"><span>Código de rastreio (opcional)</span><input class="in" id="pRastreio" value="${esc(p.rastreio || (etCancelada ? '' : et.rastreio) || '')}" placeholder="Ex.: AA123456789BR"></label>`}
         <button class="btn" data-x="enviado" style="margin-top:8px">${retirada ? 'Marcar como retirado' : 'Marcar como enviado e avisar o cliente'}</button>` : ''}
       ${p.status === 'enviado' ? '<button class="btn" data-x="entregue">Marcar como entregue</button>' : ''}
-      ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
+      ${p.status === 'aguardando' ? `<p class="muted" style="font-size:14px">${p.partes?.some((x) => x.pago) ? 'O cliente pagou só uma das 2 partes. Se ele desistir, devolva a parte paga pela InfinitePay antes de cancelar.' : 'O cliente ainda não pagou. Se ele desistir, cancele para não ficar na lista.'}</p>${p.linkPagamento ? `<button class="btn sec" data-x="copiarLink" style="margin-top:10px">${ico('link', 18)} Copiar link de pagamento</button>` : ''}<button class="perigo" data-x="cancelar">Cancelar pedido</button>` : ''}
       ${['pago_sem_estoque', 'pago_meio_divergente'].includes(p.status) || (etAtiva && ['pago', 'enviado'].includes(p.status)) ? '<button class="perigo" data-x="cancelar">Cancelar pedido (dinheiro devolvido)</button>' : ''}
     </div>`;
   pg.classList.remove('sai'); pg.classList.add('on'); pg.scrollTop = 0; document.body.style.overflow = 'hidden';
@@ -1363,6 +1365,10 @@ function pagsDaVenda(m) {
   const id = /Pedido (\S+) pelo site/.exec(m.obs || '')?.[1];
   if (id) {
     const p = S.pedidos.find((x) => x.id === id);
+    // Pix + cartão: divide a venda na proporção do que entrou em cada forma
+    const partes = p?.pagamento?.metodo === 'misto' ? p.pagamento.partes || [] : [];
+    const soma = partes.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+    if (soma > 0) return partes.map((x) => ({ forma: x.metodo === 'pix' ? 'sitePix' : 'siteCartao', valor: Math.round(total * (Number(x.valor) || 0) / soma * 100) / 100, site: true }));
     return [{ forma: p?.pagamento?.metodo === 'pix' ? 'sitePix' : 'siteCartao', valor: total, site: true }];
   }
   return [{ forma: '', valor: total }];

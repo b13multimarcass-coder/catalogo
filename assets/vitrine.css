@@ -626,3 +626,21 @@ body.ck-enxuto .vtop .vlogo { display: flex !important; }
   body.no-ck .pagar-in { display: none; }
   body.no-ck .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
 }
+/* Pix + cartão */
+.mx-box { border: 1px solid var(--brand); border-radius: 14px; padding: 4px 14px 14px; background: #f6f8fd; }
+.mx-in { display: flex; align-items: center; gap: 8px; }
+.mx-in i { font-style: normal; font-weight: 600; color: var(--tx2); }
+.mx-in input { flex: 1; }
+.mx-nota { font-size: 13px; color: var(--tx2); margin-top: 8px; line-height: 1.45; }
+.mx-partes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.mx-partes div { background: #f6f8fd; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
+.mx-partes span { font-size: 13px; color: var(--tx2); }
+.mx-partes b { font-size: 17px; }
+.partes-pg { display: flex; flex-direction: column; gap: 10px; }
+.partes-pg .pt { border: 1px solid var(--ln); border-radius: 14px; padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; }
+.partes-pg .pt span { color: var(--tx2); font-size: 14px; }
+.partes-pg .pt b { font-size: 17px; }
+.partes-pg .pt em { grid-column: 1 / -1; font-style: normal; color: var(--ok); font-weight: 600; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.partes-pg .pt .btn { grid-column: 1 / -1; }
+.partes-pg .pt.ok { background: #f3faf5; border-color: #cfe9d6; }
+.l > span:last-child { white-space: nowrap; }

@@ -1,11 +1,11 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, fotoDoBanner, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis, msgErroFrete } from './data.js?v=20261130b';
-import { prepararTurnstile } from './turnstile.js?v=20261130b';
-import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261130b';
-import { criarRastreio } from './rastreio.js?v=20261130b';
-import { ESCUDOS, BRASOES } from './escudos.js?v=20261130b';
-import { rodapeHtml } from './rodape.js?v=20261130b';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, fotoDoBanner, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis, msgErroFrete, pagamentoMisto, MIN_PARTE } from './data.js?v=20261202a';
+import { prepararTurnstile } from './turnstile.js?v=20261202a';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261202a';
+import { criarRastreio } from './rastreio.js?v=20261202a';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261202a';
+import { rodapeHtml } from './rodape.js?v=20261202a';
 // capaImg(p, attrs): capa leve (capas/{id}) que só carrega perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261130b';
+import { capaImg, ligarCapas } from './capas.js?v=20261202a';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -738,7 +738,7 @@ const CK_KEY = 'b13-cliente';
 const ck = { cep: '', opcoes: null, freteId: '', carregando: false, erro: '', simulado: false, metodo: 'pix', cupom: null, cupomTxt: '', cupomErro: '', nome: '', telefone: '', cpf: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' };
 try { Object.assign(ck, JSON.parse(localStorage.getItem(CK_KEY)) || {}, { opcoes: null, carregando: false, erro: '', cupomErro: '', erroPag: '' }); } catch {}
 // o CPF não entra: fica só na memória enquanto a página está aberta (LGPD)
-const CAMPOS_CK = ['cep', 'freteId', 'freteCep', 'metodo', 'pixNoCheckout', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
+const CAMPOS_CK = ['cep', 'freteId', 'freteCep', 'metodo', 'valorCartao', 'pixNoCheckout', 'cupomTxt', 'nome', 'telefone', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'];
 const salvarCk = () => gravar(CK_KEY, Object.fromEntries(CAMPOS_CK.map((k) => [k, ck[k]])));
 if (ck.cpf) { ck.cpf = ''; salvarCk(); } // apaga o CPF guardado por versões antigas do site
 const freteEscolhido = () => ck.opcoes?.find((o) => o.id === ck.freteId);
@@ -767,17 +767,38 @@ function opcoesFreteHtml() {
 // (sem a chave de API ele cobra o preço de cartão). Sem resposta do Worker (demonstração) vale o do painel.
 const pixCk = () => (ck.pixNoCheckout === false ? 0 : pixPct());
 // texto do botão de pagar conforme a forma escolhida (o valor aparece ao lado)
-const rotuloPagar = (metodo) => (metodo === 'pix' ? 'Pagar no Pix' : metodo === 'cartao' ? 'Pagar no cartão' : 'Pagar');
+const rotuloPagar = (metodo) => (metodo === 'pix' ? 'Pagar no Pix' : metodo === 'cartao' ? 'Pagar no cartão' : metodo === 'misto' ? 'Pagar em 2 partes' : 'Pagar');
+const numBr = (t) => { const n = parseFloat(String(t || '').replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+const fmtValor = (n) => (n ? n.toFixed(2).replace('.', ',') : '');
+// conta da tela de pagamento. Pix + cartão: o desconto do Pix vale só na parte do Pix (assets/data.js, pagamentoMisto)
+function contaPagamento() {
+  const frete = freteEscolhido()?.preco || 0;
+  if (ck.metodo !== 'misto') { const c = contaSacola(); return { conta: c, total: Math.round((c.total + frete) * 100) / 100, descontoPix: c.descontoPix, pctPix: c.pix, mx: null }; }
+  const c = contaSacola('cartao');
+  if (!(numBr(ck.valorCartao) > 0)) ck.valorCartao = fmtValor(Math.round((c.total + frete) / 2));
+  const mx = pagamentoMisto(loja, c, frete, numBr(ck.valorCartao), !pixCk());
+  return { conta: c, total: mx.total, descontoPix: mx.descontoPix, pctPix: mx.pct, mx };
+}
+function resumoPagHtml() {
+  const { conta, total, descontoPix, pctPix, mx } = contaPagamento();
+  const op = freteEscolhido();
+  return `<div class="l" style="margin-top:12px"><span>Produtos</span><span>${brl(conta.bruto)}</span></div>
+        ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
+        ${descontoPix ? `<div class="l desc"><span>Desconto no Pix (${pctPix}%${mx ? ' na parte do Pix' : ''})</span><span>− ${brl(descontoPix)}</span></div>` : ''}
+        <div class="l"><span>Frete</span><span>${op ? (op.preco ? brl(op.preco) : 'Grátis') : '—'}</span></div>
+        <div class="l t"><span>Total</span><span>${brl(total)}</span></div>
+        ${mx ? `<div class="mx-partes"><div><span>1º no Pix</span><b>${brl(mx.pix)}</b></div><div><span>2º no cartão</span><b>${brl(mx.cartao)}</b></div></div>` : ''}`;
+}
 function telaFinalizar() {
   if (!sacola.length) return telaSacola();
-  if (!pixCk()) ck.metodo = 'cartao';
+  if (!pixCk() && ck.metodo === 'pix') ck.metodo = 'cartao';
   const conta = contaSacola();
   const sub = conta.bruto;
   const pecas = conta.pecas;
   const op = freteEscolhido();
   const entrega = op && op.tipo !== 'retirada';
   const campo = (id, rot, extra = '') => `<label class="cmp"><span>${rot}</span><input data-ck="${id}" value="${esc(ck[id])}" ${extra}></label>`;
-  const totalFinal = conta.total + (op?.preco || 0);
+  const totalFinal = contaPagamento().total;
   const noPixTxt = ck.metodo === 'pix' && pixCk() ? ' no Pix' : '';
   const pagarTxt = rotuloPagar(ck.metodo);
   const cupomSugerido = camp?.cupom && sacola.some((i) => naCampanha(porId(i.id))) ? camp.cupom : '';
@@ -812,25 +833,26 @@ function telaFinalizar() {
           : `<button class="lnk-cupom" data-abrircupom aria-expanded="false" aria-controls="cupomBox">${ico('cupom', 18)} Tenho um cupom</button>`}
         ${ck.cupomErro ? `<p class="erro-ck" style="margin:6px 0 4px">${esc(ck.cupomErro)}</p>` : ''}
         ${ck.cupom && conta.regra === 'progressivo' ? `<p class="muted" style="font-size:13px;margin-top:6px">O combo (${esc(rotuloDesc(conta))}) dá mais desconto que o cupom, então vale ele. Os dois não somam.</p>` : ''}
-        ${pixCk() ? `<div class="opcoes metodos">
-          <label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixCk()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>
-          <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>Cartão de crédito</b><small>${TXT_PARC}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
-        </div>` : ''}
-        <div class="l" style="margin-top:12px"><span>Produtos</span><span>${brl(sub)}</span></div>
-        ${conta.desconto ? `<div class="l desc"><span>${esc(rotuloDesc(conta))}</span><span>− ${brl(conta.desconto)}</span></div>` : ''}
-        ${conta.descontoPix ? `<div class="l desc"><span>Desconto no Pix (${conta.pix}%)</span><span>− ${brl(conta.descontoPix)}</span></div>` : ''}
-        <div class="l"><span>Frete</span><span>${op ? (op.preco ? brl(op.preco) : 'Grátis') : '—'}</span></div>
-        <div class="l t"><span>Total</span><span>${brl(conta.total + (op?.preco || 0))}</span></div>
+        <div class="opcoes metodos">
+          ${pixCk() ? `<label class="op ${ck.metodo === 'pix' ? 'on' : ''}"><input type="radio" name="metodo" value="pix" ${ck.metodo === 'pix' ? 'checked' : ''}><span class="m"><b>Pix</b><small>${pixCk()}% de desconto · aprovação na hora</small></span><span class="v">${brl(contaSacola('pix').total)}</span></label>` : ''}
+          <label class="op ${ck.metodo === 'cartao' ? 'on' : ''}"><input type="radio" name="metodo" value="cartao" ${ck.metodo === 'cartao' ? 'checked' : ''}><span class="m"><b>${pixCk() ? 'Cartão de crédito' : 'Pix ou cartão'}</b><small>${TXT_PARC}</small></span><span class="v">${brl(contaSacola('cartao').total)}</span></label>
+          <label class="op ${ck.metodo === 'misto' ? 'on' : ''}"><input type="radio" name="metodo" value="misto" ${ck.metodo === 'misto' ? 'checked' : ''}><span class="m"><b>Pix + cartão</b><small>Divida o valor em 2 formas${pixCk() ? ` · ${pixCk()}% off na parte do Pix` : ''}</small></span></label>
+          ${ck.metodo === 'misto' ? `<div class="mx-box">
+            <label class="cmp"><span>Quanto você quer passar no cartão?</span><div class="mx-in"><i>R$</i><input data-ck="valorCartao" inputmode="decimal" value="${esc(ck.valorCartao)}" placeholder="0,00"></div></label>
+            <p class="mx-nota">O resto vai no Pix. Você paga primeiro o Pix e, em seguida, o cartão. O pedido é confirmado quando as duas partes forem pagas.</p>
+          </div>` : ''}
+        </div>
+        <div id="ckTot">${resumoPagHtml()}</div>
         ${ck.metodo === 'pix' && pixCk() ? `<p class="muted aviso-pix" role="note" style="font-size:13px;margin-top:8px">O desconto do Pix é aplicado na próxima tela, ao pagar no Pix. No cartão vale o preço de cartão.</p>` : ''}
         ${ck.erroPag ? `<div class="erro-pag" id="erroPag">${ico('alerta', 20)}<div><b>Não deu para abrir o pagamento agora.</b><span>Seu pedido não se perde: mande pelo WhatsApp que a loja finaliza com você na hora.</span>
           <button class="btn" data-whatsfin style="margin-top:12px">${icoWhats()} Finalizar pelo WhatsApp</button><button class="lnk" data-pagar>Tentar pagar de novo</button></div></div>` : ''}
-        <button class="btn pagar-in" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">${pagarTxt} · ${brl(totalFinal)}</button>
+        <button class="btn pagar-in" id="btPagar" data-pagar style="margin-top:16px${ck.erroPag ? ';display:none' : ''}">${pagarTxt} · ${brl(totalFinal)}</button>
         ${SELO}
         <button class="btn sec" data-whatsfin style="margin-top:14px">${icoWhats()} Prefiro combinar pelo WhatsApp</button>
       </section>
     </div>
     <div class="ck-barra" role="region" aria-label="Total e pagamento">
-      <div class="ck-tot"><small>Total${noPixTxt}${op ? '' : ' sem frete'}</small><b>${brl(totalFinal)}</b></div>
+      <div class="ck-tot"><small>Total${noPixTxt}${op ? '' : ' sem frete'}</small><b id="ckBarTot">${brl(totalFinal)}</b></div>
       <button class="btn" data-pagar ${ck.erroPag ? 'hidden' : ''}>${pagarTxt}</button>
     </div>`;
 }
@@ -877,6 +899,8 @@ async function pagarAgora(b) {
     const [k, msg] = Array.isArray(faltando) ? faltando : [faltando, 'Complete o endereço de entrega'];
     toast(msg); $(`[data-ck="${k}"]`)?.focus(); return;
   }
+  const cp = contaPagamento();
+  if (cp.mx && !cp.mx.ok) { toast(`No Pix + cartão, cada parte precisa ter pelo menos ${brl(MIN_PARTE)}`); $('[data-ck="valorCartao"]')?.focus(); return; }
   ck.erroPag = '';
   // LGPD: nome e WhatsApp só vão para a ficha do visitante depois desta ação explícita
   rs.contato(ck.nome, ck.telefone);
@@ -884,7 +908,7 @@ async function pagarAgora(b) {
   try {
     const r = await srv.pagar({
       itens: sacola, cep: ck.cep, freteId: ck.freteId,
-      cupom: ck.cupom?.codigo || '', metodo: ck.metodo,
+      cupom: ck.cupom?.codigo || '', metodo: ck.metodo, ...(cp.mx ? { valorCartao: cp.mx.cartao } : {}),
       cliente: { nome: ck.nome.trim(), telefone: ck.telefone, ...(op.tipo === 'transportadora' ? { cpf: soDigitos(ck.cpf) } : {}) },
       endereco: op.tipo === 'retirada' ? null : { rua: ck.rua, numero: ck.numero, complemento: ck.complemento, bairro: ck.bairro, cidade: ck.cidade, uf: ck.uf }
     });
@@ -898,6 +922,12 @@ $('#tela').addEventListener('input', (e) => {
   const k = e.target.dataset.ck;
   if (!k) return;
   ck[k] = e.target.value;
+  if (k === 'valorCartao') {
+    const t = $('#ckTot'); if (t) t.innerHTML = resumoPagHtml();
+    const tot = brl(contaPagamento().total);
+    const bt = $('#btPagar'); if (bt) bt.textContent = `${rotuloPagar('misto')} · ${tot}`;
+    const bb = $('#ckBarTot'); if (bb) bb.textContent = tot;
+  }
   if (k === 'cep') {
     const d = soDigitos(ck.cep);
     if (d.length === 8 && d !== ck.cepCotado) { ck.cepCotado = d; ck.cep = d; cotarFrete(); }
@@ -916,7 +946,7 @@ const pd = { q: null, carregando: false, res: null, erro: '' };
 function telaPedido() {
   const q = pd.q || {};
   if (q.demo === 'pagar') {
-    return `<div class="tit"><h1>Pagamento</h1><p>Pedido ${esc(q.pedido)}</p></div>
+    return `<div class="tit"><h1>Pagamento</h1><p>Pedido ${esc(q.pedido)}${q.parte ? ` · parte no ${q.parte === 'P' ? 'Pix' : 'cartão'}` : ''}</p></div>
       <div class="fin"><section class="passo">
         <p class="aviso-demo">Modo demonstração. Com tudo ligado, aqui abre a página segura da InfinitePay, com Pix e cartão (${TXT_PARC}).</p>
         <button class="btn" data-sim="pix" style="margin-top:16px">Simular pagamento com Pix</button>
@@ -927,7 +957,10 @@ function telaPedido() {
   const r = pd.res;
   if (!r) return `<div class="vazio2"><b>Não deu para confirmar agora</b>${esc(pd.erro)}<button class="btn mini" data-reconfirmar style="margin-top:6px">Tentar de novo</button></div>`;
   const avisar = linkWhats(`Olá! ${r.pago ? 'Acabei de pagar' : 'Tentei pagar'} o pedido *${r.pedido}* pelo site (${brl(r.total)}).`);
-  const itens = `<div class="itens">${(r.itens || []).map((i) => `<div class="mini-i"><span>${i.qtd}x ${esc(i.nome)} <small>${esc(i.modelo ? rotuloVar(i.tam, i.modelo) : i.tam)}</small></span><span>${brl(i.preco * i.qtd)}</span></div>`).join('')}
+  // Pix + cartão: o preço gravado das peças já tem o desconto do Pix espalhado; aqui mostra o preço antes dele
+  const somaIt = (r.itens || []).reduce((t, i) => t + i.preco * i.qtd, 0);
+  const fx = r.partes && r.descontoPix && somaIt > 0 ? (somaIt + r.descontoPix) / somaIt : 1;
+  const itens = `<div class="itens">${(r.itens || []).map((i) => `<div class="mini-i"><span>${i.qtd}x ${esc(i.nome)} <small>${esc(i.modelo ? rotuloVar(i.tam, i.modelo) : i.tam)}</small></span><span>${brl((fx !== 1 && !r.desconto && i.cheio ? (i.brinde ? 0 : i.cheio) : Math.round(i.preco * fx * 100) / 100) * i.qtd)}</span></div>`).join('')}
     ${r.desconto ? `<div class="mini-i"><span>${r.cupom ? 'Cupom ' + esc(r.cupom.codigo) : 'Combo'}</span><span>− ${brl(r.desconto)}</span></div>` : ''}
     ${r.descontoPix ? `<div class="mini-i"><span>Desconto no Pix</span><span>− ${brl(r.descontoPix)}</span></div>` : ''}
     <div class="mini-i"><span>${esc(r.frete?.nome || 'Entrega')}</span><span>${r.frete?.preco ? brl(r.frete.preco) : 'Grátis'}</span></div>
@@ -940,6 +973,17 @@ function telaPedido() {
         ${r.recibo ? `<a class="btn sec" href="${esc(r.recibo)}" target="_blank" rel="noopener" style="margin-top:10px">Ver comprovante</a>` : ''}
         <a class="lnk" href="#inicio">Voltar ao catálogo</a>
       </div>`;
+  if (Array.isArray(r.partes)) {
+    const pagas = r.partes.filter((x) => x.pago).length;
+    const nome = (x) => (x.metodo === 'pix' ? 'Pix' : 'cartão');
+    return `<div class="ok-pg"><div class="ic-ok ${pagas ? '' : 'esp'}">${ico(pagas ? 'check' : 'alerta', 34)}</div><h1>${pagas ? `Parte no ${nome(r.partes.find((x) => x.pago))} paga` : 'Pagamento ainda não confirmado'}</h1><p>Pedido <b>${esc(r.pedido)}</b>. ${pagas ? 'Agora falta só a outra parte para confirmar o pedido.' : 'Se você já pagou, aguarde alguns segundos e confira de novo.'}</p></div>
+      <div class="fin" style="padding-top:0"><div class="partes-pg">${r.partes.map((x, k) => `<div class="pt ${x.pago ? 'ok' : ''}"><span>${k + 1}ª parte · ${nome(x)}</span><b>${brl(x.valor)}</b>${x.pago ? `<em>${ico('check', 16)} Paga</em>` : x.link ? `<a class="btn" href="${esc(x.link)}">Pagar ${brl(x.valor)} no ${nome(x)}</a>` : ''}</div>`).join('')}</div></div>
+      ${itens}
+      <div class="fin" style="padding-top:4px">
+        <button class="btn sec" data-reconfirmar>Conferir de novo</button>
+        <a class="btn sec" href="${avisar}" target="_blank" rel="noopener" style="margin-top:10px">${icoWhats()} Falar com a loja</a>
+      </div>`;
+  }
   return `<div class="ok-pg"><div class="ic-ok esp">${ico('alerta', 34)}</div><h1>Pagamento ainda não confirmado</h1><p>Pedido <b>${esc(r.pedido)}</b>. Se você já pagou, aguarde alguns segundos e confira de novo.</p></div>
     ${itens}
     <div class="fin" style="padding-top:4px">
@@ -965,7 +1009,7 @@ async function confirmarPedido() {
   pd.carregando = false; render();
 }
 function simularPagamento(metodo) {
-  pd.q = { pedido: pd.q.pedido, transaction_nsu: 'DEMO' + Date.now(), slug: 'demo', capture_method: metodo };
+  pd.q = { pedido: pd.q.pedido, ...(pd.q.parte ? { parte: pd.q.parte } : {}), transaction_nsu: 'DEMO' + Date.now(), slug: 'demo', capture_method: metodo };
   history.replaceState(null, '', `${location.pathname}?${new URLSearchParams(pd.q)}`);
   confirmarPedido();
 }

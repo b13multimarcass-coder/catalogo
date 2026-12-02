@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261130b';
-import { cepNaLista } from './cep.js?v=20261130b';
-import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261130b';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261202a';
+import { cepNaLista } from './cep.js?v=20261202a';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261202a';
 
 // Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
 // projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
@@ -20,7 +20,7 @@ export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname))
 let api;
 export async function abrir() {
   // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261130b'));
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261202a'));
   return api;
 }
 
@@ -496,6 +496,20 @@ export function calcularPedido(cfg, linhas, cupom, metodo) {
   const bruto = soma('cheio'), aposDesc = soma('semPix'), total = soma('final');
   const grupos = nCombo ? [{ categoria: cats.length === 1 ? cats[0] : 'combo', pecas: nCombo, faixa }] : [];
   return { itens, pecas, grupos, combo: { categorias: cats, pecas: nCombo }, bruto, pct, regra, faixa, cupom: regra === 'cupom' ? cupom : null, desconto: r2(bruto - aposDesc), pix, descontoPix: r2(aposDesc - total), total };
+}
+// Pix + cartão: o cliente diz quanto vai no cartão; o resto vai no Pix, com o desconto do Pix só na parte do Pix.
+// semDesconto: o Worker sem a chave da InfinitePay não dá desconto do Pix (igual ao pagamento normal).
+// Mesma regra de servidor/worker.js (pagamentoMisto): mude nos dois lugares.
+export const MIN_PARTE = 5;
+export function pagamentoMisto(cfg, conta, frete, valorCartao, semDesconto) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const pct = semDesconto ? 0 : Math.min(30, Math.max(0, Number(cfg.pixDesconto) || 0));
+  const bruto = r2(conta.total + (Number(frete) || 0));
+  const cartao = r2(Number(valorCartao) || 0);
+  const resto = r2(bruto - cartao);
+  const descontoPix = bruto > 0 && resto > 0 ? r2(conta.total * (resto / bruto) * pct / 100) : 0;
+  const pix = r2(resto - descontoPix);
+  return { cartao, pix, descontoPix, pct, bruto, total: r2(cartao + pix), ok: cartao >= MIN_PARTE && pix >= MIN_PARTE };
 }
 export const persDe = (cfg) => ({ ativo: false, preco: 30, maxNome: 12, ...(cfg.pers || {}) });
 // patches oferecidos junto da personalização (painel > Loja). Mesma regra em servidor/worker.js.

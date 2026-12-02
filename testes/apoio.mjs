@@ -31,7 +31,7 @@ export function bancoFalso() {
     if (u.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'tk', expires_in: 3600 });
     if (u.hostname === 'api.checkout.infinitepay.io' && u.pathname === '/payment_check') {
       const b = JSON.parse(init.body);
-      const pedido = docs.get(`pedidos/${b.order_nsu}`);
+      const pedido = docs.get(`pedidos/${String(b.order_nsu).replace(/-(P|C)$/, "")}`); // Pix + cartão: pedido-P / pedido-C
       // falso.check: campos que o teste quer forçar na resposta (ex.: amount, paid_amount)
       return Response.json({ success: true, paid: true, amount: Math.round(Number(pedido.fields.total.doubleValue ?? pedido.fields.total.integerValue) * 100), capture_method: falso.meio, installments: falso.parcelas, ...(falso.check || {}) });
     }

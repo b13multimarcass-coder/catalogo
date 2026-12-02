@@ -203,7 +203,7 @@ test('banner-cedo: lê os campos do documento; 404 ou erro de rede viram null', 
 });
 test('index.html: banner-cedo no <head>, script clássico (sem async nem módulo), antes da vitrine; preconnect do Firestore', () => {
   const head = idx.slice(0, idx.indexOf('</head>'));
-  assert.match(head, /<script src="assets\/banner-cedo\.js\?v=20261130b"><\/script>/);
+  assert.match(head, /<script src="assets\/banner-cedo\.js\?v=20261202a"><\/script>/);
   assert.doesNotMatch(head, /banner-cedo\.js[^>]*(async|defer|type="module")/);
   assert.match(head, /<link rel="preconnect" href="https:\/\/firestore\.googleapis\.com" crossorigin>/);
   assert.ok(idx.indexOf('banner-cedo.js') < idx.indexOf('assets/vitrine.js'));
@@ -312,7 +312,7 @@ test('nada lê a coleção config inteira (config/banner não vaza para quem lê
 });
 test('escritas no Firestore: só entrou config/banner (capas e produtos.capaV já existiam)', () => {
   const alvos = [...dat.matchAll(/(setDoc|deleteDoc|\.set|\.update|\.delete)\(doc\(db, '([a-z]+)'(?:, '([a-z]+)')?/g)].map((m) => m[2] + (m[3] ? '/' + m[3] : ''));
-  assert.deepEqual([...new Set(alvos)].sort(), ['capas', 'config/banner', 'config/loja', 'cupons', 'dias', 'fotos', 'interno/remetente', 'leads', 'movimentos', 'pedidos', 'priv', 'produtos', 'stats', 'visitantes']);
+  assert.deepEqual([...new Set(alvos)].sort(), ['capas', 'config/banner', 'config/loja', 'cupons', 'dias', 'fotos', 'interno/gestao', 'interno/remetente', 'leads', 'movimentos', 'pedidos', 'priv', 'produtos', 'stats', 'visitantes']);
   const iG = dat.indexOf('async gravarCapas'), g = dat.slice(iG, dat.indexOf('async contar', iG));
   assert.ok(g.indexOf('await bc.commit()') < g.indexOf("bp.update(doc(db, 'produtos', id), { capaV: v"), 'capas antes de capaV');
 });
@@ -511,8 +511,8 @@ test('capas JPEG: botões, cópia de segurança reaproveitada (capasCopia com as
 });
 
 /* ---------- cache ---------- */
-test('cache: versão 20261130b em todos os HTML e JS que usam ?v=', () => {
+test('cache: versão 20261202a em todos os HTML e JS que usam ?v=', () => {
   const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
   const versoes = new Set(arqs.flatMap((f) => [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1])));
-  assert.deepEqual([...versoes], ['20261130b']);
+  assert.deepEqual([...versoes], ['20261202a']);
 });

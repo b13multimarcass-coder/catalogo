@@ -1,7 +1,7 @@
 // Frete e pagamento: fala com o servidor (servidor/worker.js) ou simula tudo no modo demonstração.
-import { SERVIDOR_URL } from './config.js?v=20261130b';
-import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS, varDe } from './data.js?v=20261130b';
-import { tokenTurnstile } from './turnstile.js?v=20261130b';
+import { SERVIDOR_URL } from './config.js?v=20261202a';
+import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS, varDe, pagamentoMisto, MIN_PARTE } from './data.js?v=20261202a';
+import { tokenTurnstile } from './turnstile.js?v=20261202a';
 
 export const real = !!SERVIDOR_URL && modo === 'firebase';
 
@@ -72,28 +72,43 @@ export function criar(api, loja, produtos) {
       const cupom = dados.cupom ? await this.cupom(dados.cupom) : null;
       const metodo = dados.metodo === 'pix' ? 'pix' : 'cartao';
       const conta = calcularPedido(loja, linhas(dados.itens), cupom, metodo);
-      const itens = conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
+      // Pix + cartão (mesma regra do servidor): duas partes, desconto do Pix espalhado no preço das peças
+      const mx = dados.metodo === 'misto' ? pagamentoMisto(loja, conta, frete.preco, dados.valorCartao) : null;
+      if (mx && !mx.ok) throw new Error(`No Pix + cartão, cada parte precisa ter pelo menos R$ ${MIN_PARTE},00`);
+      const fator = mx && conta.total > 0 ? (conta.total - mx.descontoPix) / conta.total : 1;
+      const itens = conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: Math.round(final * fator * 100) / 100, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) }));
       const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6);
+      const linkParte = (p) => `${location.pathname}?pedido=${id}&parte=${p}&demo=pagar`;
       const tel = soDigitos(dados.cliente.telefone);
       await api.salvarPedido({
         id, criadoEm: Date.now(), status: 'aguardando',
-        itens, subtotal: conta.bruto, metodo,
+        itens, subtotal: conta.bruto, metodo: mx ? 'misto' : metodo,
         ...(conta.regra ? { regra: conta.regra, desconto: conta.desconto } : {}), ...(conta.cupom ? { cupom: conta.cupom } : {}),
-        ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}), frete: { id: frete.id, tipo: frete.tipo, servicoId: frete.servicoId || null, nome: frete.nome, empresa: frete.empresa || '', preco: frete.preco, prazo: frete.prazo || null },
-        total: Math.round((conta.total + frete.preco) * 100) / 100,
+        ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}), ...(mx?.descontoPix ? { descontoPix: mx.descontoPix } : {}),
+        ...(mx ? { partes: [{ p: 'P', metodo: 'pix', valor: mx.pix, pago: false, link: linkParte('P') }, { p: 'C', metodo: 'cartao', valor: mx.cartao, pago: false, link: linkParte('C') }] } : {}),
+        frete: { id: frete.id, tipo: frete.tipo, servicoId: frete.servicoId || null, nome: frete.nome, empresa: frete.empresa || '', preco: frete.preco, prazo: frete.prazo || null },
+        total: mx ? mx.total : Math.round((conta.total + frete.preco) * 100) / 100,
         cliente: { nome: dados.cliente.nome.trim(), telefone: tel.length <= 11 ? '55' + tel : tel, ...(dados.cliente.cpf ? { cpf: soDigitos(dados.cliente.cpf) } : {}) },
         endereco: frete.tipo === 'retirada' ? null : { cep: soDigitos(dados.cep), ...dados.endereco }, pagamento: {}
       });
-      return { pedido: id, url: `${location.pathname}?pedido=${id}&demo=pagar` };
+      return { pedido: id, url: mx ? linkParte('P') : `${location.pathname}?pedido=${id}&demo=pagar` };
     },
 
     // confere o pagamento quando o cliente volta da InfinitePay
     async confirmar(q) {
-      if (real) return chamar('/confirmar', { pedido: q.pedido, transaction_nsu: q.transaction_nsu, slug: q.slug, receipt_url: q.receipt_url });
+      if (real) return chamar('/confirmar', { pedido: q.pedido, transaction_nsu: q.transaction_nsu, slug: q.slug, receipt_url: q.receipt_url, parte: q.parte || '' });
       await espera(500);
       const p = (await api.pedidos()).find((x) => x.id === q.pedido);
       if (!p) throw new Error('Pedido não encontrado');
-      if (p.status === 'aguardando' && q.transaction_nsu) {
+      // Pix + cartão: marca a parte; só a última parte paga fecha o pedido (abaixo)
+      let fechar = p.status === 'aguardando' && q.transaction_nsu;
+      if (fechar && Array.isArray(p.partes)) {
+        const x = p.partes.find((y) => y.p === q.parte);
+        if (x && !x.pago) Object.assign(x, { pago: true, pagoEm: Date.now(), capturado: q.capture_method || 'pix', valorPago: x.valor });
+        fechar = p.partes.every((y) => y.pago);
+        await api.atualizarPedido(p.id, { partes: p.partes });
+      }
+      if (fechar) {
         // mesma regra do servidor: reconfere o estoque, nunca deixa negativo e marca o que faltou
         const priv = await api.privados();
         const faltas = [];
@@ -107,10 +122,12 @@ export function criar(api, loja, produtos) {
         const meio = q.capture_method || 'pix';
         const divergente = p.metodo === 'pix' && Number(p.descontoPix) > 0 && meio !== 'pix';
         const obs = [divergente && `Escolheu Pix no site (desconto de R$ ${Number(p.descontoPix).toFixed(2).replace('.', ',')}), mas pagou com cartão. Confira antes de enviar.`, faltas.length && `Pago, mas sem estoque: ${faltas.join('; ')}.`].filter(Boolean).join(' · ');
-        Object.assign(p, { status: faltas.length ? 'pago_sem_estoque' : divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(), pagamento: { metodo: meio, parcelas: 1, recibo: '' } }, divergente ? { meioDivergente: true } : {}, obs ? { obs } : {});
+        const pagamento = Array.isArray(p.partes) ? { metodo: 'misto', partes: p.partes.map((y) => ({ metodo: y.capturado, valor: y.valorPago, parcelas: 1, recibo: '' })), recibo: '' } : { metodo: meio, parcelas: 1, recibo: '' };
+        Object.assign(p, { status: faltas.length ? 'pago_sem_estoque' : divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(), pagamento }, divergente ? { meioDivergente: true } : {}, obs ? { obs } : {});
         await api.atualizarPedido(p.id, { status: p.status, pagoEm: p.pagoEm, pagamento: p.pagamento, ...(divergente ? { meioDivergente: true } : {}), ...(obs ? { obs } : {}) });
       }
-      return { pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '' };
+      return { pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status), itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '',
+        ...(Array.isArray(p.partes) ? { partes: p.partes.map((x) => ({ p: x.p, metodo: x.metodo, valor: x.valor, pago: !!x.pago, ...(x.pago ? {} : { link: x.link || '' }) })) } : {}) };
     }
   };
 }

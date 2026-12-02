@@ -117,7 +117,7 @@ export default {
       if (url.pathname === '/cancelar-envio') return json(await cancelarEnvio(env, b, req), 200, cors);
       if (url.pathname === '/confirmar') {
         if (!b.pedido) throw falha('Pedido n\u00e3o informado');
-        return json(await verificar(env, b.pedido, b.transaction_nsu, b.slug, b.receipt_url), 200, cors);
+        return json(await verificar(env, b.pedido, b.transaction_nsu, b.slug, b.receipt_url, b.parte === 'P' || b.parte === 'C' ? b.parte : ''), 200, cors);
       }
       return json({ erro: 'Caminho n\u00e3o encontrado' }, 404, cors);
     } catch (e) {
@@ -329,6 +329,21 @@ async function lerCupom(env, codigo) {
   return { codigo: c, pct };
 }
 
+// Pix + cartao: o cliente diz quanto vai no cartao; o resto vai no Pix, com o desconto do Pix so na parte do Pix.
+// Mesma regra de assets/vitrine.js e assets/servidor.js (pagamentoMisto): mude nos tres lugares.
+// Sem a chave da InfinitePay nao ha desconto do Pix (pct 0), igual ao pagamento normal.
+const MIN_PARTE = 5;
+function pagamentoMisto(cfg, conta, frete, valorCartao, semDesconto) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const pct = semDesconto ? 0 : Math.min(30, Math.max(0, Number(cfg.pixDesconto) || 0));
+  const bruto = r2(conta.total + (Number(frete) || 0));
+  const cartao = r2(Number(valorCartao) || 0);
+  const resto = r2(bruto - cartao);
+  const descontoPix = bruto > 0 && resto > 0 ? r2(conta.total * (resto / bruto) * pct / 100) : 0;
+  const pix = r2(resto - descontoPix);
+  return { cartao, pix, descontoPix, pct, bruto, total: r2(cartao + pix), ok: cartao >= MIN_PARTE && pix >= MIN_PARTE };
+}
+
 /* ---------------- pagamento ---------------- */
 async function pagar(env, b, workerUrl) {
   const cfg = (await fsGet(env, 'config/loja'))?.data || {};
@@ -343,6 +358,11 @@ async function pagar(env, b, workerUrl) {
   const metodo = comChave && b.metodo === 'pix' ? 'pix' : 'cartao';
   // preco de cada peca ja com os descontos (e o que vai para a InfinitePay e para o lucro no painel)
   const conta = calcularPedido(cfg, linhas, cupom, metodo);
+  // Pix + cartao: duas cobrancas (pedido-P e pedido-C); a conta base e a de cartao
+  const mx = b.metodo === 'misto' ? pagamentoMisto(cfg, conta, frete.preco, b.valorCartao, !comChave) : null;
+  if (mx && !mx.ok) throw falha(`No Pix + cart\u00e3o, cada parte precisa ter pelo menos R$ ${MIN_PARTE},00`);
+  // o desconto da parte no Pix e espalhado no preco das pecas (assim o lucro no painel fica certo)
+  const fator = mx && conta.total > 0 ? (conta.total - mx.descontoPix) / conta.total : 1;
 
   const nome = String(b.cliente?.nome || '').trim().slice(0, 80);
   const tel = soDigitos(b.cliente?.telefone);
@@ -359,14 +379,14 @@ async function pagar(env, b, workerUrl) {
   }
 
   const id = 'B13-' + Date.now().toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
-  const total = Math.round((conta.total + frete.preco) * 100) / 100;
+  const total = mx ? mx.total : Math.round((conta.total + frete.preco) * 100) / 100;
   // Com a chave de API o link sai a preco de cartao e a propria InfinitePay da o desconto se o
   // cliente pagar no Pix (options.discounts.pix). Guardamos os dois precos para conferir em verificar().
   const contaCartao = metodo === 'cartao' ? conta : calcularPedido(cfg, linhas, cupom, 'cartao');
   const contaPix = metodo === 'pix' ? conta : calcularPedido(cfg, linhas, cupom, 'pix');
   const pctPix = contaPix.pix;
   let precos = null;
-  if (comChave) {
+  if (comChave && !mx) {
     const totalCartao = Math.round((contaCartao.total + frete.preco) * 100) / 100;
     const totalPix = Math.round((contaPix.total + frete.preco) * 100) / 100;
     // a InfinitePay pode aplicar o % sobre o link todo (frete junto) e arredondar diferente:
@@ -380,10 +400,11 @@ async function pagar(env, b, workerUrl) {
   }
   const pedido = {
     id, criadoEm: Date.now(), status: 'aguardando',
-    itens: conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: final, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
-    subtotal: conta.bruto, metodo,
+    itens: conta.itens.map(({ id, nome, tam, modelo, qtd, final, cheio, pers, brinde }) => ({ id, nome, tam, ...(modelo ? { modelo } : {}), qtd, preco: Math.round(final * fator * 100) / 100, cheio, ...(pers ? { pers } : {}), ...(brinde ? { brinde: true } : {}) })),
+    subtotal: conta.bruto, metodo: mx ? 'misto' : metodo,
     ...(conta.regra ? { regra: conta.regra, desconto: conta.desconto } : {}), ...(conta.cupom ? { cupom: conta.cupom } : {}),
-    ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}),
+    ...(conta.descontoPix ? { descontoPix: conta.descontoPix } : {}), ...(mx?.descontoPix ? { descontoPix: mx.descontoPix } : {}),
+    ...(mx ? { partes: [{ p: 'P', metodo: 'pix', valor: mx.pix, pago: false }, { p: 'C', metodo: 'cartao', valor: mx.cartao, pago: false }] } : {}),
     frete: { id: frete.id, tipo: frete.tipo, servicoId: frete.servicoId || null, nome: frete.nome, empresa: frete.empresa || '', preco: frete.preco, prazo: frete.prazo || null },
     total, cliente: { nome, telefone, ...(cpf ? { cpf } : {}) }, endereco, pagamento: {},
     ...(precos ? { precos } : {})
@@ -421,15 +442,34 @@ async function pagar(env, b, workerUrl) {
       ...(pctPix > 0 ? { discounts: { pix: pctPix } } : {})
     };
   }
-  const r = await fetch(`${IP_API}/links`, { method: 'POST', headers, body: JSON.stringify(corpo) });
-  const resp = await r.json().catch(() => ({}));
-  if (!r.ok || !resp.url) {
-    console.error('infinitepay links', r.status, JSON.stringify(resp));
-    await fsSet(env, `pedidos/${id}`, { status: 'cancelado', obs: 'Falha ao criar o pagamento' }, { campos: ['status', 'obs'] });
-    throw falha('N\u00e3o deu para abrir o pagamento agora. Tente de novo ou pe\u00e7a pelo WhatsApp.');
+  const criarLink = async (c) => {
+    const r = await fetch(`${IP_API}/links`, { method: 'POST', headers, body: JSON.stringify(c) });
+    const resp = await r.json().catch(() => ({}));
+    if (!r.ok || !resp.url) {
+      console.error('infinitepay links', r.status, JSON.stringify(resp));
+      await fsSet(env, `pedidos/${id}`, { status: 'cancelado', obs: 'Falha ao criar o pagamento' }, { campos: ['status', 'obs'] });
+      throw falha('N\u00e3o deu para abrir o pagamento agora. Tente de novo ou pe\u00e7a pelo WhatsApp.');
+    }
+    return resp.url;
+  };
+  if (mx) {
+    // duas cobrancas: a parte no Pix e a do cartao (order_nsu = pedido-P e pedido-C). Com a chave, cada
+    // link aceita so o seu meio (o desconto ja esta no valor da parte do Pix, sem discounts).
+    const resumo = `${conta.itens.filter((l) => !l.brinde).map((l) => `${l.qtd}x ${descItem(l)}`).join(', ')}${frete.preco > 0 ? ` + frete ${frete.nome}` : ''}`;
+    const parte = (p, valor, rot, meio) => ({
+      ...corpo, order_nsu: `${id}-${p}`, redirect_url: `${site}?pedido=${id}&parte=${p}`,
+      items: [{ description: `Pedido ${id} - parte no ${rot}: ${resumo}`.slice(0, 250), price: Math.round(valor * 100), quantity: 1 }],
+      ...(comChave ? { options: { ...(meio === 'credit_card' ? { assured_installments: PARC_SEM_JUROS } : {}), single_payment: true, payment_methods_enabled: [meio] } } : {})
+    });
+    const linkP = await criarLink(parte('P', mx.pix, 'Pix', 'pix'));
+    const linkC = await criarLink(parte('C', mx.cartao, 'cart\u00e3o', 'credit_card'));
+    const partes = pedido.partes.map((x) => ({ ...x, link: x.p === 'P' ? linkP : linkC }));
+    await fsSet(env, `pedidos/${id}`, { linkPagamento: linkP, partes }, { campos: ['linkPagamento', 'partes'] });
+    return { pedido: id, url: linkP };
   }
-  await fsSet(env, `pedidos/${id}`, { linkPagamento: resp.url }, { campos: ['linkPagamento'] });
-  return { pedido: id, url: resp.url };
+  const url = await criarLink(corpo);
+  await fsSet(env, `pedidos/${id}`, { linkPagamento: url }, { campos: ['linkPagamento'] });
+  return { pedido: id, url };
 }
 const descItem = (l) => `${nomeVar(l.nome, l.tam, l.modelo)}${l.pers ? ` ${l.pers.nome} ${l.pers.numero}${l.pers.patch ? ' + patch ' + l.pers.patch : ''}`.replace(/\s+/g, ' ').trimEnd() : ''}`;
 // so aceita comprovante hospedado pela propria InfinitePay
@@ -439,11 +479,15 @@ function reciboSeguro(u) {
 const txt = (v, max = 80) => String(v || '').trim().slice(0, max);
 
 // Confere o pagamento na InfinitePay. Se aprovado: marca pago, baixa estoque e lanca a venda (uma vez so).
-async function verificar(env, id, transacao, slug, recibo) {
+async function verificar(env, id, transacao, slug, recibo, parte) {
+  // Pix + cartao: o order_nsu vem como B13-XXXX-P (parte no Pix) ou B13-XXXX-C (parte no cartao)
+  const m = /^(.+)-(P|C)$/.exec(String(id));
+  if (m) { id = m[1]; parte = m[2]; }
   const doc = await fsGet(env, `pedidos/${encodeURIComponent(id)}`);
   if (!doc) throw falha('Pedido n\u00e3o encontrado');
   const p = doc.data;
   if (p.status !== 'aguardando' || !transacao || !slug) return publico(p);
+  if (Array.isArray(p.partes)) return verificarParte(env, doc, p, parte, transacao, slug, recibo);
 
   const r = await fetch(`${IP_API}/payment_check`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -488,7 +532,42 @@ async function verificar(env, id, transacao, slug, recibo) {
   // a condicao updateTime garante que so um (webhook ou volta do cliente) faca a baixa
   const ok = await fsSet(env, `pedidos/${id}`, pago, { campos: ['status', 'pagoEm', 'pagamento', ...Object.keys(ajuste), ...(divergente ? ['meioDivergente', 'obs'] : [])], updateTime: doc.updateTime, tolerante: true });
   if (!ok) return publico((await fsGet(env, `pedidos/${id}`)).data);
+  return publico(await fecharVenda(env, id, p, pago));
+}
 
+// Pix + cartao: confere uma parte. Quando a ultima parte e paga, o pedido vira pago e a venda fecha.
+async function verificarParte(env, doc, p, parte, transacao, slug, recibo) {
+  const x = p.partes.find((y) => y.p === parte);
+  if (!x || x.pago) return publico(p);
+  const id = p.id;
+  const r = await fetch(`${IP_API}/payment_check`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ handle: env.INFINITEPAY_HANDLE, order_nsu: `${id}-${parte}`, transaction_nsu: String(transacao), slug: String(slug) })
+  });
+  const c = await r.json().catch(() => ({}));
+  if (!(c.success && c.paid)) return publico(p);
+  const meio = String(c.capture_method || '');
+  // Pix: vale o que entrou (paid_amount). Cartao: o valor do link (amount; paid_amount pode ser maior com juros).
+  const recebido = Number(x.metodo === 'pix' ? (c.paid_amount ?? c.amount) : c.amount);
+  if (!(recebido >= Math.round(x.valor * 100))) return publico(p);
+  const partes = p.partes.map((y) => (y.p === parte ? { ...y, pago: true, pagoEm: Date.now(), capturado: meio, parcelas: c.installments || 1, valorPago: (c.paid_amount || c.amount) / 100, transacao: String(transacao), slug: String(slug), recibo: reciboSeguro(recibo) } : y));
+  const tudo = partes.every((y) => y.pago);
+  // a parte do Pix (com desconto) paga no cartao: a loja confere antes de enviar
+  const divergente = tudo && partes.some((y) => y.metodo === 'pix' && y.capturado && y.capturado !== 'pix');
+  const campos = tudo ? {
+    partes, status: divergente ? 'pago_meio_divergente' : 'pago', pagoEm: Date.now(),
+    pagamento: { metodo: 'misto', partes: partes.map((y) => ({ metodo: y.capturado || (y.metodo === 'pix' ? 'pix' : 'credit_card'), valor: y.valorPago || y.valor, parcelas: y.parcelas || 1, recibo: y.recibo || '' })), recibo: partes.find((y) => y.recibo)?.recibo || '' },
+    ...(divergente ? { meioDivergente: true, obs: 'Na parte do Pix (com desconto), o cliente pagou no cart\u00e3o. Confira antes de enviar.' } : {})
+  } : { partes, linkPagamento: partes.find((y) => !y.pago)?.link || p.linkPagamento || '' };
+  // a condicao updateTime garante que so um (webhook ou volta do cliente) grave e, no fim, faca a baixa
+  const ok = await fsSet(env, `pedidos/${id}`, campos, { campos: Object.keys(campos), updateTime: doc.updateTime, tolerante: true });
+  if (!ok) return publico((await fsGet(env, `pedidos/${id}`)).data);
+  if (!tudo) return publico({ ...p, ...campos });
+  return publico(await fecharVenda(env, id, p, campos));
+}
+
+// Pedido pago: baixa o estoque, lanca a venda no painel e devolve o pedido atualizado.
+async function fecharVenda(env, id, p, pago) {
   // Baixa o estoque reconferindo na hora (duas pessoas podem ter pago a ultima peca ao mesmo tempo).
   // Nunca fica negativo: o que faltar marca o pedido como "pago_sem_estoque" para a loja resolver.
   const faltas = [];
@@ -508,7 +587,7 @@ async function verificar(env, id, transacao, slug, recibo) {
     await fsSet(env, `pedidos/${id}`, sem, { campos: ['status', 'obs'] });
     Object.assign(pago, sem);
   }
-  return publico({ ...p, ...pago });
+  return { ...p, ...pago };
 }
 // Escrita condicional (so grava se ninguem mexeu no produto desde a leitura). Devolve quantas pecas
 // baixou (0 se nao tinha) ou null se nao conseguiu gravar depois de varias tentativas.
@@ -531,7 +610,8 @@ async function baixarEstoque(env, produtoId, tam, modelo, qtd) {
 // O que o cliente pode ver do pedido
 const publico = (p) => ({
   pedido: p.id, status: p.status, pago: STATUS_PAGOS.includes(p.status),
-  itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || ''
+  itens: p.itens, subtotal: p.subtotal, cupom: p.cupom || null, regra: p.regra || '', desconto: p.desconto || 0, descontoPix: p.descontoPix || 0, frete: p.frete, total: p.total, recibo: p.pagamento?.recibo || '', metodo: p.pagamento?.metodo || '',
+  ...(Array.isArray(p.partes) ? { partes: p.partes.map((x) => ({ p: x.p, metodo: x.metodo, valor: x.valor, pago: !!x.pago, ...(x.pago ? {} : { link: x.link || '' }) })) } : {})
 });
 
 /* ---------------- etiqueta (Melhor Envio) ---------------- */

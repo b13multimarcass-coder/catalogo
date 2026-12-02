@@ -86,8 +86,10 @@ test('checkout: Worker com pixNoCheckout false não oferece Pix com desconto (s�
   // a resposta do /frete é que liga/desliga; só false explícito desliga (worker antigo continua igual)
   assert.match(v, /ck\.pixNoCheckout = r\.pixNoCheckout === false \? false : undefined/);
   const tela = v.slice(v.indexOf('function telaFinalizar'), v.indexOf('const cupomAberto'));
-  assert.match(tela, /if \(!pixCk\(\)\) ck\.metodo = 'cartao'/);
-  assert.match(tela, /\$\{pixCk\(\) \? `<div class="opcoes metodos">/);
+  // sem desconto no Pix, a opção "Pix" some (Pix + cartão continua, sem desconto na parte do Pix)
+  assert.match(tela, /if \(!pixCk\(\) && ck\.metodo === 'pix'\) ck\.metodo = 'cartao'/);
+  assert.match(tela, /\$\{pixCk\(\) \? `<label class="op \$\{ck\.metodo === 'pix'/);
+  assert.match(v, /pagamentoMisto\(loja, c, frete, numBr\(ck\.valorCartao\), !pixCk\(\)\)/);
   assert.doesNotMatch(tela, /pixPct\(\)/, 'o checkout só usa pixCk()');
   assert.match(tela, /O desconto do Pix é aplicado na próxima tela, ao pagar no Pix\. No cartão vale o preço de cartão\./);
   // o modo demonstração (assets/servidor.js) não manda pixNoCheckout
