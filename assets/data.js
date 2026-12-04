@@ -1,9 +1,9 @@
 // Camada de dados: o mesmo conjunto de funções roda em dois modos.
 // - demo: dados no localStorage, com produtos de exemplo
 // - firebase: Auth + Firestore (plano gratuito). Fotos comprimidas ficam no Firestore.
-import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261202a';
-import { cepNaLista } from './cep.js?v=20261202a';
-import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261202a';
+import { FB_CFG, FB_HOSTS, LOJA_PADRAO } from './config.js?v=20261204a';
+import { cepNaLista } from './cep.js?v=20261204a';
+import { comCache, catalogoSemFotos, temSemCapa } from './cache.js?v=20261204a';
 
 // Emulador local (só no computador de quem testa): http://localhost:8000/?emulador liga o Firebase com o
 // projeto demo-b13 no Firestore (127.0.0.1:8080) e no Auth (127.0.0.1:9099). Vale até fechar a aba.
@@ -20,7 +20,7 @@ export const modo = EMULADOR || (FB_CFG && FB_HOSTS.includes(location.hostname))
 let api;
 export async function abrir() {
   // os produtos de exemplo (seed.js, 15 KB) só descem no modo demonstração
-  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261202a'));
+  if (!api) api = modo === 'firebase' ? await firebaseApi() : demoApi(await import('./seed.js?v=20261204a'));
   return api;
 }
 
@@ -584,6 +584,22 @@ export const TAMANHOS = {
 export function comprimir(file, max, q, tipo = 'image/jpeg') {
   return desenhar(file, max, q, tipo).then((r) => r.url);
 }
+// Firestore não aceita campo com mais de ~1 MB (e o documento fotos/{id} leva full + thumb juntos).
+// Foto com muita textura (ex.: camisa estampada) passa disso mesmo em 1200 px / 0,8. Então: tenta a
+// qualidade pedida e, se passar do limite (tamanho do texto base64), baixa a qualidade e depois o tamanho.
+export const FOTO_LIMITE = 600 * 1024, THUMB_LIMITE = 200 * 1024;
+export async function comprimirAte(file, max, q, limite) {
+  let url = '';
+  for (const lado of [max, Math.round(max * 0.8), Math.round(max * 0.65), Math.round(max * 0.5)]) {
+    for (const qq of [q, 0.7, 0.6, 0.5]) {
+      if (qq > q) continue;
+      url = await comprimir(file, lado, qq);
+      if (url.length <= limite) return url;
+    }
+  }
+  return url;
+}
+export const fotoProduto = async (file) => ({ full: await comprimirAte(file, 1200, 0.8, FOTO_LIMITE), thumb: await comprimirAte(file, 600, 0.72, THUMB_LIMITE) });
 // mesma coisa que comprimir, mas devolve { url, w, h } (largura e altura finais). qJpeg: qualidade do JPEG
 // quando o navegador não gera o tipo pedido (padrão: a mesma q).
 function desenhar(file, max, q, tipo = 'image/jpeg', qJpeg = q) {

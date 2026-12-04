@@ -1,11 +1,11 @@
-import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, fotoDoBanner, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis, msgErroFrete, pagamentoMisto, MIN_PARTE } from './data.js?v=20261202a';
-import { prepararTurnstile } from './turnstile.js?v=20261202a';
-import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261202a';
-import { criarRastreio } from './rastreio.js?v=20261202a';
-import { ESCUDOS, BRASOES } from './escudos.js?v=20261202a';
-import { rodapeHtml } from './rodape.js?v=20261202a';
+import { abrir, esgotado, precoAtual, brl, esc, ico, icoWhats, CATEGORIAS, soDigitos, cpfValido, LIGAS, ligaDe, moverPilula, fotoDoBanner, calcularPedido, faixaProgressiva, persDe, VERSOES, ligado, rotuloFaixa, patchesDe, precoComPers, PARC_SEM_JUROS, PARC_MAX, TXT_PARC, ajustarJuros, freteInicial, estoqueDe, modelosDe, mesmaVar, rotuloVar, tamUnico, nomeFrete, fretesVisiveis, msgErroFrete, pagamentoMisto, MIN_PARTE } from './data.js?v=20261204a';
+import { prepararTurnstile } from './turnstile.js?v=20261204a';
+import { criar as criarServidor, buscarEndereco } from './servidor.js?v=20261204a';
+import { criarRastreio } from './rastreio.js?v=20261204a';
+import { ESCUDOS, BRASOES } from './escudos.js?v=20261204a';
+import { rodapeHtml } from './rodape.js?v=20261204a';
 // capaImg(p, attrs): capa leve (capas/{id}) que só carrega perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261202a';
+import { capaImg, ligarCapas } from './capas.js?v=20261204a';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 

@@ -1,7 +1,7 @@
 // Frete e pagamento: fala com o servidor (servidor/worker.js) ou simula tudo no modo demonstração.
-import { SERVIDOR_URL } from './config.js?v=20261202a';
-import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS, varDe, pagamentoMisto, MIN_PARTE } from './data.js?v=20261202a';
-import { tokenTurnstile } from './turnstile.js?v=20261202a';
+import { SERVIDOR_URL } from './config.js?v=20261204a';
+import { modo, opcoesLocais, precoAtual, soDigitos, codigoCupom, calcularPedido, persDe, STATUS_PAGOS, varDe, pagamentoMisto, MIN_PARTE } from './data.js?v=20261204a';
+import { tokenTurnstile } from './turnstile.js?v=20261204a';
 
 export const real = !!SERVIDOR_URL && modo === 'firebase';
 
