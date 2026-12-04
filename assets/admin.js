@@ -1,9 +1,9 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261202a';
-import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261202a';
-import { ORIGENS } from './rastreio.js?v=20261202a';
-import { lerCeps, descreverCeps } from './cep.js?v=20261202a';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, fotoProduto, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261204a';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261204a';
+import { ORIGENS } from './rastreio.js?v=20261204a';
+import { lerCeps, descreverCeps } from './cep.js?v=20261204a';
 // capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261202a';
+import { capaImg, ligarCapas } from './capas.js?v=20261204a';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -857,7 +857,7 @@ function lote() {
     if (!files.length) return toast('Até 40 peças por vez');
     for (const [k, file] of files.entries()) {
       toast(`Preparando foto ${k + 1} de ${files.length}…`);
-      try { itens.push({ fotos: [{ full: await comprimir(file, 1200, 0.8), thumb: await comprimir(file, 600, 0.72) }], nome: '', time: '', preco: 0, grade: null }); }
+      try { itens.push({ fotos: [await fotoProduto(file)], nome: '', time: '', preco: 0, grade: null }); }
       catch { toast('Não deu para ler uma das fotos'); }
       redesenharItens();
     }
@@ -1082,7 +1082,7 @@ async function editor(id, base = null) {
       const files = [...ev.target.files].slice(0, 6 - e.fotos.length);
       toast('Preparando fotos…');
       for (const file of files) {
-        try { e.fotos.push({ full: await comprimir(file, 1200, 0.8), thumb: await comprimir(file, 600, 0.72) }); }
+        try { e.fotos.push(await fotoProduto(file)); }
         catch { toast('Não deu para ler uma das fotos'); }
       }
       $('#eFotos', pg).innerHTML = fotosHtml();
