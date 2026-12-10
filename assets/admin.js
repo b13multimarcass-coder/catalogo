@@ -1,9 +1,9 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, fotoProduto, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261204a';
-import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261204a';
-import { ORIGENS } from './rastreio.js?v=20261204a';
-import { lerCeps, descreverCeps } from './cep.js?v=20261204a';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, fotoProduto, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261210a';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261210a';
+import { ORIGENS } from './rastreio.js?v=20261210a';
+import { lerCeps, descreverCeps } from './cep.js?v=20261210a';
 // capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261204a';
+import { capaImg, ligarCapas } from './capas.js?v=20261210a';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -12,7 +12,7 @@ const api = await abrir();
 ligarCapas((id) => api.capa(id));
 const imgProd = (id, attrs) => capaImg(S.produtos.find((p) => p.id === id), attrs);
 const DIA = 86400000;
-const S = { aba: 'painel', periodo: '30', filtroProd: 'todos', filtroPed: 'pago', busca: '', loja: null, produtos: [], priv: {}, stats: {}, movs: [], pedidos: [], rem: {}, cupons: [], leads: [], dias: [], visitantes: [], rank: 'repor', filtroCli: 'carrinho' };
+const S = { aba: 'painel', periodo: '30', filtroProd: 'todos', filtroPed: 'pago', busca: '', loja: null, produtos: [], priv: {}, stats: {}, movs: [], pedidos: [], rem: {}, cupons: [], leads: [], dias: [], visitantes: [], rank: 'repor', filtroCli: 'carrinho', filtroMov: 'vendas' };
 const catalogo = new URL('./', location.href).href;
 const linkProduto = (id) => catalogo + '#p/' + id;
 
@@ -110,7 +110,7 @@ const ABAS = [
   { id: 'pedidos', nome: 'Pedidos', ic: 'sacola' },
   { id: 'clientes', nome: 'Clientes', ic: 'pessoas' },
   { id: 'produtos', nome: 'Produtos', ic: 'caixa' },
-  { id: 'movs', nome: 'Estoque', ic: 'setas' },
+  { id: 'movs', nome: 'Vendas', ic: 'setas' },
   { id: 'gestao', nome: 'Gestão', ic: 'grafico' },
   { id: 'loja', nome: 'Loja', ic: 'loja' }
 ];
@@ -118,7 +118,7 @@ const pilulaTabs = () => moverPilula($('.tabs'), 'tabs', matchMedia('(min-width:
 addEventListener('resize', pilulaTabs);
 let chaveAdm = '';
 function desenhar() {
-  const chave = [S.aba, S.filtroProd, S.filtroPed, S.periodo, S.rank, S.filtroCli].join('|');
+  const chave = [S.aba, S.filtroProd, S.filtroPed, S.periodo, S.rank, S.filtroCli, S.filtroMov].join('|');
   const anima = chave !== chaveAdm;
   chaveAdm = chave;
   const corpo = { painel: telaPainel, pedidos: telaPedidos, clientes: telaClientes, produtos: telaProdutos, movs: telaMovs, gestao: telaGestao, loja: telaLoja }[S.aba]();
@@ -165,6 +165,8 @@ function ligar() {
     else if (acao === 'verPagas') { S.verPagas = !S.verPagas; desenhar(); }
     else if (acao === 'taxas') { S.verTaxas = !S.verTaxas; desenhar(); }
     else if (acao === 'salvarTaxas') salvarTaxas(b);
+    else if (acao === 'filtroMov') { S.filtroMov = v; desenhar(); }
+    else if (acao === 'irVendas') { S.aba = 'movs'; S.filtroMov = 'vendas'; desenhar(); scrollTo(0, 0); }
     else if (acao === 'irClientes') { S.aba = 'clientes'; S.filtroCli = 'carrinho'; desenhar(); scrollTo(0, 0); }
   };
   const busca = $('#bProd');
@@ -222,7 +224,7 @@ function telaPainel() {
     <div class="adm-h"><h1>Resumo</h1><button class="btn mini" data-acao="mov" data-v="venda">${ico('mais', 18)} Venda</button></div>
     ${chipsPeriodo()}
     <div class="kpis">
-      <div class="kpi escuro"><span>Vendido</span><b>${brl(fat)}</b><small>${nVendas} ${nVendas === 1 ? 'venda' : 'vendas'} · ${pecas} ${pecas === 1 ? 'peça' : 'peças'}</small></div>
+      <button class="kpi escuro kpi-btn" data-acao="irVendas" aria-label="Ver todas as vendas"><span>Vendido ${ico('voltar', 14).replace('<svg', '<svg style="transform:rotate(180deg);vertical-align:-2px"')}</span><b>${brl(fat)}</b><small>${nVendas} ${nVendas === 1 ? 'venda' : 'vendas'} · ${pecas} ${pecas === 1 ? 'peça' : 'peças'} · ver todas</small></button>
       <div class="kpi escuro"><span>Lucro</span><b>${brl(lucro)}</b><small>Margem de ${pct(lucro, fat)}%</small></div>
       <div class="kpi"><span>Ticket médio</span><b>${brl(nVendas ? fat / nVendas : 0)}</b><small>Lucro de ${brl(pecas ? lucro / pecas : 0)} por peça</small></div>
       <div class="kpi"><span>Em estoque</span><b>${emEstoque} peças</b><small>Custo ${brl(valorCusto)} · vende ${brl(valorVenda)}</small></div>
@@ -731,7 +733,7 @@ function listaProdutos() {
   return l.map((p) => {
     const lp = lucroPeca(p);
     const badges = [
-      esgotado(p) ? '<span class="badge r">Esgotado</span>' : '',
+      esgotado(p) ? (p.encomenda ? '<span class="badge">Esgotado · encomenda</span>' : '<span class="badge r">Esgotado</span>') : '',
       p.promo && p.promo < p.preco ? '<span class="badge r">Promoção</span>' : '',
       p.destaque ? '<span class="badge k">Destaque</span>' : '',
       p.visivel === false ? '<span class="badge">Oculto</span>' : ''
@@ -975,6 +977,7 @@ async function editor(id, base = null) {
         <label class="sw"><span>Mostrar no catálogo</span><input type="checkbox" data-b="visivel" ${e.visivel !== false ? 'checked' : ''}></label>
         <label class="sw"><span>Destaque<small>Aparece primeiro na vitrine</small></span><input type="checkbox" data-b="destaque" ${e.destaque ? 'checked' : ''}></label>
         <label class="sw"><span>Marcar como esgotado<small>Mesmo com estoque. Ele já fica esgotado sozinho quando zera.</small></span><input type="checkbox" data-b="esgotadoManual" ${e.esgotadoManual ? 'checked' : ''}></label>
+        <label class="sw"><span>Aceita encomenda quando esgotar<small>Esgotado, o site mostra "Sob encomenda" e o cliente escolhe o tamanho e chama no WhatsApp. Coloque o prazo (ex.: 20 a 25 dias) na descrição.</small></span><input type="checkbox" data-b="encomenda" ${e.encomenda ? 'checked' : ''}></label>
       </div>
 
       ${orig ? `
@@ -1148,7 +1151,7 @@ async function editor(id, base = null) {
           variacoes: e.modelos.length
             ? e.variacoes.filter((v) => e.modelos.includes(v.modelo)).map((v) => ({ tam: v.tam, qtd: v.qtd, modelo: v.modelo }))
             : e.variacoes.map(({ modelo, ...v }) => v),
-          visivel: e.visivel !== false, destaque: !!e.destaque, esgotadoManual: !!e.esgotadoManual
+          visivel: e.visivel !== false, destaque: !!e.destaque, esgotadoManual: !!e.esgotadoManual, encomenda: !!e.encomenda
         };
         await comPrazo(api.salvarProduto({ id: orig?.id, dados, custo: e.custo, fotos: e.fotos }), 40);
         fecharPagina(); toast('Produto salvo'); recarregar();
@@ -1193,12 +1196,15 @@ function telaMovs() {
   const fat = vendas.reduce((s, m) => s + m.preco * m.qtd, 0);
   const lucro = vendas.reduce((s, m) => s + (m.preco - m.custo) * m.qtd, 0);
   const entradas = l.filter((m) => m.tipo === 'entrada').reduce((s, m) => s + m.qtd, 0);
+  const nEstoque = l.length - vendas.length;
+  const fm = S.filtroMov;
+  const vis = fm === 'vendas' ? vendas : fm === 'estoque' ? l.filter((m) => m.tipo !== 'venda') : l;
   let diaAtual = '';
-  const linhas = l.map((m) => {
+  const linhas = vis.map((m) => {
     const dia = new Date(m.data).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' });
     const cab = dia !== diaAtual ? `<div class="dia">${(diaAtual = dia)}</div>` : '';
     const p = S.produtos.find((x) => x.id === m.produtoId);
-    const titulo = { venda: 'Venda', entrada: 'Entrada', saida: 'Saída' }[m.tipo];
+    const titulo = m.tipo === 'venda' ? (/Pedido \S+ pelo site/.test(m.obs || '') ? 'Venda pelo site' : 'Venda na loja') : { entrada: 'Entrada', saida: 'Saída' }[m.tipo];
     const valor = m.tipo === 'venda'
       ? `${brl(m.preco * m.qtd)}<small style="color:var(--ok)">+${brl((m.preco - m.custo) * m.qtd)}</small>`
       : `${m.tipo === 'entrada' ? '+' : '−'}${m.qtd}<small>${m.tipo === 'entrada' ? 'peças' : 'peças'}</small>`;
@@ -1211,8 +1217,9 @@ function telaMovs() {
       <button class="btn sec" data-acao="mov" data-v="entrada">${ico('caixa', 18)} Entrada</button>
     </div>
     ${chipsPeriodo()}
-    <div class="kpis"><div class="kpi"><span>Vendido</span><b>${brl(fat)}</b><small>lucro ${brl(lucro)}</small></div><div class="kpi"><span>Entraram</span><b>${entradas} peças</b><small>${vendas.length} vendas no período</small></div></div>
-    <div style="padding:0 16px 24px">${linhas || '<p class="muted" style="padding:30px 0;text-align:center">Nada registrado nesse período.</p>'}</div>`;
+    <div class="kpis"><div class="kpi"><span>Vendido</span><b>${brl(fat)}</b><small>${vendas.length} ${vendas.length === 1 ? 'venda' : 'vendas'} · lucro ${brl(lucro)}</small></div><div class="kpi"><span>Entraram</span><b>${entradas} peças</b><small>no período</small></div></div>
+    <div class="chips" style="padding-top:12px">${[['vendas', `Vendas · ${vendas.length}`], ['estoque', `Entradas e saídas · ${nEstoque}`], ['tudo', 'Tudo']].map(([k, n]) => `<button class="chip ${fm === k ? 'on' : ''}" data-acao="filtroMov" data-v="${k}">${n}</button>`).join('')}</div>
+    <div style="padding:0 16px 24px">${linhas || `<p class="muted" style="padding:30px 0;text-align:center">${fm === 'vendas' ? 'Nenhuma venda nesse período.' : 'Nada registrado nesse período.'}</p>`}</div>`;
 }
 
 async function desfazer(id) {

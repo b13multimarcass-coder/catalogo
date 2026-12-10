@@ -644,3 +644,4 @@ body.ck-enxuto .vtop .vlogo { display: flex !important; }
 .partes-pg .pt .btn { grid-column: 1 / -1; }
 .partes-pg .pt.ok { background: #f3faf5; border-color: #cfe9d6; }
 .l > span:last-child { white-space: nowrap; }
+.enc-nota { color: var(--tx2); font-size: 14px; text-align: center; margin-top: 8px; }

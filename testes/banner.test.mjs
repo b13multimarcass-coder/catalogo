@@ -203,7 +203,7 @@ test('banner-cedo: lê os campos do documento; 404 ou erro de rede viram null', 
 });
 test('index.html: banner-cedo no <head>, script clássico (sem async nem módulo), antes da vitrine; preconnect do Firestore', () => {
   const head = idx.slice(0, idx.indexOf('</head>'));
-  assert.match(head, /<script src="assets\/banner-cedo\.js\?v=20261204a"><\/script>/);
+  assert.match(head, /<script src="assets\/banner-cedo\.js\?v=20261210a"><\/script>/);
   assert.doesNotMatch(head, /banner-cedo\.js[^>]*(async|defer|type="module")/);
   assert.match(head, /<link rel="preconnect" href="https:\/\/firestore\.googleapis\.com" crossorigin>/);
   assert.ok(idx.indexOf('banner-cedo.js') < idx.indexOf('assets/vitrine.js'));
@@ -511,8 +511,8 @@ test('capas JPEG: botões, cópia de segurança reaproveitada (capasCopia com as
 });
 
 /* ---------- cache ---------- */
-test('cache: versão 20261204a em todos os HTML e JS que usam ?v=', () => {
+test('cache: versão 20261210a em todos os HTML e JS que usam ?v=', () => {
   const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
   const versoes = new Set(arqs.flatMap((f) => [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1])));
-  assert.deepEqual([...versoes], ['20261204a']);
+  assert.deepEqual([...versoes], ['20261210a']);
 });

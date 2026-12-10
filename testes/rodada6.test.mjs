@@ -126,7 +126,7 @@ test('página do produto: tamanho único já vem marcado (aria-pressed, barra fi
   assert.match(pagina, /tam = tamUnico\(p, modelo\);/);
   assert.match(pagina, /if \(tam\) marcarEscolha\(\);/);
   assert.match(pagina, /if \(!tam\) tam = tamUnico\(p, modelo\);/);
-  const botaoTam = new Function('esc', 'p', 'tam', `${pagina.match(/const botaoTam = .*;/)[0]}; return botaoTam;`);
+  const botaoTam = new Function('esc', 'p', 'tam', `const enc = false; ${pagina.match(/const botaoTam = .*;/)[0]}; return botaoTam;`);
   const p = { variacoes: [{ tam: 'M', qtd: 1 }, { tam: 'G', qtd: 0 }] };
   assert.equal(botaoTam(esc, p, 'M')(p.variacoes[0]), '<button class="tam on" data-t="M" aria-pressed="true" >M</button>');
   assert.equal(botaoTam(esc, p, 'M')(p.variacoes[1]), '<button class="tam" data-t="G" aria-pressed="false" disabled>G</button>');
@@ -242,7 +242,7 @@ test('rodapé: "B13 Multimarcas · CNPJ ..." sem a razão social; razão social 
 
 /* ---------- 1 e 2. faixa reservada ---------- */
 test('index.html: faixa.js logo depois do #avisos (antes da vitrine) e só mexe no que é seguro', () => {
-  assert.match(idx, /<div class="avisos" id="avisos" hidden><\/div>\s*<!--[^>]*-->\s*<script src="assets\/faixa\.js\?v=20261204a"><\/script>/);
+  assert.match(idx, /<div class="avisos" id="avisos" hidden><\/div>\s*<!--[^>]*-->\s*<script src="assets\/faixa\.js\?v=20261210a"><\/script>/);
   assert.ok(idx.indexOf('assets/faixa.js') < idx.indexOf('assets/vitrine.js'));
   const f = ler('assets/faixa.js');
   assert.match(f, /textContent = msgs\[0\]/, 'texto, nunca innerHTML');
@@ -338,12 +338,12 @@ test('banner: busca logo que a config chega (antes de esperar o catálogo), cóp
 });
 
 /* ---------- 16. cache ---------- */
-test('cache: versão 20261204a em todos os HTML e JS que usam ?v=', () => {
+test('cache: versão 20261210a em todos os HTML e JS que usam ?v=', () => {
   const arqs = ['index.html', 'admin.html', 'privacidade.html', 'assets/admin.js', 'assets/capas.js', 'assets/data.js', 'assets/privacidade.js', 'assets/rastreio.js', 'assets/rodape.js', 'assets/servidor.js', 'assets/turnstile.js', 'assets/vitrine.js'];
   for (const f of arqs) {
     const vs = [...ler(f).matchAll(/\?v=(\w+)/g)].map((m) => m[1]);
     assert.ok(vs.length, f);
-    assert.deepEqual([...new Set(vs)], ['20261204a'], f);
+    assert.deepEqual([...new Set(vs)], ['20261210a'], f);
   }
 });
 

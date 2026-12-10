@@ -2,7 +2,7 @@
 // O <img data-capa="id" data-v="capaV"> nasce com um quadradinho transparente e só busca a capa
 // (capas/{id}, ~15 KB) quando chega a 300 px da tela. Ordem: memória → IndexedDB (chave "id:v") → Firestore.
 // Produto antigo, sem capaV, continua com o <img src=thumb> de sempre.
-import { esc } from './data.js?v=20261204a';
+import { esc } from './data.js?v=20261210a';
 
 export const CAPA_VAZIA = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const pronto = new Map(); // "id:v" → endereço da capa já carregada (redesenhar a tela não pisca)
