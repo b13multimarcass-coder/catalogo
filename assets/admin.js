@@ -1,9 +1,9 @@
-import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, fotoProduto, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261210a';
-import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261210a';
-import { ORIGENS } from './rastreio.js?v=20261210a';
-import { lerCeps, descreverCeps } from './cep.js?v=20261210a';
+import { moverPilula, abrir, esgotado, totalEstoque, precoAtual, brl, esc, ico, icoWhats, comprimir, fotoProduto, capaDe, bannerLeve, suportaWebp, eJpeg, AVISO_JPEG_CAPAS, AVISO_JPEG_BANNER, CATEGORIAS, TAMANHOS, STATUS_PEDIDO, soDigitos, LIGAS, ligaAuto, codigoCupom, ligaDe, VERSOES, persDe, ligado, patchesDe, STATUS_PAGOS, STATUS_LIBERAR, TXT_PARC, PARC_SEM_JUROS, PARC_MAX, MODELOS_PADRAO, MAX_MODELO, mesmaVar, modelosDe, varDe, rotuloVar } from './data.js?v=20261210b';
+import { real as pagamentoReal, gerarEtiqueta, cancelarEnvio, buscarEndereco } from './servidor.js?v=20261210b';
+import { ORIGENS } from './rastreio.js?v=20261210b';
+import { lerCeps, descreverCeps } from './cep.js?v=20261210b';
 // capa leve do produto (capas/{id}), carregada perto da tela; produto antigo usa o thumb
-import { capaImg, ligarCapas } from './capas.js?v=20261210a';
+import { capaImg, ligarCapas } from './capas.js?v=20261210b';
 // sigla do time para o escudo sem foto: Flamengo → FLA, Real Madrid → RM (fica aqui, e não no data.js, para não quebrar com o data.js antigo em cache)
 const siglaTime = (t) => { const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter((x) => x.length > 2 || /^[A-Z]/.test(x)); return (w.length > 1 ? w.slice(0, 3).map((x) => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase(); };
 
@@ -52,12 +52,19 @@ const lucroPeca = (p) => precoAtual(p) - custoDe(p.id);
 /* ---------- login ---------- */
 api.onAuth(async (user) => {
   if (!user) return telaLogin();
+  telaCarregando();
   try { await carregar(); try { localStorage.setItem('b13-lojista', '1'); } catch {} } catch (e) {
     console.error(e);
     return telaLogin('Essa conta não tem acesso ao painel. Peça para liberar o seu e-mail.');
   }
   desenhar();
+  carregarRastreio(true);
 });
+// enquanto os dados descem: o logo e um aviso, nunca a tela em branco
+function telaCarregando() {
+  if ($('#app .adm')) return;
+  $('#app').innerHTML = `<div class="login carregando"><img src="assets/marca/logo-azul.png" alt="B13 Multimarcas" style="width:170px"><p>Abrindo o painel…</p></div>`;
+}
 
 function telaLogin(erro = '') {
   $('#app').innerHTML = `
@@ -80,12 +87,30 @@ function telaLogin(erro = '') {
   $('#lGoogle') && ($('#lGoogle').onclick = () => api.entrarGoogle().catch(falha));
 }
 
+// Abrir rápido: a tela sai com o básico (loja, produtos, custos, vendas, pedidos, gestão).
+// O rastreio do site (visitantes dos últimos 30 dias, contadores por dia e por produto) é o que mais pesa:
+// desce depois, por trás, e a tela se completa sozinha quando chega.
 async function carregar() {
-  const [loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads, dias, visitantes, gestao] = await Promise.all([api.config(), api.produtos(), api.privados(), api.stats(), api.movimentos(), api.pedidos(), api.remetente().catch(() => ({})), api.cupons().catch(() => []), api.leads().catch(() => []), api.dias().catch(() => []), api.visitantes(Date.now() - 30 * DIA).catch(() => []), (api.gestao ? api.gestao() : Promise.resolve({})).catch(() => ({}))]);
-  Object.assign(S, { loja, produtos, priv, stats, movs, pedidos, rem, cupons, leads: leads.map(limparLead), dias, visitantes: visitantes.map(limparVisitante), gestao });
+  const [loja, produtos, priv, movs, pedidos, rem, cupons, leads, gestao] = await Promise.all([api.config(), api.produtos(), api.privados(), api.movimentos(), api.pedidos(), api.remetente().catch(() => ({})), api.cupons().catch(() => []), api.leads().catch(() => []), (api.gestao ? api.gestao() : Promise.resolve({})).catch(() => ({}))]);
+  Object.assign(S, { loja, produtos, priv, movs, pedidos, rem, cupons, leads: leads.map(limparLead), gestao });
   S.produtos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
-async function recarregar() { await carregar(); desenhar(); }
+let rastreioEm = 0, buscandoRastreio = null;
+function carregarRastreio(forcar = false) {
+  // depois de uma venda ou produto salvo não precisa baixar o rastreio de novo (só a cada 5 minutos)
+  if (!forcar && (buscandoRastreio || Date.now() - rastreioEm < 300000)) return buscandoRastreio;
+  buscandoRastreio = Promise.all([api.stats().catch(() => ({})), api.dias().catch(() => []), api.visitantes(Date.now() - 30 * DIA).catch(() => [])])
+    .then(([stats, dias, visitantes]) => {
+      Object.assign(S, { stats, dias, visitantes: visitantes.map(limparVisitante), rastreioOk: true });
+      rastreioEm = Date.now();
+      // completa a tela que usa o rastreio (Resumo e Clientes) e os números das abas; as outras ficam como estão
+      if (['painel', 'clientes', 'pedidos'].includes(S.aba) && !document.querySelector('.pagina.on')) { const y = scrollY; desenhar(); scrollTo(0, y); }
+      else atualizarAbas();
+    })
+    .finally(() => { buscandoRastreio = null; });
+  return buscandoRastreio;
+}
+async function recarregar(tudo = false) { await carregar(); desenhar(); if (tudo) carregarRastreio(true); }
 
 // Fichas de visitante e contatos do cupom são escritos por qualquer pessoa no site.
 // Antes de ir para a tela, tudo vira texto curto ou número (e o texto ainda passa por esc() no HTML).
@@ -117,16 +142,20 @@ const ABAS = [
 const pilulaTabs = () => moverPilula($('.tabs'), 'tabs', matchMedia('(min-width: 1024px)').matches ? [0, 0] : [12, 7]);
 addEventListener('resize', pilulaTabs);
 let chaveAdm = '';
+function abasHtml() {
+  const aEnviar = S.pedidos.filter(aEnviarSt).length;
+  const aChamar = recuperaveis().filter((r) => !r.contatadoEm).length;
+  return ABAS.map((a) => `<button class="${S.aba === a.id ? 'on' : ''}" data-aba="${a.id}">${ico(a.ic)}${a.nome}${a.id === 'pedidos' && aEnviar ? `<span class="tb-n">${aEnviar}</span>` : ''}${a.id === 'clientes' && aChamar ? `<span class="tb-n">${aChamar}</span>` : ''}</button>`).join('');
+}
+function atualizarAbas() { const t = $('.tabs'); if (t) { t.innerHTML = abasHtml(); pilulaTabs(); } }
 function desenhar() {
   const chave = [S.aba, S.filtroProd, S.filtroPed, S.periodo, S.rank, S.filtroCli, S.filtroMov].join('|');
   const anima = chave !== chaveAdm;
   chaveAdm = chave;
   const corpo = { painel: telaPainel, pedidos: telaPedidos, clientes: telaClientes, produtos: telaProdutos, movs: telaMovs, gestao: telaGestao, loja: telaLoja }[S.aba]();
-  const aEnviar = S.pedidos.filter(aEnviarSt).length;
-  const aChamar = recuperaveis().filter((r) => !r.contatadoEm).length;
   $('#app').innerHTML = `
     <div class="adm ${anima ? 'anima' : ''}">${api.modo === 'demo' ? '<div class="demo-aviso" style="padding-top:10px">Modo demonstração, com produtos de exemplo</div>' : ''}${corpo}</div>
-    <nav class="tabs">${ABAS.map((a) => `<button class="${S.aba === a.id ? 'on' : ''}" data-aba="${a.id}">${ico(a.ic)}${a.nome}${a.id === 'pedidos' && aEnviar ? `<span class="tb-n">${aEnviar}</span>` : ''}${a.id === 'clientes' && aChamar ? `<span class="tb-n">${aChamar}</span>` : ''}</button>`).join('')}</nav>`;
+    <nav class="tabs">${abasHtml()}</nav>`;
   pilulaTabs();
   $('.tabs').onclick = (e) => {
     const b = e.target.closest('[data-aba]');
@@ -159,7 +188,7 @@ function ligar() {
     else if (acao === 'rank') { S.rank = v; desenhar(); }
     else if (acao === 'filtroCli') { S.filtroCli = v; desenhar(); }
     else if (acao === 'recuperar') abrirRecuperar(v);
-    else if (acao === 'atualizarCli') { b.disabled = true; recarregar(); }
+    else if (acao === 'atualizarCli') { b.disabled = true; recarregar(true); }
     else if (acao === 'conta') formConta(v);
     else if (acao === 'pagarConta') pagarConta(v);
     else if (acao === 'verPagas') { S.verPagas = !S.verPagas; desenhar(); }
@@ -412,6 +441,7 @@ function telaClientes() {
 
   return `
     <div class="adm-h"><h1>Clientes</h1><button class="btn sec mini" data-acao="atualizarCli" style="width:auto;padding:0 14px">Atualizar</button></div>
+    ${S.rastreioOk ? '' : '<p class="muted" style="padding:0 16px;font-size:14px">Carregando as visitas do site…</p>'}
     ${chipsPeriodo()}
     ${semDados ? '<p class="muted" style="padding:4px 16px 0;font-size:14px">O site começa a contar as visitas a partir de agora. Os números aparecem aqui conforme as pessoas entram.</p>' : ''}
     <div class="kpis">
